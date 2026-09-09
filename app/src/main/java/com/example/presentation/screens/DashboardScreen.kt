@@ -1,5 +1,6 @@
 package com.example.presentation.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.FormatShapes
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.rounded.FlashOn
@@ -121,6 +123,37 @@ fun DashboardScreen(
                     )
                 },
                 actions = {
+                    Surface(
+                        onClick = {
+                            tactile.onClick()
+                            onEditHeaderTypographyClick()
+                        },
+                        shape = expressiveCardShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .padding(end = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FormatShapes,
+                                contentDescription = "Active Shape",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = currentShapeToken.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = {
                             tactile.onClick()
@@ -215,7 +248,7 @@ fun DashboardScreen(
                         )
                     )
                 },
-                shape = RoundedCornerShape(20.dp),
+                shape = expressiveCardShape,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 elevation = FloatingActionButtonDefaults.elevation(
@@ -250,7 +283,7 @@ fun DashboardScreen(
                 }
 
                 item {
-                    // Net Cash Flow Hero Bento
+                    // Net Cash Flow Hero Bento ("Current money state" - pristine square with rounded borders)
                     NetCashFlowHeroBento(
                         totalBalance = state.totalBalance,
                         monthlyIncome = state.monthlyIncome,
@@ -258,7 +291,9 @@ fun DashboardScreen(
                         monthlyNetFlow = state.monthlyNetFlow,
                         savingsRate = state.savingsRate,
                         onQuickAddClick = onQuickAddClick,
-                        heroShape = expressiveCardShape
+                        heroShape = RoundedCornerShape(24.dp),
+                        headerConfig = state.userProfile.headerConfig,
+                        expressiveActionShape = expressiveCardShape
                     )
                 }
 
@@ -268,7 +303,7 @@ fun DashboardScreen(
                     val goalCardTextColor = MaterialTheme.colorScheme.onSurface
 
                     BentoCard(
-                        cornerSize = 24.dp,
+                        shape = expressiveCardShape,
                         containerColor = goalCardBg,
                         onClick = { onNavigateTab(NavTab.BUDGETS) },
                         modifier = Modifier.fillMaxWidth()
@@ -325,7 +360,8 @@ fun DashboardScreen(
                         accounts = state.accounts,
                         selectedAccountId = state.selectedAccountId,
                         onAccountSelect = onAccountSelect,
-                        onAddAccountClick = onAddAccountClick
+                        onAddAccountClick = onAddAccountClick,
+                        cardShape = expressiveCardShape
                     )
                 }
 

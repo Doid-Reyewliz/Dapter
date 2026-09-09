@@ -65,9 +65,11 @@ import com.example.ui.theme.ExpenseRose
 import com.example.ui.theme.ForteMaroon
 import com.example.ui.theme.FreedomTeal
 import com.example.ui.theme.HalykGreen
+import com.example.ui.theme.HeaderTypographyConfig
 import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.KaspiRed
 import com.example.ui.theme.PulseGreen
+import com.example.ui.theme.createHeaderTextStyle
 import com.example.ui.theme.createRoundedNumberTextStyle
 import java.text.DecimalFormat
 
@@ -80,23 +82,24 @@ fun formatKzt(amount: Double): String {
 @Composable
 fun BentoCard(
     modifier: Modifier = Modifier,
-    cornerSize: Dp = 28.dp,
+    cornerSize: Dp = 24.dp,
+    shape: androidx.compose.ui.graphics.Shape? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(cornerSize)
+    val effectiveShape = shape ?: RoundedCornerShape(cornerSize)
     val cardModifier = if (onClick != null) {
         modifier
-            .clip(shape)
-            .border(1.dp, borderColor, shape)
+            .clip(effectiveShape)
+            .border(1.dp, borderColor, effectiveShape)
             .background(containerColor)
             .clickable { onClick() }
     } else {
         modifier
-            .clip(shape)
-            .border(1.dp, borderColor, shape)
+            .clip(effectiveShape)
+            .border(1.dp, borderColor, effectiveShape)
             .background(containerColor)
     }
 
@@ -114,7 +117,9 @@ fun NetCashFlowHeroBento(
     savingsRate: Double,
     onQuickAddClick: () -> Unit,
     modifier: Modifier = Modifier,
-    heroShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(28.dp)
+    heroShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(24.dp),
+    headerConfig: HeaderTypographyConfig = HeaderTypographyConfig(),
+    expressiveActionShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp)
 ) {
     val tactile = rememberTactileFeedback()
     val heroBg = MaterialTheme.colorScheme.primaryContainer
@@ -163,7 +168,7 @@ fun NetCashFlowHeroBento(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
 
-                    // Quick Add Action Pill (Adaptive Material Colour)
+                    // Quick Add Action Pill (Adaptive Material Colour & Expressive Shape)
                     val buttonColor = MaterialTheme.colorScheme.primary
                     val buttonTextColor = MaterialTheme.colorScheme.onPrimary
                     Surface(
@@ -171,7 +176,7 @@ fun NetCashFlowHeroBento(
                             tactile.onClick()
                             onQuickAddClick()
                         },
-                        shape = RoundedCornerShape(20.dp),
+                        shape = expressiveActionShape,
                         color = buttonColor,
                         contentColor = buttonTextColor,
                         modifier = Modifier.testTag("quick_add_transaction_btn")
@@ -199,10 +204,14 @@ fun NetCashFlowHeroBento(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Main Balance Typography (Bold Rounded Numerals from Roboto Flex specimen)
+            // Main Balance Typography (uses customizable HeaderTypographyConfig)
+            val balanceTextStyle = createHeaderTextStyle(headerConfig).copy(
+                fontSize = 36.sp,
+                lineHeight = 42.sp
+            )
             Text(
                 text = (if (totalBalance >= 0) "+" else "") + formatKzt(totalBalance),
-                style = createRoundedNumberTextStyle(fontSize = 36f, weight = FontWeight.ExtraBold),
+                style = balanceTextStyle,
                 color = deepText
             )
 
@@ -315,7 +324,8 @@ fun AccountsCarousel(
     selectedAccountId: Long?,
     onAccountSelect: (Long?) -> Unit,
     onAddAccountClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(24.dp)
 ) {
     val tactile = rememberTactileFeedback()
 
@@ -403,7 +413,7 @@ fun AccountsCarousel(
                     label = "border"
                 )
 
-                val shape = RoundedCornerShape(28.dp)
+                val shape = cardShape
 
                 Surface(
                     onClick = {

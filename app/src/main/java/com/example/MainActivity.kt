@@ -73,7 +73,8 @@ class MainActivity : ComponentActivity() {
             }
             FinOfflineTheme(
                 darkTheme = isDark,
-                dynamicColor = state.userProfile.useDynamicColor
+                dynamicColor = state.userProfile.useDynamicColor,
+                headerConfig = state.userProfile.headerConfig
             ) {
                 MainAppContent(viewModel = viewModel)
             }
