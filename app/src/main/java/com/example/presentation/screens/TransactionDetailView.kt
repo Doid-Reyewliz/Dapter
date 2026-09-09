@@ -1,0 +1,775 @@
+package com.example.presentation.screens
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.domain.model.Account
+import com.example.domain.model.Category
+import com.example.domain.model.Transaction
+import com.example.domain.model.TransactionType
+import com.example.presentation.components.BentoCard
+import com.example.presentation.components.CategoryVisualRegistry
+import com.example.presentation.components.MaterialMotionTokens
+import com.example.presentation.components.MiniBankDot
+import com.example.presentation.components.formatKzt
+import com.example.presentation.components.rememberTactileFeedback
+import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.IncomeEmerald
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Detailed view for a transaction, integrated with Material 3 Container Transform
+ * and Shared Element Transitions for smooth spatial continuity.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun TransactionDetailView(
+    transaction: Transaction,
+    category: Category?,
+    account: Account?,
+    toAccount: Account?,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+    onBack: () -> Unit,
+    onDelete: (Transaction) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val tactile = rememberTactileFeedback()
+    var showDeleteConfirmation by remember { mutableStateOf(false) }
+
+    // Intercept hardware and gesture back navigation
+    BackHandler {
+        tactile.onToggle()
+        onBack()
+    }
+
+    val fullDateFormat = remember { SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()) }
+    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    val dateString = remember(transaction.timestamp) { fullDateFormat.format(Date(transaction.timestamp)) }
+    val timeString = remember(transaction.timestamp) { timeFormat.format(Date(transaction.timestamp)) }
+
+    val sign = when (transaction.type) {
+        TransactionType.INCOME -> "+"
+        TransactionType.EXPENSE -> "-"
+        TransactionType.TRANSFER -> ""
+    }
+
+    val amountColor = when (transaction.type) {
+        TransactionType.INCOME -> IncomeEmerald
+        TransactionType.EXPENSE -> ExpenseRose
+        TransactionType.TRANSFER -> Color(0xFF1976D2)
+    }
+
+    val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
+    val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
+
+    val iconBg = when (transaction.type) {
+        TransactionType.INCOME -> IncomeEmerald.copy(alpha = 0.15f)
+        TransactionType.TRANSFER -> Color(0xFF64B5F6).copy(alpha = 0.18f)
+        TransactionType.EXPENSE -> ExpenseRose.copy(alpha = 0.15f)
+    }
+
+    val iconColor = when (transaction.type) {
+        TransactionType.INCOME -> IncomeEmerald
+        TransactionType.TRANSFER -> Color(0xFF1976D2)
+        TransactionType.EXPENSE -> ExpenseRose
+    }
+
+    if (showDeleteConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmation = false },
+            title = {
+                Text(
+                    text = "Delete Transaction?",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to permanently remove this transaction of ${formatKzt(transaction.amount)} from ${transaction.merchant}? Your account balance will be automatically adjusted.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        tactile.onDelete()
+                        showDeleteConfirmation = false
+                        onDelete(transaction)
+                        onBack()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmation = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Material 3 Shared Container Transform
+    with(sharedTransitionScope) {
+        Surface(
+            modifier = modifier
+                .fillMaxSize()
+                .sharedBounds(
+                    sharedContentState = rememberSharedContentState(key = "tx_card_${transaction.id}"),
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = MaterialMotionTokens.ContainerBoundsTransform
+                )
+                .testTag("transaction_detail_view"),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .navigationBarsPadding()
+            ) {
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Top Navigation Bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            tactile.onToggle()
+                            onBack()
+                        },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("detail_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to list",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "TRANSACTION DETAILS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "#TX-${transaction.id}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+
+                    Row {
+                        IconButton(
+                            onClick = {
+                                tactile.onClick()
+                                val summary = buildString {
+                                    appendLine("Transaction Receipt")
+                                    appendLine("Merchant: ${transaction.merchant}")
+                                    appendLine("Amount: $sign${formatKzt(transaction.amount)}")
+                                    appendLine("Type: ${transaction.type.name}")
+                                    appendLine("Category: ${category?.name ?: "General"}")
+                                    appendLine("Account: ${account?.name ?: "Default"}")
+                                    appendLine("Date: $dateString, $timeString")
+                                    if (transaction.note.isNotBlank()) appendLine("Note: ${transaction.note}")
+                                }
+                                clipboardManager.setText(AnnotatedString(summary))
+                                Toast.makeText(context, "Receipt copied to clipboard", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy receipt",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                tactile.onToggle()
+                                showDeleteConfirmation = true
+                            },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("detail_delete_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete transaction",
+                                tint = ExpenseRose
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Hero Header Card with Shared Elements
+                BentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerSize = 28.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        // Shared Avatar Squircle (46dp in list -> 68dp in detail)
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .sharedElement(
+                                    state = rememberSharedContentState(key = "tx_icon_${transaction.id}"),
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                    boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
+                                )
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(catColor.copy(alpha = 0.16f))
+                                .border(1.5.dp, catColor.copy(alpha = 0.35f), RoundedCornerShape(22.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = catIcon,
+                                contentDescription = category?.name ?: "Category",
+                                tint = catColor,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Shared Merchant Name
+                        Text(
+                            text = transaction.merchant,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.3).sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.sharedBounds(
+                                sharedContentState = rememberSharedContentState(key = "tx_merchant_${transaction.id}"),
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Shared Amount Display
+                        Text(
+                            text = "$sign${formatKzt(transaction.amount)}",
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-1.0).sp
+                            ),
+                            color = amountColor,
+                            modifier = Modifier.sharedBounds(
+                                sharedContentState = rememberSharedContentState(key = "tx_amount_${transaction.id}"),
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Badges Row (Transaction Type & Auto-captured indicator)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = when (transaction.type) {
+                                    TransactionType.INCOME -> IncomeEmerald.copy(alpha = 0.15f)
+                                    TransactionType.EXPENSE -> ExpenseRose.copy(alpha = 0.15f)
+                                    TransactionType.TRANSFER -> Color(0xFF64B5F6).copy(alpha = 0.2f)
+                                }
+                            ) {
+                                Text(
+                                    text = transaction.type.name,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = amountColor,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            if (transaction.isAutoCaptured) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.FlashOn,
+                                            contentDescription = "Auto-captured",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Bank Push",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Detail Information Bento Grid
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    // Category & Account Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Category Bento Card (With Shared Category Tag)
+                        BentoCard(
+                            modifier = Modifier.weight(1f),
+                            cornerSize = 22.dp,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = catIcon,
+                                        contentDescription = null,
+                                        tint = catColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "CATEGORY",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp
+                                        ),
+                                        color = catColor
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = category?.name ?: "General",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.sharedBounds(
+                                        sharedContentState = rememberSharedContentState(key = "tx_category_${transaction.id}"),
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                        boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
+                                    )
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Monthly Ledger",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        }
+
+                        // Account Bento Card
+                        BentoCard(
+                            modifier = Modifier.weight(1f),
+                            cornerSize = 22.dp,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AccountBalance,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "ACCOUNT",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    account?.let { acc ->
+                                        val brandColor = try {
+                                            Color(android.graphics.Color.parseColor(acc.colorHex))
+                                        } catch (_: Exception) {
+                                            MaterialTheme.colorScheme.primary
+                                        }
+                                        MiniBankDot(color = brandColor)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        text = account?.name ?: "Primary Account",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Bal: ${formatKzt(account?.balance ?: 0.0)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        }
+                    }
+
+                    // Transfer Details (if applicable)
+                    if (transaction.type == TransactionType.TRANSFER && toAccount != null) {
+                        BentoCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerSize = 20.dp,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.SwapHoriz,
+                                        contentDescription = null,
+                                        tint = Color(0xFF1976D2),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "TRANSFER DESTINATION",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = toAccount.name,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = formatKzt(toAccount.balance),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = IncomeEmerald
+                                )
+                            }
+                        }
+                    }
+
+                    // Date & Time Full Card
+                    BentoCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerSize = 22.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column {
+                                    Text(
+                                        text = dateString,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Time recorded: $timeString (Almaty / UTC+5)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Notes / Description Bento
+                    BentoCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerSize = 22.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "NOTE & MEMO",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (transaction.note.isNotBlank()) transaction.note else "No memo or receipt notes attached.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (transaction.note.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    }
+
+                    // Tags Section (if any)
+                    if (transaction.tags.isNotEmpty()) {
+                        BentoCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerSize = 22.dp,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp)
+                            ) {
+                                Text(
+                                    text = "TAGS",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    transaction.tags.forEach { tag ->
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                        ) {
+                                            Text(
+                                                text = "#$tag",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Auto-Captured Raw SMS/Push Telemetry
+                    if (!transaction.rawNotificationText.isNullOrBlank()) {
+                        BentoCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerSize = 22.dp,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = IncomeEmerald,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "ORIGINAL BANK NOTIFICATION",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = transaction.rawNotificationText,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(28.dp))
+
+                // Bottom Action Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            val summary = "Tx #${transaction.id}: ${transaction.merchant} | $sign${formatKzt(transaction.amount)} | ${category?.name ?: "General"} | $dateString"
+                            clipboardManager.setText(AnnotatedString(summary))
+                            Toast.makeText(context, "Summary copied", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Receipt,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copy Receipt")
+                    }
+
+                    Button(
+                        onClick = {
+                            tactile.onToggle()
+                            onBack()
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("detail_done_button")
+                    ) {
+                        Text("Back to List")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(36.dp))
+            }
+        }
+    }
+}

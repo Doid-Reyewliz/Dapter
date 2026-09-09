@@ -1,0 +1,741 @@
+package com.example.presentation.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.domain.model.Account
+import com.example.domain.model.BankBrand
+import com.example.presentation.viewmodel.NavTab
+import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.ForteMaroon
+import com.example.ui.theme.FreedomTeal
+import com.example.ui.theme.HalykGreen
+import com.example.ui.theme.IncomeEmerald
+import com.example.ui.theme.KaspiRed
+import com.example.ui.theme.PulseGreen
+import com.example.ui.theme.createRoundedNumberTextStyle
+import java.text.DecimalFormat
+
+val NumberFormatKZ = DecimalFormat("#,###")
+
+fun formatKzt(amount: Double): String {
+    return "${NumberFormatKZ.format(amount)} ₸"
+}
+
+@Composable
+fun BentoCard(
+    modifier: Modifier = Modifier,
+    cornerSize: Dp = 28.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val shape = RoundedCornerShape(cornerSize)
+    val cardModifier = if (onClick != null) {
+        modifier
+            .clip(shape)
+            .border(1.dp, borderColor, shape)
+            .background(containerColor)
+            .clickable { onClick() }
+    } else {
+        modifier
+            .clip(shape)
+            .border(1.dp, borderColor, shape)
+            .background(containerColor)
+    }
+
+    Box(modifier = cardModifier) {
+        content()
+    }
+}
+
+@Composable
+fun NetCashFlowHeroBento(
+    totalBalance: Double,
+    monthlyIncome: Double,
+    monthlyExpense: Double,
+    monthlyNetFlow: Double,
+    savingsRate: Double,
+    onQuickAddClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    heroShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(28.dp)
+) {
+    val tactile = rememberTactileFeedback()
+    val heroBg = MaterialTheme.colorScheme.primaryContainer
+    val heroBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val deepText = MaterialTheme.colorScheme.onPrimaryContainer
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(heroShape)
+            .background(heroBg)
+            .border(1.dp, heroBorder, heroShape)
+            .padding(24.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Top Row: Live Pulse Dot & New Action Button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Live Status Pill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(PulseGreen)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "LIVE",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp
+                        ),
+                        color = deepText
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+
+                    // Quick Add Action Pill (Adaptive Material Colour)
+                    val buttonColor = MaterialTheme.colorScheme.primary
+                    val buttonTextColor = MaterialTheme.colorScheme.onPrimary
+                    Surface(
+                        onClick = {
+                            tactile.onClick()
+                            onQuickAddClick()
+                        },
+                        shape = RoundedCornerShape(20.dp),
+                        color = buttonColor,
+                        contentColor = buttonTextColor,
+                        modifier = Modifier.testTag("quick_add_transaction_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Add Transaction",
+                                modifier = Modifier.size(16.dp),
+                                tint = buttonTextColor
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "New",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = buttonTextColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Main Balance Typography (Bold Rounded Numerals from Roboto Flex specimen)
+            Text(
+                text = (if (totalBalance >= 0) "+" else "") + formatKzt(totalBalance),
+                style = createRoundedNumberTextStyle(fontSize = 36f, weight = FontWeight.ExtraBold),
+                color = deepText
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Subtitle with delta comparison and savings rate
+            Text(
+                text = "▲ 12.4% vs last month  •  Savings ${savingsRate.toInt()}%",
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = deepText.copy(alpha = 0.8f)
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Monthly Net Cash Flow Row (Adaptive rounded container)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Income
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(IncomeEmerald.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDownward,
+                                contentDescription = null,
+                                tint = IncomeEmerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Income",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = deepText.copy(alpha = 0.7f)
+                            )
+                            Text(
+                                text = "+${formatKzt(monthlyIncome)}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = IncomeEmerald
+                            )
+                        }
+                    }
+
+                    // Divider dot
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(deepText.copy(alpha = 0.3f))
+                    )
+
+                    // Expense
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(ExpenseRose.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowUpward,
+                                contentDescription = null,
+                                tint = ExpenseRose,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Expenses",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = deepText.copy(alpha = 0.7f)
+                            )
+                            Text(
+                                text = "-${formatKzt(monthlyExpense)}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = ExpenseRose
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AccountsCarousel(
+    accounts: List<Account>,
+    selectedAccountId: Long?,
+    onAccountSelect: (Long?) -> Unit,
+    onAddAccountClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tactile = rememberTactileFeedback()
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "ACCOUNTS & CARDS",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectedAccountId != null) {
+                    Text(
+                        text = "Show All",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        modifier = Modifier
+                            .clickable {
+                                tactile.onToggle()
+                                onAccountSelect(null)
+                            }
+                            .padding(end = 12.dp)
+                    )
+                }
+                Text(
+                    text = "+ Add",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    modifier = Modifier
+                        .clickable {
+                            tactile.onClick()
+                            onAddAccountClick()
+                        }
+                        .testTag("add_account_btn")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            accounts.forEach { account ->
+                val isSelected = selectedAccountId == account.id
+                val brandColor = when (account.bankBrand) {
+                    BankBrand.KASPI -> KaspiRed
+                    BankBrand.HALYK -> HalykGreen
+                    BankBrand.FREEDOM -> FreedomTeal
+                    BankBrand.FORTE -> ForteMaroon
+                    BankBrand.CASH -> Color(0xFF3949AB)
+                    BankBrand.OTHER -> Color(0xFF546E7A)
+                }
+
+                val brandInitial = when (account.bankBrand) {
+                    BankBrand.KASPI -> "K"
+                    BankBrand.HALYK -> "H"
+                    BankBrand.FREEDOM -> "F"
+                    BankBrand.FORTE -> "F"
+                    BankBrand.CASH -> "C"
+                    BankBrand.OTHER -> "O"
+                }
+
+                val borderAnim by animateDpAsState(
+                    targetValue = if (isSelected) 2.dp else 1.dp,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                    label = "border"
+                )
+
+                val shape = RoundedCornerShape(28.dp)
+
+                Surface(
+                    onClick = {
+                        tactile.onToggle()
+                        onAccountSelect(if (isSelected) null else account.id)
+                    },
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(
+                        borderAnim,
+                        if (isSelected) brandColor else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .width(180.dp)
+                        .testTag("account_card_${account.id}")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Geometric Brand Logo Square (Rounded 12dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(brandColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = brandInitial,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = Color.White
+                                )
+                            }
+
+                            if (account.lastFourDigits != null) {
+                                Text(
+                                    text = "*${account.lastFourDigits}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Text(
+                            text = account.bankBrand.displayName.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            maxLines = 1
+                        )
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Text(
+                            text = formatKzt(account.balance),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (account.balance >= 0) MaterialTheme.colorScheme.onSurface else ExpenseRose
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Geometric 4-bar activity chart
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(9.dp)
+                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .background(brandColor.copy(alpha = 0.15f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(14.dp)
+                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .background(brandColor.copy(alpha = 0.35f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(18.dp)
+                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .background(brandColor.copy(alpha = 0.65f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(22.dp)
+                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .background(brandColor)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CashFlowHeatmapCard(
+    cashFlowDays: List<com.example.domain.model.CashFlowDay>,
+    onDayClick: (com.example.domain.model.CashFlowDay) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BentoCard(
+        modifier = modifier.fillMaxWidth(),
+        cornerSize = 28.dp,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "CASH FLOW HEATMAP",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Past 28 Days Flow Intensity",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    )
+                }
+
+                // Legend
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(IncomeEmerald)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "Gain", style = MaterialTheme.typography.labelSmall, fontSize = 10.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(ExpenseRose)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "Spend", style = MaterialTheme.typography.labelSmall, fontSize = 10.sp)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 4 rows x 7 columns grid (28 days)
+            val chunked = cashFlowDays.chunked(7)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                chunked.forEach { week ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        week.forEach { day ->
+                            val cellColor = when {
+                                day.netFlow > 10000 -> IncomeEmerald
+                                day.netFlow > 0 -> IncomeEmerald.copy(alpha = 0.5f)
+                                day.netFlow < -15000 -> ExpenseRose
+                                day.netFlow < 0 -> ExpenseRose.copy(alpha = 0.55f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(cellColor)
+                                    .clickable { onDayClick(day) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = day.dayOfMonth.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (day.netFlow != 0.0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ExpressiveBottomNav(
+    currentTab: NavTab,
+    onTabSelect: (NavTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tactile = rememberTactileFeedback()
+    val navContainerColor = MaterialTheme.colorScheme.surfaceContainer
+    val activePillColor = MaterialTheme.colorScheme.primaryContainer
+    val activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val navBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+
+    // Primary navigation tabs shown in the bottom bar
+    val displayedTabs = listOf(
+        NavTab.DASHBOARD,
+        NavTab.TRANSACTIONS,
+        NavTab.SUMMARY,
+        NavTab.BUDGETS,
+        NavTab.SETTINGS
+    )
+
+    // Floating pill shape navigation bar without background
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                navBorder
+            ),
+            tonalElevation = 6.dp,
+            shadowElevation = 14.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                displayedTabs.forEach { tab ->
+                    val isSelected = currentTab == tab
+                    val iconVector = when (tab) {
+                        NavTab.DASHBOARD -> Icons.Default.Dashboard
+                        NavTab.TRANSACTIONS -> Icons.Default.ReceiptLong
+                        NavTab.SUMMARY -> Icons.Default.PieChart
+                        NavTab.BUDGETS -> Icons.Default.AccountBalanceWallet
+                        NavTab.SETTINGS -> Icons.Default.Settings
+                        NavTab.BANKS -> Icons.Default.Security
+                        NavTab.ANALYTICS -> Icons.Default.Insights
+                    }
+
+                    val pillBg by animateColorAsState(
+                        targetValue = if (isSelected) activePillColor else Color.Transparent,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                        label = "pillBg"
+                    )
+
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) activeContentColor else inactiveColor,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                        label = "contentColor"
+                    )
+
+                    Surface(
+                        onClick = {
+                            if (currentTab != tab) {
+                                tactile.onToggle()
+                            }
+                            onTabSelect(tab)
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = pillBg,
+                        contentColor = contentColor,
+                        modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = if (isSelected) 14.dp else 12.dp,
+                                vertical = 8.dp
+                            ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = iconVector,
+                                contentDescription = tab.title,
+                                modifier = Modifier.size(20.dp),
+                                tint = contentColor
+                            )
+                            if (isSelected) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = tab.title,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = contentColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MiniBankDot(color: Color) {
+    Box(
+        modifier = Modifier
+            .size(8.dp)
+            .clip(CircleShape)
+            .background(color)
+    )
+}
