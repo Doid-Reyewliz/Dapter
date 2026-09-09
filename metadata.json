@@ -1,0 +1,6 @@
+{
+  "name": "FinOffline",
+  "description": "100% offline personal finance analytics and budgeting app inspired by Monekin with Kazakhstan bank support and Material 3 Expressive design.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
