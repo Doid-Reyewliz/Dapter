@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
@@ -122,6 +123,7 @@ private val AdaptiveDynamicLightColorScheme = lightColorScheme(
 fun FinOfflineTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
+    headerConfig: HeaderTypographyConfig = HeaderTypographyConfig(),
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -140,10 +142,17 @@ fun FinOfflineTheme(
         else -> LightColorScheme
     }
 
+    val typography = remember(headerConfig) {
+        createAppTypography(headerConfig)
+    }
+    val shapes = remember(headerConfig.shapeToken) {
+        createAppShapes(headerConfig.shapeToken)
+    }
+
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
-        shapes = Shapes,
+        typography = typography,
+        shapes = shapes,
         content = content
     )
 }

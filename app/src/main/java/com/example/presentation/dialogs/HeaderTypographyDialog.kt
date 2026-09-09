@@ -191,6 +191,51 @@ fun HeaderTypographyDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // Live Header Preview framed in the active M3 Shape (visible across all tabs)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    shape = activeShape,
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "LIVE SHAPE & TYPE PREVIEW",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val displayText = if (isUppercase) "GOOD MORNING, ${userName.uppercase()}" else "Good morning, $userName"
+                        Text(
+                            text = displayText,
+                            style = createHeaderTextStyle(activeConfig),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        // Display Numerals Preview
+                        Text(
+                            text = "₸ 1,245,800.00",
+                            style = createHeaderTextStyle(
+                                activeConfig.copy(
+                                    fontSizeSp = (fontSizeSp * 1.08f),
+                                    weight = (weight + 80).coerceAtMost(1000)
+                                )
+                            ),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
                 // Tabs: Typography, Shapes & Morph, Harmony
                 ScrollableTabRow(
                     selectedTabIndex = selectedTab,
@@ -222,51 +267,6 @@ fun HeaderTypographyDialog(
                 // TAB 0: TYPOGRAPHY & TYPE SCALE
                 // -------------------------------------------------------------
                 if (selectedTab == 0) {
-                    // Live Header Preview framed in the active M3 Shape
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        shape = activeShape,
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "DISPLAY PREVIEW",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.5.sp
-                                ),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            val displayText = if (isUppercase) "GOOD MORNING, ${userName.uppercase()}" else "Good morning, $userName"
-                            Text(
-                                text = displayText,
-                                style = createHeaderTextStyle(activeConfig),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-                            // Display Numerals Preview
-                            Text(
-                                text = "₸ 1,245,800.00",
-                                style = createHeaderTextStyle(
-                                    activeConfig.copy(
-                                        fontSizeSp = (fontSizeSp * 1.08f),
-                                        weight = (weight + 80).coerceAtMost(1000)
-                                    )
-                                ),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-
                     // Font Family Selection
                     Column {
                         Text(

@@ -82,24 +82,13 @@ enum class M3FontFamilyChoice(
 }
 
 fun getFontFamilyFromChoice(choice: M3FontFamilyChoice): FontFamily {
-    return try {
-        when (choice) {
-            M3FontFamilyChoice.ROBOTO_FLEX -> M3RobotoFlexFontFamily
-            M3FontFamilyChoice.SERAFINA_SERIF -> M3ExpressiveSerifFontFamily
-            M3FontFamilyChoice.CONDENSED_PUNCH -> M3CondensedPunchFontFamily
-            M3FontFamilyChoice.GEOMETRIC_NEO -> M3GeometricNeoFontFamily
-            M3FontFamilyChoice.FINANCIAL_MONO -> M3FinancialMonoFontFamily
-            M3FontFamilyChoice.SCRIPT_CURSIVE -> M3ScriptCursiveFontFamily
-        }
-    } catch (e: Exception) {
-        when (choice) {
-            M3FontFamilyChoice.SERAFINA_SERIF -> FontFamily.Serif
-            M3FontFamilyChoice.CONDENSED_PUNCH -> FontFamily.SansSerif
-            M3FontFamilyChoice.GEOMETRIC_NEO -> FontFamily.SansSerif
-            M3FontFamilyChoice.FINANCIAL_MONO -> FontFamily.Monospace
-            M3FontFamilyChoice.SCRIPT_CURSIVE -> FontFamily.Cursive
-            else -> FontFamily.Default
-        }
+    return when (choice) {
+        M3FontFamilyChoice.ROBOTO_FLEX -> FontFamily.Default
+        M3FontFamilyChoice.SERAFINA_SERIF -> FontFamily.Serif
+        M3FontFamilyChoice.CONDENSED_PUNCH -> FontFamily.SansSerif
+        M3FontFamilyChoice.GEOMETRIC_NEO -> FontFamily.SansSerif
+        M3FontFamilyChoice.FINANCIAL_MONO -> FontFamily.Monospace
+        M3FontFamilyChoice.SCRIPT_CURSIVE -> FontFamily.Cursive
     }
 }
 
@@ -265,5 +254,147 @@ fun createExpressiveHeadlineTextStyle(config: M3TypographyHarmonyConfig): TextSt
         lineHeight = (config.displayFontSizeSp * 0.8f * 1.25f).sp,
         letterSpacing = config.headlineLetterSpacingSp.sp,
         fontStyle = if (config.displayIsItalic) FontStyle.Italic else FontStyle.Normal
+    )
+}
+
+/**
+ * Dynamically builds the complete M3 Typography scale based on user's HeaderTypographyConfig.
+ * This guarantees font customization impacts every headline, title, body, and label across the app.
+ */
+fun createAppTypography(config: HeaderTypographyConfig): Typography {
+    val choice = try {
+        M3FontFamilyChoice.valueOf(config.fontChoice)
+    } catch (e: Exception) {
+        M3FontFamilyChoice.ROBOTO_FLEX
+    }
+    val baseFamily = getFontFamilyFromChoice(choice)
+    val baseWeight = FontWeight(config.weight.coerceIn(100, 1000))
+    val fontStyle = if (config.isItalic) FontStyle.Italic else FontStyle.Normal
+    val transform = TextGeometricTransform(scaleX = config.widthScale.coerceIn(0.75f, 1.35f))
+    val letterSpacing = config.letterSpacingSp.sp
+
+    return Typography(
+        displayLarge = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = baseWeight,
+            fontSize = 54.sp,
+            lineHeight = 62.sp,
+            letterSpacing = letterSpacing,
+            fontStyle = fontStyle,
+            textGeometricTransform = transform
+        ),
+        displayMedium = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = baseWeight,
+            fontSize = 42.sp,
+            lineHeight = 50.sp,
+            letterSpacing = letterSpacing,
+            fontStyle = fontStyle,
+            textGeometricTransform = transform
+        ),
+        displaySmall = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = baseWeight,
+            fontSize = 34.sp,
+            lineHeight = 42.sp,
+            letterSpacing = letterSpacing,
+            fontStyle = fontStyle,
+            textGeometricTransform = transform
+        ),
+        headlineLarge = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = baseWeight,
+            fontSize = 30.sp,
+            lineHeight = 38.sp,
+            letterSpacing = letterSpacing,
+            fontStyle = fontStyle,
+            textGeometricTransform = transform
+        ),
+        headlineMedium = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight((config.weight - 50).coerceIn(400, 950)),
+            fontSize = 26.sp,
+            lineHeight = 34.sp,
+            letterSpacing = letterSpacing,
+            fontStyle = fontStyle,
+            textGeometricTransform = transform
+        ),
+        headlineSmall = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight((config.weight - 50).coerceIn(400, 950)),
+            fontSize = 22.sp,
+            lineHeight = 30.sp,
+            letterSpacing = letterSpacing,
+            fontStyle = fontStyle,
+            textGeometricTransform = transform
+        ),
+        titleLarge = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight((config.weight - 80).coerceIn(500, 950)),
+            fontSize = 20.sp,
+            lineHeight = 26.sp,
+            letterSpacing = (config.letterSpacingSp * 0.5f).sp,
+            fontStyle = fontStyle,
+            textGeometricTransform = transform
+        ),
+        titleMedium = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            letterSpacing = 0.15.sp,
+            fontStyle = fontStyle
+        ),
+        titleSmall = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.1.sp,
+            fontStyle = fontStyle
+        ),
+        bodyLarge = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            letterSpacing = 0.4.sp
+        ),
+        bodyMedium = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.25.sp
+        ),
+        bodySmall = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.4.sp
+        ),
+        labelLarge = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.1.sp,
+            fontStyle = fontStyle
+        ),
+        labelMedium = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.5.sp
+        ),
+        labelSmall = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.5.sp
+        )
     )
 }
