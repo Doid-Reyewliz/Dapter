@@ -53,7 +53,12 @@ class UserProfileManager(
                             widthScale = entity.headerWidthScale,
                             descenderDepth = entity.headerDescenderDepth,
                             fontSizeSp = entity.headerFontSizeSp,
-                            lineHeightRatio = entity.headerLineHeightRatio
+                            lineHeightRatio = entity.headerLineHeightRatio,
+                            presetName = entity.headerPresetName,
+                            fontChoice = entity.headerFontChoice,
+                            isItalic = entity.headerIsItalic,
+                            isUppercase = entity.headerIsUppercase,
+                            letterSpacingSp = entity.headerLetterSpacingSp
                         )
                     )
                     _profileFlow.value = roomProfile
@@ -82,8 +87,7 @@ class UserProfileManager(
                 fontChoice = prefs.getString("header_font_choice", "ROBOTO_FLEX") ?: "ROBOTO_FLEX",
                 isItalic = prefs.getBoolean("header_is_italic", false),
                 isUppercase = prefs.getBoolean("header_is_uppercase", false),
-                letterSpacingSp = prefs.getFloat("header_letter_spacing", -0.35f),
-                shapeToken = prefs.getString("header_shape_token", "COOKIE_8") ?: "COOKIE_8"
+                letterSpacingSp = prefs.getFloat("header_letter_spacing", -0.35f)
             )
         )
     }
@@ -102,7 +106,12 @@ class UserProfileManager(
                     headerWidthScale = profile.headerConfig.widthScale,
                     headerDescenderDepth = profile.headerConfig.descenderDepth,
                     headerFontSizeSp = profile.headerConfig.fontSizeSp,
-                    headerLineHeightRatio = profile.headerConfig.lineHeightRatio
+                    headerLineHeightRatio = profile.headerConfig.lineHeightRatio,
+                    headerPresetName = profile.headerConfig.presetName,
+                    headerFontChoice = profile.headerConfig.fontChoice,
+                    headerIsItalic = profile.headerConfig.isItalic,
+                    headerIsUppercase = profile.headerConfig.isUppercase,
+                    headerLetterSpacingSp = profile.headerConfig.letterSpacingSp
                 )
             )
         }
@@ -168,7 +177,6 @@ class UserProfileManager(
             .putBoolean("header_is_italic", config.isItalic)
             .putBoolean("header_is_uppercase", config.isUppercase)
             .putFloat("header_letter_spacing", config.letterSpacingSp)
-            .putString("header_shape_token", config.shapeToken)
             .apply()
         val updated = _profileFlow.value.copy(headerConfig = config)
         _profileFlow.value = updated

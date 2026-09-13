@@ -1,11 +1,16 @@
 package com.example.presentation.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import com.example.domain.model.Category
+import com.example.presentation.components.CategoryVisualRegistry
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +25,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.domain.model.TransactionType
+import com.example.presentation.components.formatKzt
+import java.io.InputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
@@ -45,6 +67,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -84,23 +107,58 @@ import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.KaspiRed
 import com.example.ui.theme.createHeaderTextStyle
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: MainUiState,
     onDeleteAllData: () -> Unit,
-    onRestoreDefaultData: () -> Unit,
+    onRestoreDefaultData: () -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit,
     onSetThemeMode: (String) -> Unit = {},
     onToggleDarkMode: () -> Unit = {},
     onEditProfileClick: () -> Unit,
     onEditHeaderTypographyClick: () -> Unit,
     onNavigateTab: (NavTab) -> Unit,
+    onAddCategoryClick: () -> Unit = {},
+    onEditCategoryClick: (Category) -> Unit = {},
+    onDeleteCategoryClick: (Category) -> Unit = {},
+    onParseStatementFile: (InputStream, String) -> Unit = { _, _ -> },
+    onImportParsedTransactions: (Long) -> Unit = {},
+    onClearParsedResults: () -> Unit = {},
+    onRefreshCurrencyRates: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showDeleteConfirmationDialog by remember { mutableStateOf(false) }
-    var showRestoreConfirmationDialog by remember { mutableStateOf(false) }
+    var selectedTargetAccountId by remember { mutableStateOf<Long?>(null) }
     val tactile = rememberTactileFeedback()
+    val context = LocalContext.current
     val isLight = MaterialTheme.colorScheme.background.red > 0.5f
+
+    val categoryById = remember(state.categories) { state.categories.associateBy { it.id } }
+    val categoryByName = remember(state.categories) { state.categories.associateBy { it.name.lowercase() } }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val stream = context.contentResolver.openInputStream(uri)
+                if (stream != null) {
+                    var fileName = "statement.pdf"
+                    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx != -1 && cursor.moveToFirst()) {
+                            fileName = cursor.getString(nameIdx) ?: fileName
+                        }
+                    }
+                    tactile.onClick()
+                    onParseStatementFile(stream, fileName)
+                }
+            } catch (e: Exception) {
+                // Ignore or log
+            }
+        }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -467,10 +525,151 @@ fun SettingsScreen(
                     ) {
                         Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                             Text(
-                                text = "Good morning, ${state.userProfile.name}",
+                                text = state.userProfile.headerConfig.formatText("Good morning, ${state.userProfile.name}"),
                                 style = createHeaderTextStyle(state.userProfile.headerConfig),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Category Management Section
+        item {
+            Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "MANAGE CATEGORIES",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            onNavigateTab(NavTab.CATEGORIES)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("settings_open_categories_btn")
+                    ) {
+                        Text("Управление", style = MaterialTheme.typography.labelSmall)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            BentoCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        tactile.onClick()
+                        onNavigateTab(NavTab.CATEGORIES)
+                    }
+                    .testTag("settings_categories_card"),
+                cornerSize = 24.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Категории и правила выписок",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Редактирование, ключевые слова и массовая замена транзакций",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Открыть страницу категорий",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Text(
+                        text = "Нажмите на категорию или откройте полную страницу:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        state.categories.forEach { category ->
+                            val catColor = CategoryVisualRegistry.getColor(category.colorHex)
+                            val catIcon = CategoryVisualRegistry.getIcon(category.iconName)
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                onClick = {
+                                    tactile.onClick()
+                                    onEditCategoryClick(category)
+                                },
+                                modifier = Modifier.testTag("settings_cat_${category.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(catColor.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = catIcon,
+                                            contentDescription = null,
+                                            tint = catColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = category.name,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit",
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -531,6 +730,406 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+        }
+
+        // Section: Currency Exchange Rates (Item 13)
+        item {
+            Text(
+                text = "CURRENCY EXCHANGE RATES",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
+        item {
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerSize = 26.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Exchange Rates to KZT",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val updateText = if (state.exchangeRatesLastUpdated > 0L) {
+                                val sdf = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
+                                "Updated: ${sdf.format(Date(state.exchangeRatesLastUpdated))}"
+                            } else {
+                                "Offline baseline cache"
+                            }
+                            Text(
+                                text = updateText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                tactile.onClick()
+                                onRefreshCurrencyRates()
+                            },
+                            enabled = !state.isRefreshingRates,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        ) {
+                            if (state.isRefreshingRates) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Refresh currency rates",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Grid of rates
+                    val mainCurrencies = listOf("USD", "EUR", "RUB", "CNY", "GBP")
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        mainCurrencies.forEach { curr ->
+                            val rate = state.exchangeRates[curr] ?: com.example.data.currency.CurrencyRateService.DEFAULT_RATES[curr] ?: 1.0
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = curr,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "≈ ${String.format(Locale.US, "%.2f", rate)} ₸",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section: Statement Importer (Moved here per user request #15)
+        item {
+            Text(
+                text = "STATEMENT IMPORTER (PDF / CSV)",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
+        item {
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerSize = 26.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FileUpload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Bank Statement Import",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "100% offline parser for Kaspi, Freedom, Halyk, Bereke & CSV",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Bank support chips
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Supported banks:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        MiniBankDot(KaspiRed)
+                        Text("Kaspi", style = MaterialTheme.typography.labelSmall)
+                        MiniBankDot(FreedomTeal)
+                        Text("Freedom", style = MaterialTheme.typography.labelSmall)
+                        MiniBankDot(HalykGreen)
+                        Text("Halyk", style = MaterialTheme.typography.labelSmall)
+                        MiniBankDot(ForteMaroon)
+                        Text("Bereke", style = MaterialTheme.typography.labelSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Select File Button
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            filePickerLauncher.launch("*/*")
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_pick_statement_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AttachFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Выбрать выписку (PDF / CSV)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+
+                    // Parsed results preview
+                    if (state.statementParseResults.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                val detectedBank = state.statementDetectedBankName ?: "Банковская выписка"
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "РАСПОЗНАНО (${state.statementParseResults.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    ) {
+                                        Text(
+                                            text = detectedBank,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                var showAllParsed by remember { mutableStateOf(false) }
+                                val displayedItems = if (showAllParsed) state.statementParseResults else state.statementParseResults.take(5)
+
+                                displayedItems.forEach { item ->
+                                    val matchedCat = (item.suggestedCategoryId?.let { categoryById[it] })
+                                        ?: (item.categorySuggestion?.let { categoryByName[it.lowercase()] })
+                                    val catColor = CategoryVisualRegistry.getColor(matchedCat?.colorHex)
+                                    val catIcon = CategoryVisualRegistry.getIcon(matchedCat?.iconName)
+                                    val catName = item.categorySuggestion ?: matchedCat?.name ?: "Другое"
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(catColor.copy(alpha = 0.15f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = catIcon,
+                                                    contentDescription = catName,
+                                                    tint = catColor,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${item.date}: ${item.merchant}",
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = catName,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = catColor
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = formatKzt(item.amount),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (item.type == TransactionType.INCOME) IncomeEmerald else ExpenseRose
+                                        )
+                                    }
+                                }
+
+                                if (state.statementParseResults.size > 5) {
+                                    TextButton(
+                                        onClick = { showAllParsed = !showAllParsed },
+                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    ) {
+                                        Text(
+                                            text = if (showAllParsed) "Свернуть" else "Показать все (${state.statementParseResults.size})",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // Target Account selection
+                                val targetId = state.statementTargetAccountId
+                                    ?: selectedTargetAccountId
+                                    ?: state.accounts.firstOrNull()?.id
+                                    ?: 1L
+
+                                Text(
+                                    text = "СЧЕТ ЗАЧИСЛЕНИЯ:",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    state.accounts.forEach { acc ->
+                                        val isSelected = acc.id == targetId
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = {
+                                                selectedTargetAccountId = acc.id
+                                                tactile.onClick()
+                                            },
+                                            label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            tactile.onToggle()
+                                            onClearParsedResults()
+                                        },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("Очистить")
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            tactile.onSuccess()
+                                            onImportParsedTransactions(targetId)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.testTag("settings_import_confirm_btn")
+                                    ) {
+                                        Text("Импортировать ${state.statementParseResults.size}")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -618,30 +1217,6 @@ fun SettingsScreen(
                         Text(
                             text = "Delete All Data",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            tactile.onClick()
-                            showRestoreConfirmationDialog = true
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("restore_sample_data_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Restore Kazakhstan Demo Data",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
                 }
@@ -767,7 +1342,7 @@ fun SettingsScreen(
                     SettingDetailRow(
                         icon = Icons.Default.Info,
                         title = "App Version",
-                        value = "FinOffline v1.0.0"
+                        value = "Money Visor v1.0.0"
                     )
                 }
             }
@@ -799,7 +1374,7 @@ fun SettingsScreen(
             },
             text = {
                 Text(
-                    text = "This will permanently delete all your accounts, transactions, budgets, and recurring rules. Because FinOffline is 100% offline, this action cannot be undone.",
+                    text = "This will permanently delete all your accounts, transactions, budgets, and recurring rules. Because Money Visor is 100% offline, this action cannot be undone.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -826,59 +1401,6 @@ fun SettingsScreen(
                     onClick = {
                         tactile.onClick()
                         showDeleteConfirmationDialog = false
-                    },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    // Confirmation Dialog for Restore Sample Data
-    if (showRestoreConfirmationDialog) {
-        AlertDialog(
-            onDismissRequest = { showRestoreConfirmationDialog = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(36.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Restore Demo Data?",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Text(
-                    text = "This will reset all data and repopulate starter Kazakhstan bank accounts (Kaspi Gold, Halyk Bonus, Freedom Deposit, ForteCard) and demo transactions.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        tactile.onSuccess()
-                        showRestoreConfirmationDialog = false
-                        onRestoreDefaultData()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("confirm_restore_data_btn")
-                ) {
-                    Text("Restore Demo Data")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = {
-                        tactile.onClick()
-                        showRestoreConfirmationDialog = false
                     },
                     shape = RoundedCornerShape(12.dp)
                 ) {

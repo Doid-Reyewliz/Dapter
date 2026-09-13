@@ -55,7 +55,7 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -97,7 +97,7 @@ object CategoryVisualRegistry {
         CategoryIconOption("pets", "Pets", Icons.Default.Pets),
         CategoryIconOption("payments", "Salary", Icons.Default.Payments),
         CategoryIconOption("attach_money", "Income", Icons.Default.AttachMoney),
-        CategoryIconOption("trending_up", "Investments", Icons.Default.TrendingUp),
+        CategoryIconOption("trending_up", "Investments", Icons.AutoMirrored.Filled.TrendingUp),
         CategoryIconOption("account_balance", "Banking", Icons.Default.AccountBalance),
         CategoryIconOption("swap_horiz", "Transfers", Icons.Default.SwapHoriz),
         CategoryIconOption("devices", "Tech", Icons.Default.Devices),
@@ -155,6 +155,9 @@ object CategoryVisualRegistry {
                 BankBrand.HALYK -> Color(0xFF008248)
                 BankBrand.FREEDOM -> Color(0xFF00A887)
                 BankBrand.FORTE -> Color(0xFF941838)
+                BankBrand.BEREKE -> Color(0xFF007A3D)
+                BankBrand.BCC -> Color(0xFF009688)
+                BankBrand.JUSAN -> Color(0xFFFE5000)
                 BankBrand.CASH -> Color(0xFF3949AB)
                 BankBrand.OTHER -> Color(0xFF546E7A)
             }

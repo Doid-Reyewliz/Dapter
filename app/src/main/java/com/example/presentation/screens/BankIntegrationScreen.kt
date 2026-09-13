@@ -2,6 +2,9 @@ package com.example.presentation.screens
 
 import android.content.Intent
 import android.provider.Settings
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,13 +19,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.ui.theme.M3ExpressiveShapes
+import java.io.InputStream
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
@@ -56,6 +64,8 @@ import com.example.presentation.components.BentoCard
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.presentation.viewmodel.MainUiState
+import androidx.compose.material3.TextButton
+import com.example.presentation.components.CategoryVisualRegistry
 import com.example.ui.theme.ExpenseRose
 import com.example.ui.theme.ForteMaroon
 import com.example.ui.theme.FreedomTeal
@@ -68,8 +78,10 @@ fun BankIntegrationScreen(
     state: MainUiState,
     onSimulatePush: (BankBrand, String) -> Unit,
     onParseStatement: (String, Boolean) -> Unit,
+    onParseStatementFile: (InputStream, String) -> Unit = { _, _ -> },
     onImportParsedTransactions: (Long) -> Unit,
     onClearParsedResults: () -> Unit,
+    onSelectTargetAccount: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -80,6 +92,32 @@ fun BankIntegrationScreen(
     var statementText by remember { mutableStateOf("") }
     var selectedStatementBankKaspi by remember { mutableStateOf(true) }
     var selectedTargetAccountId by remember { mutableStateOf<Long?>(null) }
+
+    val categoryById = remember(state.categories) { state.categories.associateBy { it.id } }
+    val categoryByName = remember(state.categories) { state.categories.associateBy { it.name.lowercase() } }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val stream = context.contentResolver.openInputStream(uri)
+                if (stream != null) {
+                    var fileName = "statement.pdf"
+                    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx != -1 && cursor.moveToFirst()) {
+                            fileName = cursor.getString(nameIdx) ?: fileName
+                        }
+                    }
+                    tactile.onClick()
+                    onParseStatementFile(stream, fileName)
+                }
+            } catch (e: Exception) {
+                // Ignore or log
+            }
+        }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -354,15 +392,15 @@ fun BankIntegrationScreen(
             }
         }
 
-        // Statement Parser Module Card
+        // Statement Parser Module Card (Offline PDF & CSV)
         item {
             BentoCard(
-                cornerSize = 30.dp,
+                cornerSize = 28.dp,
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "BANK STATEMENT PARSER (CSV / TABULAR)",
+                        text = "OFFLINE STATEMENT PARSER (PDF / CSV)",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.2.sp
@@ -370,29 +408,56 @@ fun BankIntegrationScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Batch import statements from Kaspi, Halyk or CSV exports",
+                        text = "100% offline parsing for Kaspi, Bereke, Freedom, Halyk, and CSV statements",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline
                     )
 
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Primary Action: Pick Statement File from Device Storage
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            filePickerLauncher.launch("*/*")
+                        },
+                        shape = M3ExpressiveShapes.Large,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("pick_statement_file_btn")
+                    ) {
+                        Icon(imageVector = Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Select PDF or CSV File from Device", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    }
+
                     Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Or paste raw statement rows manually:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = selectedStatementBankKaspi,
                             onClick = { selectedStatementBankKaspi = true },
-                            label = { Text("Kaspi Statement") },
-                            shape = RoundedCornerShape(14.dp)
+                            label = { Text("Kaspi Format") },
+                            shape = M3ExpressiveShapes.Small
                         )
                         FilterChip(
                             selected = !selectedStatementBankKaspi,
                             onClick = { selectedStatementBankKaspi = false },
                             label = { Text("Universal CSV") },
-                            shape = RoundedCornerShape(14.dp)
+                            shape = M3ExpressiveShapes.Small
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Quick Load Sample Statement Button
                     OutlinedButton(
@@ -416,24 +481,24 @@ fun BankIntegrationScreen(
                                 """.trimIndent()
                             }
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = M3ExpressiveShapes.Medium,
                         modifier = Modifier.testTag("load_sample_statement_btn")
                     ) {
                         Text("Load Sample Statement Data")
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     OutlinedTextField(
                         value = statementText,
                         onValueChange = { statementText = it },
                         placeholder = { Text("Paste CSV or statement rows here...") },
                         maxLines = 6,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = M3ExpressiveShapes.Large,
                         modifier = Modifier.fillMaxWidth().testTag("statement_input_field")
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Button(
                         onClick = {
@@ -442,56 +507,175 @@ fun BankIntegrationScreen(
                                 onParseStatement(statementText, selectedStatementBankKaspi)
                             }
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = M3ExpressiveShapes.Large,
                         enabled = statementText.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().testTag("parse_statement_btn")
                     ) {
                         Icon(imageVector = Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Parse Statement")
+                        Text("Parse Text Statement")
                     }
 
                     // Parsed Results Preview & Import
                     if (state.statementParseResults.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(18.dp))
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = M3ExpressiveShapes.BentoCard,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = "PARSED TRANSACTIONS (${state.statementParseResults.size})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
+                                val detectedBank = state.statementDetectedBankName ?: "Bank Statement"
 
-                                state.statementParseResults.take(4).forEach { item ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "PARSED TRANSACTIONS (${state.statementParseResults.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+
+                                    Surface(
+                                        shape = M3ExpressiveShapes.Small,
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                                     ) {
-                                        Text(
-                                            text = "${item.date}: ${item.merchant}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 1,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = formatKzt(item.amount),
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (item.type == com.example.domain.model.TransactionType.INCOME) IncomeEmerald else ExpenseRose
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AccountBalance,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = detectedBank,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
                                     }
                                 }
 
                                 Spacer(modifier = Modifier.height(12.dp))
 
+                                var showAllParsed by remember { mutableStateOf(false) }
+                                val displayedItems = if (showAllParsed) state.statementParseResults else state.statementParseResults.take(6)
+
+                                displayedItems.forEach { item ->
+                                    val matchedCat = (item.suggestedCategoryId?.let { categoryById[it] })
+                                        ?: (item.categorySuggestion?.let { categoryByName[it.lowercase()] })
+                                    val catColor = CategoryVisualRegistry.getColor(matchedCat?.colorHex)
+                                    val catIcon = CategoryVisualRegistry.getIcon(matchedCat?.iconName)
+                                    val catName = item.categorySuggestion ?: matchedCat?.name ?: "Другое"
+
+                                    Row(
+                                         modifier = Modifier
+                                             .fillMaxWidth()
+                                             .padding(vertical = 4.dp),
+                                         horizontalArrangement = Arrangement.SpaceBetween,
+                                         verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                         Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                             Box(
+                                                 modifier = Modifier
+                                                     .size(28.dp)
+                                                     .clip(CircleShape)
+                                                     .background(catColor.copy(alpha = 0.15f)),
+                                                 contentAlignment = Alignment.Center
+                                             ) {
+                                                 Icon(
+                                                     imageVector = catIcon,
+                                                     contentDescription = catName,
+                                                     tint = catColor,
+                                                     modifier = Modifier.size(16.dp)
+                                                 )
+                                             }
+                                             Spacer(modifier = Modifier.width(10.dp))
+                                             Column(modifier = Modifier.weight(1f)) {
+                                                 Text(
+                                                     text = "${item.date}: ${item.merchant}",
+                                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                     maxLines = 1,
+                                                     overflow = TextOverflow.Ellipsis
+                                                 )
+                                                 Text(
+                                                     text = catName,
+                                                     style = MaterialTheme.typography.labelSmall.copy(
+                                                         fontSize = 11.sp,
+                                                         fontWeight = FontWeight.SemiBold
+                                                     ),
+                                                     color = catColor
+                                                 )
+                                             }
+                                         }
+                                         Spacer(modifier = Modifier.width(8.dp))
+                                         Text(
+                                             text = formatKzt(item.amount),
+                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                             color = if (item.type == com.example.domain.model.TransactionType.INCOME) IncomeEmerald else ExpenseRose
+                                         )
+                                    }
+                                }
+
+                                if (state.statementParseResults.size > 6) {
+                                    TextButton(
+                                        onClick = { showAllParsed = !showAllParsed },
+                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    ) {
+                                        Text(
+                                            text = if (showAllParsed) "Show fewer" else "Show all (${state.statementParseResults.size})",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
                                 // Select target account for import
-                                val targetId = selectedTargetAccountId ?: state.accounts.firstOrNull()?.id ?: 1L
+                                val targetId = state.statementTargetAccountId
+                                    ?: selectedTargetAccountId
+                                    ?: state.accounts.firstOrNull()?.id
+                                    ?: 1L
+
+                                Text(
+                                    text = "TARGET ACCOUNT:",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    state.accounts.forEach { acc ->
+                                        val isSelected = acc.id == targetId
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = {
+                                                selectedTargetAccountId = acc.id
+                                                onSelectTargetAccount(acc.id)
+                                                tactile.onClick()
+                                            },
+                                            label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
+                                            shape = M3ExpressiveShapes.Small
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -502,7 +686,7 @@ fun BankIntegrationScreen(
                                             tactile.onToggle()
                                             onClearParsedResults()
                                         },
-                                        shape = RoundedCornerShape(12.dp)
+                                        shape = M3ExpressiveShapes.Medium
                                     ) {
                                         Text("Clear")
                                     }
@@ -512,7 +696,7 @@ fun BankIntegrationScreen(
                                             tactile.onSuccess()
                                             onImportParsedTransactions(targetId)
                                         },
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = M3ExpressiveShapes.Medium,
                                         modifier = Modifier.testTag("confirm_import_btn")
                                     ) {
                                         Text("Import ${state.statementParseResults.size} Items")

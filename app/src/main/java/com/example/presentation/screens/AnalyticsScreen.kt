@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,13 +87,23 @@ fun AnalyticsScreen(
 
     val activeCategory = state.categories.firstOrNull { it.id == state.analyticsSelectedCategoryId }
 
-    val distributionItems = remember(state.transactions, state.categories, activeMonthKey) {
+    val distributionItems = remember(state.transactions, state.categories, state.exchangeRates, activeMonthKey) {
         state.getDistributionForMonth(activeMonthKey)
+    }
+
+    val topMerchants = remember(state.transactions, state.exchangeRates) {
+        state.transactions
+            .filter { it.type == TransactionType.EXPENSE }
+            .groupBy { it.merchant }
+            .mapValues { it.value.sumOf { tx -> state.txAmountInKzt(tx) } }
+            .entries.sortedByDescending { it.value }
+            .take(5)
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Text(
                         text = "Analytics & Trends",
@@ -266,13 +277,6 @@ fun AnalyticsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(14.dp))
-
-                    val topMerchants = state.transactions
-                        .filter { it.type == TransactionType.EXPENSE }
-                        .groupBy { it.merchant }
-                        .mapValues { it.value.sumOf { tx -> tx.amount } }
-                        .entries.sortedByDescending { it.value }
-                        .take(5)
 
                     if (topMerchants.isEmpty()) {
                         Text(

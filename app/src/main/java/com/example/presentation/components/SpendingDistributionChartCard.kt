@@ -195,11 +195,7 @@ fun SpendingDistributionChartCard(
                             val isSelected = item.categoryId == selectedCategoryId
                             val isAnySelected = selectedCategoryId != null
 
-                            val itemColor = try {
-                                Color(android.graphics.Color.parseColor(item.colorHex))
-                            } catch (e: Exception) {
-                                fallbackColors[index % fallbackColors.size]
-                            }
+                            val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
 
                             val sweepAngle = (item.percentage / 100f) * 360f
                             // Leave a small gap between segments if multiple items
@@ -288,11 +284,7 @@ fun SpendingDistributionChartCard(
                     Row(modifier = Modifier.fillMaxSize()) {
                         items.forEachIndexed { index, item ->
                             val isSelected = item.categoryId == selectedCategoryId
-                            val itemColor = try {
-                                Color(android.graphics.Color.parseColor(item.colorHex))
-                            } catch (e: Exception) {
-                                MaterialTheme.colorScheme.primary
-                            }
+                            val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
 
                             val weight = (item.percentage).coerceAtLeast(0.5f)
                             Box(
@@ -327,11 +319,8 @@ fun SpendingDistributionChartCard(
                     exit = fadeOut() + slideOutVertically(targetOffsetY = { -20 })
                 ) {
                     selectedItem?.let { item ->
-                        val itemColor = try {
-                            Color(android.graphics.Color.parseColor(item.colorHex))
-                        } catch (e: Exception) {
-                            MaterialTheme.colorScheme.primary
-                        }
+                        val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
+                        val itemIcon = CategoryVisualRegistry.getIcon(item.iconName)
 
                         Surface(
                             shape = RoundedCornerShape(18.dp),
@@ -353,10 +342,18 @@ fun SpendingDistributionChartCard(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(12.dp)
-                                                .clip(CircleShape)
-                                                .background(itemColor)
-                                        )
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(itemColor.copy(alpha = 0.18f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = itemIcon,
+                                                contentDescription = item.categoryName,
+                                                tint = itemColor,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                         Text(
                                             text = item.categoryName,
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -446,11 +443,8 @@ fun SpendingDistributionChartCard(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items.forEach { item ->
                         val isSelected = item.categoryId == selectedCategoryId
-                        val itemColor = try {
-                            Color(android.graphics.Color.parseColor(item.colorHex))
-                        } catch (e: Exception) {
-                            MaterialTheme.colorScheme.primary
-                        }
+                        val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
+                        val itemIcon = CategoryVisualRegistry.getIcon(item.iconName)
 
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -486,10 +480,19 @@ fun SpendingDistributionChartCard(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(itemColor)
-                                    )
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(itemColor.copy(alpha = 0.16f))
+                                            .border(1.dp, itemColor.copy(alpha = 0.32f), RoundedCornerShape(10.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = itemIcon,
+                                            contentDescription = item.categoryName,
+                                            tint = itemColor,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     Column {
                                         Text(
                                             text = item.categoryName,

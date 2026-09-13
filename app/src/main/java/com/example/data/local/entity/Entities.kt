@@ -1,6 +1,8 @@
 package com.example.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.domain.model.Account
 import com.example.domain.model.AccountType
@@ -9,6 +11,7 @@ import com.example.domain.model.Budget
 import com.example.domain.model.Category
 import com.example.domain.model.RecurringFrequency
 import com.example.domain.model.RecurringRule
+import com.example.domain.model.Subcategory
 import com.example.domain.model.Transaction
 import com.example.domain.model.TransactionType
 
@@ -60,6 +63,7 @@ data class TransactionEntity(
     val currency: String,
     val type: String,
     val categoryId: Long,
+    val subcategoryId: Long? = null,
     val merchant: String,
     val timestamp: Long,
     val note: String,
@@ -75,6 +79,7 @@ data class TransactionEntity(
         currency = currency,
         type = try { TransactionType.valueOf(type) } catch (e: Exception) { TransactionType.EXPENSE },
         categoryId = categoryId,
+        subcategoryId = subcategoryId,
         merchant = merchant,
         timestamp = timestamp,
         note = note,
@@ -92,6 +97,7 @@ data class TransactionEntity(
             currency = tx.currency,
             type = tx.type.name,
             categoryId = tx.categoryId,
+            subcategoryId = tx.subcategoryId,
             merchant = tx.merchant,
             timestamp = tx.timestamp,
             note = tx.note,
@@ -108,14 +114,16 @@ data class CategoryEntity(
     val name: String,
     val iconName: String,
     val colorHex: String,
-    val type: String
+    val type: String,
+    val keywords: String = ""
 ) {
     fun toDomain(): Category = Category(
         id = id,
         name = name,
         iconName = iconName,
         colorHex = colorHex,
-        type = try { TransactionType.valueOf(type) } catch (e: Exception) { TransactionType.EXPENSE }
+        type = try { TransactionType.valueOf(type) } catch (e: Exception) { TransactionType.EXPENSE },
+        keywords = if (keywords.isBlank()) emptyList() else keywords.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     )
 
     companion object {
@@ -124,7 +132,46 @@ data class CategoryEntity(
             name = cat.name,
             iconName = cat.iconName,
             colorHex = cat.colorHex,
-            type = cat.type.name
+            type = cat.type.name,
+            keywords = cat.keywords.filter { it.isNotBlank() }.joinToString(",")
+        )
+    }
+}
+
+@Entity(
+    tableName = "subcategories",
+    foreignKeys = [
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["categoryId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["categoryId"])]
+)
+data class SubcategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val categoryId: Long,
+    val name: String,
+    val iconName: String = "",
+    val keywords: String = ""
+) {
+    fun toDomain(): Subcategory = Subcategory(
+        id = id,
+        categoryId = categoryId,
+        name = name,
+        iconName = iconName,
+        keywords = if (keywords.isBlank()) emptyList() else keywords.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    )
+
+    companion object {
+        fun fromDomain(sub: Subcategory): SubcategoryEntity = SubcategoryEntity(
+            id = sub.id,
+            categoryId = sub.categoryId,
+            name = sub.name,
+            iconName = sub.iconName,
+            keywords = sub.keywords.filter { it.isNotBlank() }.joinToString(",")
         )
     }
 }
@@ -205,6 +252,11 @@ data class UserSettingsEntity(
     val headerDescenderDepth: Float = -160f,
     val headerFontSizeSp: Float = 25f,
     val headerLineHeightRatio: Float = 1.28f,
+    val headerPresetName: String = "Custom",
+    val headerFontChoice: String = "ROBOTO_FLEX",
+    val headerIsItalic: Boolean = false,
+    val headerIsUppercase: Boolean = false,
+    val headerLetterSpacingSp: Float = -0.35f,
     val currency: String = "KZT",
     val offlineModeEnabled: Boolean = true,
     val enableTactileHaptics: Boolean = true,

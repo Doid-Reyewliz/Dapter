@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.Account
 import com.example.domain.model.Category
+import com.example.domain.model.Subcategory
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.MiniBankDot
 import com.example.presentation.components.formatKzt
@@ -71,10 +72,18 @@ import com.example.ui.theme.IncomeEmerald
 fun RapidTransactionBottomSheet(
     accounts: List<Account>,
     categories: List<Category>,
+    subcategories: List<Subcategory> = emptyList(),
     initialAccountId: Long? = null,
     onDismiss: () -> Unit,
     onOpenFullDetails: () -> Unit,
-    onConfirm: (accountId: Long, amount: Double, type: TransactionType, categoryId: Long, merchant: String) -> Unit
+    onConfirm: (
+        accountId: Long,
+        amount: Double,
+        type: TransactionType,
+        categoryId: Long,
+        subcategoryId: Long?,
+        merchant: String
+    ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val tactile = rememberTactileFeedback()
@@ -95,6 +104,14 @@ fun RapidTransactionBottomSheet(
 
     var selectedCategoryId by remember(selectedType) {
         mutableStateOf(filteredCategories.firstOrNull()?.id ?: 1L)
+    }
+
+    val relevantSubcategories = remember(selectedCategoryId, subcategories) {
+        subcategories.filter { it.categoryId == selectedCategoryId }
+    }
+
+    var selectedSubcategoryId by remember(selectedCategoryId) {
+        mutableStateOf<Long?>(null)
     }
 
     var merchantText by remember { mutableStateOf("") }
@@ -364,6 +381,7 @@ fun RapidTransactionBottomSheet(
                                 currentAmount,
                                 selectedType,
                                 selectedCategoryId,
+                                selectedSubcategoryId,
                                 merchantText.trim()
                             )
                         }
@@ -530,6 +548,69 @@ fun RapidTransactionBottomSheet(
                 }
             }
 
+            if (relevantSubcategories.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Subcategory",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val selSubName = relevantSubcategories.firstOrNull { it.id == selectedSubcategoryId }?.name
+                    if (selSubName != null) {
+                        Text(
+                            text = selSubName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedSubcategoryId == null,
+                        onClick = {
+                            tactile.onToggle()
+                            selectedSubcategoryId = null
+                        },
+                        label = { Text("None", style = MaterialTheme.typography.labelSmall) },
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    relevantSubcategories.forEach { sub ->
+                        val isSubSelected = selectedSubcategoryId == sub.id
+                        FilterChip(
+                            selected = isSubSelected,
+                            onClick = {
+                                tactile.onToggle()
+                                selectedSubcategoryId = if (selectedSubcategoryId == sub.id) null else sub.id
+                            },
+                            label = {
+                                Text(
+                                    text = sub.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isSubSelected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             // Optional Quick Merchant / Note
@@ -597,6 +678,7 @@ fun RapidTransactionBottomSheet(
                             currentAmount,
                             selectedType,
                             selectedCategoryId,
+                            selectedSubcategoryId,
                             merchantText.trim()
                         )
                     }

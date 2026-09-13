@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.example.domain.model.Budget
 import com.example.domain.model.RecurringRule
 import com.example.presentation.components.BentoCard
+import com.example.presentation.components.CategoryVisualRegistry
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.presentation.viewmodel.MainUiState
@@ -65,7 +67,9 @@ fun BudgetsScreen(
     modifier: Modifier = Modifier
 ) {
     val tactile = rememberTactileFeedback()
-    val dateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
+    val accountMap = remember(state.accounts) { state.accounts.associateBy { it.id } }
 
     LazyColumn(
         modifier = modifier
@@ -148,8 +152,14 @@ fun BudgetsScreen(
                 }
             }
         } else {
-            items(state.budgets) { budget ->
-                val category = state.categories.firstOrNull { it.id == budget.categoryId }
+            items(
+                items = state.budgets,
+                key = { it.id },
+                contentType = { "budget_card" }
+            ) { budget ->
+                val category = categoryMap[budget.categoryId]
+                val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
+                val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
                 val spent = state.categorySpendingMap[budget.categoryId] ?: 0.0
                 val totalAllowance = budget.amountLimit + budget.rolloverAmount
                 val progress = if (totalAllowance > 0) (spent / totalAllowance).toFloat().coerceIn(0f, 1f) else 0f
@@ -170,15 +180,17 @@ fun BudgetsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(catColor.copy(alpha = 0.16f))
+                                        .border(1.dp, catColor.copy(alpha = 0.32f), RoundedCornerShape(14.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = (category?.name ?: "B").take(1).uppercase(),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    Icon(
+                                        imageVector = catIcon,
+                                        contentDescription = category?.name ?: "Category",
+                                        tint = catColor,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -192,7 +204,7 @@ fun BudgetsScreen(
                                         Text(
                                             text = "+${formatKzt(budget.rolloverAmount)} rolled over",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = catColor
                                         )
                                     }
                                 }
@@ -222,7 +234,7 @@ fun BudgetsScreen(
                                 .fillMaxWidth()
                                 .height(8.dp)
                                 .clip(RoundedCornerShape(4.dp)),
-                            color = if (isOverspent) ExpenseRose else MaterialTheme.colorScheme.primary,
+                            color = if (isOverspent) ExpenseRose else catColor,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                         )
 
@@ -332,8 +344,12 @@ fun BudgetsScreen(
                 }
             }
         } else {
-            items(state.recurringRules) { rule ->
-                val account = state.accounts.firstOrNull { it.id == rule.accountId }
+            items(
+                items = state.recurringRules,
+                key = { it.id },
+                contentType = { "recurring_card" }
+            ) { rule ->
+                val account = accountMap[rule.accountId]
 
                 BentoCard(
                     modifier = Modifier.fillMaxWidth(),

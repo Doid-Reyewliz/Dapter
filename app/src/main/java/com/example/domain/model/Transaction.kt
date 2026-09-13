@@ -14,6 +14,7 @@ data class Transaction(
     val currency: String = "KZT",
     val type: TransactionType,
     val categoryId: Long,
+    val subcategoryId: Long? = null,
     val merchant: String,
     val timestamp: Long = System.currentTimeMillis(),
     val note: String = "",

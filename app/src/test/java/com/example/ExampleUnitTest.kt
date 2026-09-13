@@ -75,14 +75,17 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun testM3ExpressiveShapeRegistry() {
-        val tokens = com.example.ui.theme.M3ShapeToken.values()
-        assertEquals(16, tokens.size)
-
-        tokens.forEach { token ->
-            val shape = com.example.ui.theme.M3ExpressiveShapeRegistry.getShape(token)
-            org.junit.Assert.assertNotNull(shape)
-        }
+    fun testM3ExpressiveShapes() {
+        // Verify official M3 shape scale and component shapes
+        org.junit.Assert.assertNotNull(com.example.ui.theme.M3ExpressiveShapes.None)
+        org.junit.Assert.assertNotNull(com.example.ui.theme.M3ExpressiveShapes.ExtraSmall)
+        org.junit.Assert.assertNotNull(com.example.ui.theme.M3ExpressiveShapes.Small)
+        org.junit.Assert.assertNotNull(com.example.ui.theme.M3ExpressiveShapes.Medium)
+        org.junit.Assert.assertNotNull(com.example.ui.theme.M3ExpressiveShapes.Large)
+        org.junit.Assert.assertNotNull(com.example.ui.theme.M3ExpressiveShapes.ExtraLarge)
+        org.junit.Assert.assertNotNull(com.example.ui.theme.M3ExpressiveShapes.Full)
+        org.junit.Assert.assertNotNull(com.example.ui.theme.M3ExpressiveShapes.BentoCard)
+        org.junit.Assert.assertNotNull(com.example.ui.theme.M3ExpressiveShapes.HeroCard)
     }
 
     @Test
@@ -93,11 +96,9 @@ class ExampleUnitTest {
         val serafina = presets.first { it.presetName == "Serafina" }
         assertEquals("SERAFINA_SERIF", serafina.fontChoice)
         assertTrue(serafina.isItalic)
-        assertEquals("PUFFY", serafina.shapeToken)
 
         val condensed = presets.first { it.presetName == "Condensed Tension" }
         assertEquals("CONDENSED_PUNCH", condensed.fontChoice)
         assertTrue(condensed.isUppercase)
-        assertEquals("TENSION_ASYMMETRIC", condensed.shapeToken)
     }
 }
