@@ -14,16 +14,16 @@
                 android:endX="108"
                 android:endY="108"
                 android:type="linear">
-                <item android:offset="0.0" android:color="#0D1F1D" />
-                <item android:offset="0.5" android:color="#082A24" />
-                <item android:offset="1.0" android:color="#041814" />
+                <item android:offset="0.0" android:color="#0F172A" />
+                <item android:offset="0.5" android:color="#0B1120" />
+                <item android:offset="1.0" android:color="#020617" />
             </gradient>
         </aapt:attr>
     </path>
     <!-- Subtle geometric background accent ring -->
     <path
         android:pathData="M54,18 A36,36 0 1,1 53.9,18 Z"
-        android:strokeColor="#154D40"
+        android:strokeColor="#1E293B"
         android:strokeWidth="1.5"
         android:fillColor="#00000000" />
 </vector>

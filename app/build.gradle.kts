@@ -63,6 +63,16 @@ android {
   }
 }
 
+val syncKotlinClasses = tasks.register<Copy>("syncKotlinClasses") {
+  dependsOn("compileDebugKotlin")
+  from(layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes"))
+  into(layout.buildDirectory.dir("tmp/kotlin-classes/debug"))
+}
+tasks.matching { it.name == "compileDebugUnitTestKotlin" }.configureEach {
+  dependsOn(syncKotlinClasses)
+}
+
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
@@ -118,6 +128,7 @@ dependencies {
   implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
+  implementation("com.tom-roush:pdfbox-android:2.0.27.0")
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

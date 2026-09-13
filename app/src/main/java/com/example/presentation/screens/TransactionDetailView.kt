@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.Receipt
@@ -69,12 +70,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.Account
 import com.example.domain.model.Category
+import com.example.domain.model.Subcategory
 import com.example.domain.model.Transaction
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.BentoCard
 import com.example.presentation.components.CategoryVisualRegistry
 import com.example.presentation.components.MaterialMotionTokens
 import com.example.presentation.components.MiniBankDot
+import com.example.presentation.components.formatCurrencyAmount
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.ui.theme.ExpenseRose
@@ -94,10 +97,13 @@ fun TransactionDetailView(
     category: Category?,
     account: Account?,
     toAccount: Account?,
+    subcategories: List<Subcategory> = emptyList(),
+    exchangeRates: Map<String, Double> = emptyMap(),
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onBack: () -> Unit,
     onDelete: (Transaction) -> Unit,
+    onEdit: (Transaction) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -243,10 +249,35 @@ fun TransactionDetailView(
                         IconButton(
                             onClick = {
                                 tactile.onClick()
+                                onEdit(transaction)
+                            },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("detail_edit_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit transaction",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                tactile.onClick()
                                 val summary = buildString {
                                     appendLine("Transaction Receipt")
                                     appendLine("Merchant: ${transaction.merchant}")
-                                    appendLine("Amount: $sign${formatKzt(transaction.amount)}")
+                                    val isForeign = transaction.currency.isNotBlank() && transaction.currency.uppercase().trim() != "KZT"
+                                    val formattedAmount = formatCurrencyAmount(transaction.amount, transaction.currency)
+                                    val currUpper = transaction.currency.uppercase().trim()
+                                    val rate = exchangeRates[currUpper] ?: com.example.data.currency.CurrencyRateService.DEFAULT_RATES[currUpper] ?: 1.0
+                                    val amountStr = if (isForeign) {
+                                        "$sign$formattedAmount (≈ ${formatKzt(transaction.amount * rate)})"
+                                    } else {
+                                        "$sign$formattedAmount"
+                                    }
+                                    appendLine("Amount: $amountStr")
                                     appendLine("Type: ${transaction.type.name}")
                                     appendLine("Category: ${category?.name ?: "General"}")
                                     appendLine("Account: ${account?.name ?: "Default"}")
@@ -339,8 +370,14 @@ fun TransactionDetailView(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         // Shared Amount Display
+                        val isForeign = transaction.currency.isNotBlank() && transaction.currency.uppercase().trim() != "KZT"
+                        val formattedAmount = formatCurrencyAmount(transaction.amount, transaction.currency)
+                        val currUpper = transaction.currency.uppercase().trim()
+                        val rate = exchangeRates[currUpper] ?: com.example.data.currency.CurrencyRateService.DEFAULT_RATES[currUpper] ?: 1.0
+                        val kztEquivalent = transaction.amount * rate
+
                         Text(
-                            text = "$sign${formatKzt(transaction.amount)}",
+                            text = "$sign$formattedAmount",
                             style = MaterialTheme.typography.displaySmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = (-1.0).sp
@@ -352,6 +389,14 @@ fun TransactionDetailView(
                                 boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
                             )
                         )
+                        if (isForeign) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "≈ ${formatKzt(kztEquivalent)}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(14.dp))
 
@@ -440,8 +485,14 @@ fun TransactionDetailView(
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
+                                val subcategory = subcategories.firstOrNull { it.id == transaction.subcategoryId }
+                                val categoryDisplayName = if (subcategory != null) {
+                                    "${category?.name ?: "General"} • ${subcategory.name}"
+                                } else {
+                                    category?.name ?: "General"
+                                }
                                 Text(
-                                    text = category?.name ?: "General",
+                                    text = categoryDisplayName,
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.sharedBounds(
@@ -452,7 +503,7 @@ fun TransactionDetailView(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Monthly Ledger",
+                                    text = if (subcategory != null) "Подкатегория: ${subcategory.name}" else "Monthly Ledger",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.outline
                                 )
@@ -737,20 +788,18 @@ fun TransactionDetailView(
                     OutlinedButton(
                         onClick = {
                             tactile.onClick()
-                            val summary = "Tx #${transaction.id}: ${transaction.merchant} | $sign${formatKzt(transaction.amount)} | ${category?.name ?: "General"} | $dateString"
-                            clipboardManager.setText(AnnotatedString(summary))
-                            Toast.makeText(context, "Summary copied", Toast.LENGTH_SHORT).show()
+                            onEdit(transaction)
                         },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Receipt,
+                            imageVector = Icons.Default.Edit,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Copy Receipt")
+                        Text("Edit")
                     }
 
                     Button(

@@ -1,9 +1,18 @@
 package com.example.presentation.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,21 +33,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,11 +57,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -72,11 +84,43 @@ import com.example.ui.theme.PulseGreen
 import com.example.ui.theme.createHeaderTextStyle
 import com.example.ui.theme.createRoundedNumberTextStyle
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
-val NumberFormatKZ = DecimalFormat("#,###")
+val NumberFormatKZ = DecimalFormat("#,###", DecimalFormatSymbols(Locale.US).apply { groupingSeparator = ' ' })
 
 fun formatKzt(amount: Double): String {
     return "${NumberFormatKZ.format(amount)} ₸"
+}
+
+fun getCurrencySymbol(currency: String): String {
+    return when (currency.uppercase().trim()) {
+        "KZT", "ТЕНГЕ", "ТЕНГ" -> "₸"
+        "USD", "$" -> "$"
+        "EUR", "€" -> "€"
+        "RUB", "₽", "РУБ" -> "₽"
+        "GBP", "£" -> "£"
+        "CNY", "¥", "ЮАНЬ" -> "¥"
+        "TRY", "₺" -> "₺"
+        "JPY" -> "¥"
+        "AED" -> "AED"
+        else -> currency.uppercase().trim().ifEmpty { "₸" }
+    }
+}
+
+fun formatCurrencyAmount(amount: Double, currency: String): String {
+    val symbol = getCurrencySymbol(currency)
+    val absAmount = kotlin.math.abs(amount)
+    val hasCents = (absAmount % 1.0 >= 0.005)
+    val formattedNumber = if (hasCents) {
+        String.format(java.util.Locale.US, "%,.2f", absAmount).replace(',', ' ')
+    } else {
+        NumberFormatKZ.format(absAmount)
+    }
+    return when (symbol) {
+        "$", "£" -> "$symbol$formattedNumber"
+        else -> "$formattedNumber $symbol"
+    }
 }
 
 @Composable
@@ -132,7 +176,7 @@ fun NetCashFlowHeroBento(
             .clip(heroShape)
             .background(heroBg)
             .border(1.dp, heroBorder, heroShape)
-            .padding(24.dp)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Top Row: Live Pulse Dot & New Action Button
@@ -147,7 +191,7 @@ fun NetCashFlowHeroBento(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -182,7 +226,7 @@ fun NetCashFlowHeroBento(
                         modifier = Modifier.testTag("quick_add_transaction_btn")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -202,12 +246,12 @@ fun NetCashFlowHeroBento(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Main Balance Typography (uses customizable HeaderTypographyConfig)
             val balanceTextStyle = createHeaderTextStyle(headerConfig).copy(
-                fontSize = 36.sp,
-                lineHeight = 42.sp
+                fontSize = 30.sp,
+                lineHeight = 34.sp
             )
             Text(
                 text = (if (totalBalance >= 0) "+" else "") + formatKzt(totalBalance),
@@ -215,7 +259,7 @@ fun NetCashFlowHeroBento(
                 color = deepText
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             // Subtitle with delta comparison and savings rate
             Text(
@@ -224,11 +268,11 @@ fun NetCashFlowHeroBento(
                 color = deepText.copy(alpha = 0.8f)
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Monthly Net Cash Flow Row (Adaptive rounded container)
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
@@ -239,7 +283,7 @@ fun NetCashFlowHeroBento(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -247,7 +291,7 @@ fun NetCashFlowHeroBento(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(IncomeEmerald.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center
@@ -256,10 +300,10 @@ fun NetCashFlowHeroBento(
                                 imageVector = Icons.Default.ArrowDownward,
                                 contentDescription = null,
                                 tint = IncomeEmerald,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
                                 text = "Income",
@@ -286,7 +330,7 @@ fun NetCashFlowHeroBento(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(ExpenseRose.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center
@@ -295,10 +339,10 @@ fun NetCashFlowHeroBento(
                                 imageVector = Icons.Default.ArrowUpward,
                                 contentDescription = null,
                                 tint = ExpenseRose,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
                                 text = "Expenses",
@@ -394,6 +438,9 @@ fun AccountsCarousel(
                     BankBrand.HALYK -> HalykGreen
                     BankBrand.FREEDOM -> FreedomTeal
                     BankBrand.FORTE -> ForteMaroon
+                    BankBrand.BEREKE -> Color(0xFF007A3D)
+                    BankBrand.BCC -> Color(0xFF009688)
+                    BankBrand.JUSAN -> Color(0xFFFE5000)
                     BankBrand.CASH -> Color(0xFF3949AB)
                     BankBrand.OTHER -> Color(0xFF546E7A)
                 }
@@ -403,6 +450,9 @@ fun AccountsCarousel(
                     BankBrand.HALYK -> "H"
                     BankBrand.FREEDOM -> "F"
                     BankBrand.FORTE -> "F"
+                    BankBrand.BEREKE -> "B"
+                    BankBrand.BCC -> "B"
+                    BankBrand.JUSAN -> "J"
                     BankBrand.CASH -> "C"
                     BankBrand.OTHER -> "O"
                 }
@@ -478,7 +528,7 @@ fun AccountsCarousel(
                         Spacer(modifier = Modifier.height(2.dp))
 
                         Text(
-                            text = formatKzt(account.balance),
+                            text = formatCurrencyAmount(account.balance, account.currency),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = if (account.balance >= 0) MaterialTheme.colorScheme.onSurface else ExpenseRose
                         )
@@ -643,13 +693,15 @@ fun ExpressiveBottomNav(
     val navBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
 
     // Primary navigation tabs shown in the bottom bar
-    val displayedTabs = listOf(
-        NavTab.DASHBOARD,
-        NavTab.TRANSACTIONS,
-        NavTab.SUMMARY,
-        NavTab.BUDGETS,
-        NavTab.SETTINGS
-    )
+    val displayedTabs = remember {
+        listOf(
+            NavTab.DASHBOARD,
+            NavTab.TRANSACTIONS,
+            NavTab.SUMMARY,
+            NavTab.BUDGETS,
+            NavTab.SETTINGS
+        )
+    }
 
     // Floating pill shape navigation bar without background
     Box(
@@ -679,24 +731,37 @@ fun ExpressiveBottomNav(
                     val isSelected = currentTab == tab
                     val iconVector = when (tab) {
                         NavTab.DASHBOARD -> Icons.Default.Dashboard
-                        NavTab.TRANSACTIONS -> Icons.Default.ReceiptLong
+                        NavTab.TRANSACTIONS -> Icons.AutoMirrored.Filled.ReceiptLong
                         NavTab.SUMMARY -> Icons.Default.PieChart
                         NavTab.BUDGETS -> Icons.Default.AccountBalanceWallet
                         NavTab.SETTINGS -> Icons.Default.Settings
                         NavTab.BANKS -> Icons.Default.Security
                         NavTab.ANALYTICS -> Icons.Default.Insights
+                        NavTab.CATEGORIES -> Icons.Default.Category
                     }
 
                     val pillBg by animateColorAsState(
                         targetValue = if (isSelected) activePillColor else Color.Transparent,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         label = "pillBg"
                     )
 
                     val contentColor by animateColorAsState(
                         targetValue = if (isSelected) activeContentColor else inactiveColor,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         label = "contentColor"
+                    )
+
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.12f else 1.0f,
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        label = "iconScale"
+                    )
+
+                    val horizontalPadding by animateDpAsState(
+                        targetValue = if (isSelected) 12.dp else 10.dp,
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        label = "horizontalPadding"
                     )
 
                     Surface(
@@ -713,7 +778,7 @@ fun ExpressiveBottomNav(
                     ) {
                         Row(
                             modifier = Modifier.padding(
-                                horizontal = if (isSelected) 14.dp else 12.dp,
+                                horizontal = horizontalPadding,
                                 vertical = 8.dp
                             ),
                             verticalAlignment = Alignment.CenterVertically
@@ -721,16 +786,30 @@ fun ExpressiveBottomNav(
                             Icon(
                                 imageVector = iconVector,
                                 contentDescription = tab.title,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
                                 tint = contentColor
                             )
-                            if (isSelected) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = tab.title,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = contentColor
-                                )
+                            AnimatedVisibility(
+                                visible = isSelected,
+                                enter = fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
+                                        expandHorizontally(animationSpec = tween(180, easing = FastOutSlowInEasing)),
+                                exit = fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing)) +
+                                       shrinkHorizontally(animationSpec = tween(160, easing = FastOutSlowInEasing))
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = tab.title,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = contentColor,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }

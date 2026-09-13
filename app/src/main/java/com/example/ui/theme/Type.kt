@@ -48,8 +48,7 @@ data class HeaderTypographyConfig(
     val fontChoice: String = "ROBOTO_FLEX",
     val isItalic: Boolean = false,
     val isUppercase: Boolean = false,
-    val letterSpacingSp: Float = -0.35f,
-    val shapeToken: String = "COOKIE_8"
+    val letterSpacingSp: Float = -0.35f
 ) {
     companion object {
         // Presets inspired by Roboto Flex and M3 Expressive showcase
@@ -63,8 +62,7 @@ data class HeaderTypographyConfig(
             fontChoice = "SERAFINA_SERIF",
             isItalic = true,
             isUppercase = false,
-            letterSpacingSp = -0.3f,
-            shapeToken = "PUFFY"
+            letterSpacingSp = -0.3f
         )
         val CONDENSED_TENSION = HeaderTypographyConfig(
             weight = 900,
@@ -76,68 +74,79 @@ data class HeaderTypographyConfig(
             fontChoice = "CONDENSED_PUNCH",
             isItalic = false,
             isUppercase = true,
-            letterSpacingSp = -0.6f,
-            shapeToken = "TENSION_ASYMMETRIC"
+            letterSpacingSp = -0.6f
         )
         val LOUD = HeaderTypographyConfig(
-            weight = 900,
-            widthScale = 1.15f,
+            weight = 950,
+            widthScale = 1.20f,
             descenderDepth = -140f,
             fontSizeSp = 26f,
             lineHeightRatio = 1.20f,
             presetName = "LOUD",
             fontChoice = "ROBOTO_FLEX",
-            shapeToken = "COOKIE_8"
+            isItalic = false,
+            isUppercase = true,
+            letterSpacingSp = 0.5f
         )
         val DELICATE = HeaderTypographyConfig(
-            weight = 250,
+            weight = 300,
             widthScale = 1.0f,
             descenderDepth = -110f,
             fontSizeSp = 24f,
             lineHeightRatio = 1.30f,
             presetName = "Delicate",
             fontChoice = "ROBOTO_FLEX",
-            shapeToken = "SOFT_BURST"
+            isItalic = true,
+            isUppercase = false,
+            letterSpacingSp = 0.2f
         )
         val ADVENTUROUS = HeaderTypographyConfig(
-            weight = 750,
-            widthScale = 1.30f,
+            weight = 700,
+            widthScale = 1.15f,
             descenderDepth = -160f,
-            fontSizeSp = 23f,
+            fontSizeSp = 24f,
             lineHeightRatio = 1.25f,
-            presetName = "ADVENTUROUS",
-            fontChoice = "ROBOTO_FLEX",
-            shapeToken = "SLANTED"
+            presetName = "Adventurous",
+            fontChoice = "SCRIPT_CURSIVE",
+            isItalic = false,
+            isUppercase = false,
+            letterSpacingSp = 0.3f
         )
         val TOUGH = HeaderTypographyConfig(
             weight = 950,
-            widthScale = 0.90f,
+            widthScale = 0.85f,
             descenderDepth = -200f,
             fontSizeSp = 26f,
             lineHeightRatio = 1.20f,
             presetName = "TOUGH",
             fontChoice = "CONDENSED_PUNCH",
-            shapeToken = "TENSION_ASYMMETRIC"
+            isItalic = false,
+            isUppercase = true,
+            letterSpacingSp = -0.5f
         )
         val SCIENTIFIC = HeaderTypographyConfig(
-            weight = 350,
-            widthScale = 1.05f,
+            weight = 400,
+            widthScale = 1.0f,
             descenderDepth = -120f,
             fontSizeSp = 22f,
             lineHeightRatio = 1.25f,
             presetName = "Scientific",
             fontChoice = "FINANCIAL_MONO",
-            shapeToken = "SLANTED"
+            isItalic = false,
+            isUppercase = false,
+            letterSpacingSp = 0.2f
         )
         val ROUNDED = HeaderTypographyConfig(
-            weight = 680,
+            weight = 700,
             widthScale = 1.08f,
             descenderDepth = -150f,
             fontSizeSp = 24f,
             lineHeightRatio = 1.25f,
             presetName = "Rounded",
-            fontChoice = "ROBOTO_FLEX",
-            shapeToken = "COOKIE_6"
+            fontChoice = "GEOMETRIC_NEO",
+            isItalic = false,
+            isUppercase = false,
+            letterSpacingSp = -0.2f
         )
         val NEUTRAL = HeaderTypographyConfig(
             weight = 500,
@@ -147,10 +156,16 @@ data class HeaderTypographyConfig(
             lineHeightRatio = 1.25f,
             presetName = "Neutral",
             fontChoice = "ROBOTO_FLEX",
-            shapeToken = "PILL"
+            isItalic = false,
+            isUppercase = false,
+            letterSpacingSp = 0f
         )
 
         val ALL_PRESETS = listOf(SERAFINA, CONDENSED_TENSION, ROUNDED, LOUD, DELICATE, ADVENTUROUS, TOUGH, SCIENTIFIC, NEUTRAL)
+    }
+
+    fun formatText(text: String): String {
+        return if (isUppercase) text.uppercase() else text
     }
 }
 
@@ -171,7 +186,10 @@ fun createHeaderTextStyle(
         lineHeight = (config.fontSizeSp * config.lineHeightRatio).sp,
         letterSpacing = config.letterSpacingSp.sp,
         fontStyle = if (config.isItalic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
-        textGeometricTransform = TextGeometricTransform(scaleX = config.widthScale.coerceIn(0.7f, 1.4f)),
+        textGeometricTransform = TextGeometricTransform(
+            scaleX = config.widthScale.coerceIn(0.7f, 1.4f),
+            skewX = if (config.isItalic) -0.25f else 0.0f
+        ),
         lineHeightStyle = LineHeightStyle(
             alignment = when {
                 config.descenderDepth < -130f -> LineHeightStyle.Alignment.Bottom

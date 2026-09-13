@@ -4,18 +4,21 @@ import com.example.data.local.dao.AccountDao
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
 import com.example.data.local.dao.RecurringRuleDao
+import com.example.data.local.dao.SubcategoryDao
 import com.example.data.local.dao.TransactionDao
 import com.example.data.local.dao.UserSettingsDao
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.RecurringRuleEntity
+import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.UserSettingsEntity
 import com.example.domain.model.Account
 import com.example.domain.model.Budget
 import com.example.domain.model.Category
 import com.example.domain.model.RecurringRule
+import com.example.domain.model.Subcategory
 import com.example.domain.model.Transaction
 import com.example.domain.model.TransactionType
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +28,7 @@ class FinanceRepository(
     private val accountDao: AccountDao,
     private val transactionDao: TransactionDao,
     private val categoryDao: CategoryDao,
+    private val subcategoryDao: SubcategoryDao,
     private val budgetDao: BudgetDao,
     private val recurringRuleDao: RecurringRuleDao,
     private val userSettingsDao: UserSettingsDao
@@ -35,6 +39,9 @@ class FinanceRepository(
     }
 
     suspend fun getAccountById(id: Long): Account? = accountDao.getAccountById(id)?.toDomain()
+
+    suspend fun getAllAccountsSync(): List<Account> =
+        accountDao.getAllAccountsSync().map { it.toDomain() }
 
     suspend fun insertAccount(account: Account): Long =
         accountDao.insertAccount(AccountEntity.fromDomain(account))
@@ -48,6 +55,9 @@ class FinanceRepository(
     val allTransactions: Flow<List<Transaction>> = transactionDao.getAllTransactions().map { entities ->
         entities.map { it.toDomain() }
     }
+
+    suspend fun getAllTransactionsSync(): List<Transaction> =
+        transactionDao.getAllTransactionsSync().map { it.toDomain() }
 
     fun getTransactionsByAccount(accountId: Long): Flow<List<Transaction>> =
         transactionDao.getTransactionsByAccount(accountId).map { entities ->
@@ -95,6 +105,29 @@ class FinanceRepository(
         return ids
     }
 
+    suspend fun updateTransactionWithBalanceAdjustment(oldTx: Transaction, newTx: Transaction) {
+        // 1. Revert old balance impact
+        when (oldTx.type) {
+            TransactionType.EXPENSE -> accountDao.updateBalance(oldTx.accountId, oldTx.amount)
+            TransactionType.INCOME -> accountDao.updateBalance(oldTx.accountId, -oldTx.amount)
+            TransactionType.TRANSFER -> {
+                accountDao.updateBalance(oldTx.accountId, oldTx.amount)
+                oldTx.toAccountId?.let { accountDao.updateBalance(it, -oldTx.amount) }
+            }
+        }
+        // 2. Persist updated transaction
+        transactionDao.updateTransaction(TransactionEntity.fromDomain(newTx))
+        // 3. Apply new balance impact
+        when (newTx.type) {
+            TransactionType.EXPENSE -> accountDao.updateBalance(newTx.accountId, -newTx.amount)
+            TransactionType.INCOME -> accountDao.updateBalance(newTx.accountId, newTx.amount)
+            TransactionType.TRANSFER -> {
+                accountDao.updateBalance(newTx.accountId, -newTx.amount)
+                newTx.toAccountId?.let { accountDao.updateBalance(it, newTx.amount) }
+            }
+        }
+    }
+
     suspend fun deleteTransaction(tx: Transaction) {
         transactionDao.deleteTransactionById(tx.id)
         // Reverse balance adjustment
@@ -115,11 +148,84 @@ class FinanceRepository(
         entities.map { it.toDomain() }
     }
 
+    suspend fun getAllCategoriesSync(): List<Category> {
+        var entities = categoryDao.getAllCategoriesSync()
+        if (entities.isEmpty()) {
+            categoryDao.insertCategories(com.example.data.local.FinDatabase.DEFAULT_CATEGORIES)
+            entities = categoryDao.getAllCategoriesSync()
+        }
+        return entities.map { it.toDomain() }
+    }
+
     suspend fun insertCategory(category: Category): Long =
         categoryDao.insertCategory(CategoryEntity.fromDomain(category))
 
     suspend fun updateCategory(category: Category) {
         categoryDao.insertCategory(CategoryEntity.fromDomain(category))
+    }
+
+    suspend fun updateCategoryKeywords(categoryId: Long, keywords: List<String>) {
+        val serialized = keywords.filter { it.isNotBlank() }.joinToString(",")
+        categoryDao.updateCategoryKeywords(categoryId, serialized)
+    }
+
+    suspend fun bulkUpdateCategoryForTransactions(targetCategoryId: Long, query: String): Int {
+        if (query.isBlank()) return 0
+        return transactionDao.updateCategoryForTransactionsByName(targetCategoryId, query.trim())
+    }
+
+    suspend fun deleteCategory(id: Long) {
+        val allCats = categoryDao.getAllCategoriesSync()
+        val fallback = allCats.find { it.id != id && (it.name.contains("Другое", ignoreCase = true) || it.name.contains("Other", ignoreCase = true)) }
+            ?: allCats.firstOrNull { it.id != id }
+        if (fallback != null) {
+            transactionDao.reassignTransactionsCategory(id, fallback.id)
+        }
+        categoryDao.deleteCategoryById(id)
+    }
+
+    // Subcategories
+    val allSubcategories: Flow<List<Subcategory>> = subcategoryDao.getAllSubcategories().map { entities ->
+        entities.map { it.toDomain() }
+    }
+
+    fun getSubcategoriesForCategory(categoryId: Long): Flow<List<Subcategory>> =
+        subcategoryDao.getSubcategoriesForCategory(categoryId).map { entities ->
+            entities.map { it.toDomain() }
+        }
+
+    suspend fun getAllSubcategoriesSync(): List<Subcategory> {
+        var entities = subcategoryDao.getAllSubcategoriesSync()
+        if (entities.isEmpty()) {
+            subcategoryDao.insertSubcategories(com.example.data.local.FinDatabase.DEFAULT_SUBCATEGORIES)
+            entities = subcategoryDao.getAllSubcategoriesSync()
+        }
+        return entities.map { it.toDomain() }
+    }
+
+    suspend fun insertSubcategory(sub: Subcategory): Long =
+        subcategoryDao.insertSubcategory(SubcategoryEntity.fromDomain(sub))
+
+    suspend fun updateSubcategory(sub: Subcategory) =
+        subcategoryDao.updateSubcategory(SubcategoryEntity.fromDomain(sub))
+
+    suspend fun updateSubcategoryKeywords(subcategoryId: Long, keywords: List<String>) {
+        val serialized = keywords.filter { it.isNotBlank() }.joinToString(",")
+        subcategoryDao.updateSubcategoryKeywords(subcategoryId, serialized)
+    }
+
+    suspend fun deleteSubcategory(id: Long) {
+        transactionDao.clearSubcategory(id)
+        subcategoryDao.deleteSubcategoryById(id)
+    }
+
+    suspend fun bulkUpdateSubcategoryForTransactions(categoryId: Long, subcategoryId: Long, query: String): Int {
+        if (query.isBlank()) return 0
+        return transactionDao.updateSubcategoryForTransactionsByName(categoryId, subcategoryId, query.trim())
+    }
+
+    suspend fun updateTransactionCategoryAndSubcategory(transactionId: Long, categoryId: Long, subcategoryId: Long?) {
+        transactionDao.updateTransactionCategoryAndSubcategory(transactionId, categoryId, subcategoryId)
     }
 
     // Budgets
@@ -209,12 +315,12 @@ class FinanceRepository(
     }
 
     // Complete Offline Wipe (Zero telemetry, 100% device local)
+    // Categories are preserved as schema and classification rules (do not delete on wipe)
     suspend fun deleteAllData() {
         transactionDao.deleteAllTransactions()
         budgetDao.deleteAllBudgets()
         recurringRuleDao.deleteAllRecurringRules()
         accountDao.deleteAllAccounts()
-        categoryDao.deleteAllCategories()
         userSettingsDao.clearSettings()
     }
 }

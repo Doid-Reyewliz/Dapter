@@ -115,14 +115,10 @@ data class M3TypographyHarmonyConfig(
     val labelWeight: Int = 600,
     val labelIsUppercase: Boolean = false,
 
-    // Shape Harmony Pairing
-    val pairedShapeToken: M3ShapeToken = M3ShapeToken.COOKIE_8,
-    val tensionSharpCorners: Boolean = false,
-    val morphInteractivity: Boolean = true,
     val presetName: String = "Harmonic Custom"
 ) {
     companion object {
-        // Preset 1: Serafina Expressive (Directly from Photo 1 showcase: Italic Serif + Puffy / Cookie shape)
+        // Preset 1: Serafina Expressive (Directly from Photo 1 showcase: Italic Serif)
         val SERAFINA = M3TypographyHarmonyConfig(
             fontFamilyChoice = M3FontFamilyChoice.SERAFINA_SERIF,
             displayWeight = 850,
@@ -134,13 +130,10 @@ data class M3TypographyHarmonyConfig(
             displayIsUppercase = false,
             headlineWeight = 700,
             headlineLetterSpacingSp = 0f,
-            pairedShapeToken = M3ShapeToken.PUFFY,
-            tensionSharpCorners = false,
-            morphInteractivity = true,
             presetName = "Serafina Expressive"
         )
 
-        // Preset 2: Condensed Tension (Directly from Photo 1 clock: Condensed Punch + Tension Arch)
+        // Preset 2: Condensed Tension (Directly from Photo 1 clock: Condensed Punch)
         val CONDENSED_TENSION = M3TypographyHarmonyConfig(
             fontFamilyChoice = M3FontFamilyChoice.CONDENSED_PUNCH,
             displayWeight = 900,
@@ -152,9 +145,6 @@ data class M3TypographyHarmonyConfig(
             displayIsUppercase = true,
             headlineWeight = 800,
             headlineLetterSpacingSp = -0.3f,
-            pairedShapeToken = M3ShapeToken.TENSION_ASYMMETRIC,
-            tensionSharpCorners = true,
-            morphInteractivity = true,
             presetName = "Condensed Tension"
         )
 
@@ -170,9 +160,6 @@ data class M3TypographyHarmonyConfig(
             displayIsUppercase = false,
             headlineWeight = 650,
             headlineLetterSpacingSp = 0f,
-            pairedShapeToken = M3ShapeToken.COOKIE_6,
-            tensionSharpCorners = false,
-            morphInteractivity = true,
             presetName = "Jakarta Neo"
         )
 
@@ -188,9 +175,6 @@ data class M3TypographyHarmonyConfig(
             displayIsUppercase = false,
             headlineWeight = 600,
             headlineLetterSpacingSp = 0.2f,
-            pairedShapeToken = M3ShapeToken.SLANTED,
-            tensionSharpCorners = true,
-            morphInteractivity = true,
             presetName = "Financial Tabular"
         )
 
@@ -206,9 +190,6 @@ data class M3TypographyHarmonyConfig(
             displayIsUppercase = false,
             headlineWeight = 700,
             headlineLetterSpacingSp = 0f,
-            pairedShapeToken = M3ShapeToken.COOKIE_8,
-            tensionSharpCorners = false,
-            morphInteractivity = true,
             presetName = "Roboto Flex Variable"
         )
 
@@ -270,7 +251,10 @@ fun createAppTypography(config: HeaderTypographyConfig): Typography {
     val baseFamily = getFontFamilyFromChoice(choice)
     val baseWeight = FontWeight(config.weight.coerceIn(100, 1000))
     val fontStyle = if (config.isItalic) FontStyle.Italic else FontStyle.Normal
-    val transform = TextGeometricTransform(scaleX = config.widthScale.coerceIn(0.75f, 1.35f))
+    val transform = TextGeometricTransform(
+        scaleX = config.widthScale.coerceIn(0.75f, 1.35f),
+        skewX = if (config.isItalic) -0.25f else 0.0f
+    )
     val letterSpacing = config.letterSpacingSp.sp
 
     return Typography(

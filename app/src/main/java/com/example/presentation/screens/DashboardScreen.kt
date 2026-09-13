@@ -22,10 +22,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.FormatShapes
-import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,14 +64,14 @@ import com.example.presentation.components.CategoryVisualRegistry
 import com.example.presentation.components.M3LinearLoadingIndicator
 import com.example.presentation.components.NetCashFlowHeroBento
 import com.example.presentation.components.SpendingDistributionChartCard
+import com.example.presentation.components.formatCurrencyAmount
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.materialItemMotion
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.presentation.viewmodel.MainUiState
 import com.example.presentation.viewmodel.NavTab
 import com.example.ui.theme.IncomeEmerald
-import com.example.ui.theme.M3ExpressiveShapeRegistry
-import com.example.ui.theme.M3ShapeToken
+import com.example.ui.theme.M3ExpressiveShapes
 import com.example.ui.theme.createHeaderTextStyle
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -90,32 +90,27 @@ fun DashboardScreen(
     onTransactionClick: (Transaction) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val dateFormat = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+    val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
     val tactile = rememberTactileFeedback()
+    val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
+    val accountMap = remember(state.accounts) { state.accounts.associateBy { it.id } }
     val currentMonthDistribution = remember(state.transactions, state.categories, state.currentMonthKey) {
         state.getDistributionForMonth(state.currentMonthKey)
-    }
-
-    val currentShapeToken = remember(state.userProfile.headerConfig.shapeToken) {
-        try {
-            M3ShapeToken.valueOf(state.userProfile.headerConfig.shapeToken)
-        } catch (e: Exception) {
-            M3ShapeToken.COOKIE_8
-        }
-    }
-    val expressiveCardShape = remember(currentShapeToken) {
-        M3ExpressiveShapeRegistry.getShape(currentShapeToken)
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     val rawGreeting = "Good morning, ${state.userProfile.name}"
                     val greetingText = if (state.userProfile.headerConfig.isUppercase) rawGreeting.uppercase() else rawGreeting
                     Text(
                         text = greetingText,
-                        style = createHeaderTextStyle(state.userProfile.headerConfig),
+                        style = createHeaderTextStyle(state.userProfile.headerConfig).copy(
+                            fontSize = 20.sp,
+                            lineHeight = 24.sp
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -123,36 +118,6 @@ fun DashboardScreen(
                     )
                 },
                 actions = {
-                    Surface(
-                        onClick = {
-                            tactile.onClick()
-                            onEditHeaderTypographyClick()
-                        },
-                        shape = expressiveCardShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .height(34.dp)
-                            .padding(end = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FormatShapes,
-                                contentDescription = "Active Shape",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = currentShapeToken.label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
 
                     IconButton(
                         onClick = {
@@ -248,7 +213,7 @@ fun DashboardScreen(
                         )
                     )
                 },
-                shape = expressiveCardShape,
+                shape = M3ExpressiveShapes.Large,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 elevation = FloatingActionButtonDefaults.elevation(
@@ -279,10 +244,6 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item {
-                    Spacer(modifier = Modifier.height(2.dp))
-                }
-
-                item {
                     // Net Cash Flow Hero Bento ("Current money state" - pristine square with rounded borders)
                     NetCashFlowHeroBento(
                         totalBalance = state.totalBalance,
@@ -293,7 +254,7 @@ fun DashboardScreen(
                         onQuickAddClick = onQuickAddClick,
                         heroShape = RoundedCornerShape(24.dp),
                         headerConfig = state.userProfile.headerConfig,
-                        expressiveActionShape = expressiveCardShape
+                        expressiveActionShape = M3ExpressiveShapes.Button
                     )
                 }
 
@@ -303,7 +264,7 @@ fun DashboardScreen(
                     val goalCardTextColor = MaterialTheme.colorScheme.onSurface
 
                     BentoCard(
-                        shape = expressiveCardShape,
+                        shape = M3ExpressiveShapes.BentoCard,
                         containerColor = goalCardBg,
                         onClick = { onNavigateTab(NavTab.BUDGETS) },
                         modifier = Modifier.fillMaxWidth()
@@ -345,7 +306,7 @@ fun DashboardScreen(
                             }
 
                             Icon(
-                                imageVector = Icons.Default.ArrowForward,
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = "View Budgets",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
@@ -361,7 +322,7 @@ fun DashboardScreen(
                         selectedAccountId = state.selectedAccountId,
                         onAccountSelect = onAccountSelect,
                         onAddAccountClick = onAddAccountClick,
-                        cardShape = expressiveCardShape
+                        cardShape = M3ExpressiveShapes.Card
                     )
                 }
 
@@ -421,7 +382,7 @@ fun DashboardScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.ReceiptLong,
+                                    imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.outline,
                                     modifier = Modifier.size(36.dp)
@@ -436,9 +397,13 @@ fun DashboardScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(displayList, key = { _, tx -> tx.id }) { index, tx ->
-                        val category = state.categories.firstOrNull { it.id == tx.categoryId }
-                        val account = state.accounts.firstOrNull { it.id == tx.accountId }
+                    itemsIndexed(
+                        items = displayList,
+                        key = { _, tx -> tx.id },
+                        contentType = { _, _ -> "dashboard_tx_card" }
+                    ) { index, tx ->
+                        val category = categoryMap[tx.categoryId]
+                        val account = accountMap[tx.accountId]
                         val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
                         val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
 
@@ -503,8 +468,11 @@ fun DashboardScreen(
                                         TransactionType.EXPENSE -> "-"
                                         TransactionType.TRANSFER -> ""
                                     }
+                                    val isForeign = tx.currency.isNotBlank() && tx.currency.uppercase().trim() != "KZT"
+                                    val formattedAmount = formatCurrencyAmount(tx.amount, tx.currency)
+
                                     Text(
-                                        text = "$sign${formatKzt(tx.amount)}",
+                                        text = "$sign$formattedAmount",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = when (tx.type) {
                                             TransactionType.INCOME -> IncomeEmerald
@@ -512,6 +480,15 @@ fun DashboardScreen(
                                             TransactionType.TRANSFER -> Color(0xFF1976D2)
                                         }
                                     )
+                                    if (isForeign) {
+                                        val kztEquivalent = state.txAmountInKzt(tx)
+                                        Text(
+                                            text = "≈ ${formatKzt(kztEquivalent)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = dateFormat.format(Date(tx.timestamp)),

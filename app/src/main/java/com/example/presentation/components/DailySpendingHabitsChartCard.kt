@@ -100,6 +100,7 @@ enum class RechartsMode {
 fun DailySpendingHabitsChartCard(
     cashFlowDays: List<CashFlowDay> = emptyList(),
     allTransactions: List<Transaction> = emptyList(),
+    exchangeRates: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
     onDaySelected: ((CashFlowDay) -> Unit)? = null
 ) {
@@ -108,12 +109,13 @@ fun DailySpendingHabitsChartCard(
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
 
     // Slice days or compute dynamically according to selected range
-    val visibleDays = remember(cashFlowDays, allTransactions, spendingRange) {
+    val visibleDays = remember(cashFlowDays, allTransactions, spendingRange, exchangeRates) {
         if (allTransactions.isNotEmpty()) {
             calculateDailySpendingForRange(
                 transactions = allTransactions,
                 startMs = spendingRange.startMs,
-                endMs = spendingRange.endMs
+                endMs = spendingRange.endMs,
+                exchangeRates = if (exchangeRates.isNotEmpty()) exchangeRates else com.example.data.currency.CurrencyRateService.DEFAULT_RATES
             )
         } else if (cashFlowDays.isNotEmpty()) {
             when (spendingRange.interval) {

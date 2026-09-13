@@ -9,6 +9,7 @@ import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.RecurringRuleEntity
+import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.UserSettingsEntity
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +18,9 @@ import kotlinx.coroutines.flow.Flow
 interface AccountDao {
     @Query("SELECT * FROM accounts WHERE isArchived = 0 ORDER BY id ASC")
     fun getAllAccounts(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts WHERE isArchived = 0 ORDER BY id ASC")
+    suspend fun getAllAccountsSync(): List<AccountEntity>
 
     @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
     suspend fun getAccountById(id: Long): AccountEntity?
@@ -42,6 +46,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY timestamp DESC")
     fun getAllTransactions(): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM transactions ORDER BY timestamp DESC")
+    suspend fun getAllTransactionsSync(): List<TransactionEntity>
+
     @Query("SELECT * FROM transactions WHERE accountId = :accountId ORDER BY timestamp DESC")
     fun getTransactionsByAccount(accountId: Long): Flow<List<TransactionEntity>>
 
@@ -57,6 +64,27 @@ interface TransactionDao {
     @Update
     suspend fun updateTransaction(transaction: TransactionEntity)
 
+    @Query("UPDATE transactions SET categoryId = :categoryId WHERE id = :id")
+    suspend fun updateTransactionCategory(id: Long, categoryId: Long)
+
+    @Query("UPDATE transactions SET categoryId = :categoryId, subcategoryId = :subcategoryId WHERE id = :id")
+    suspend fun updateTransactionCategoryAndSubcategory(id: Long, categoryId: Long, subcategoryId: Long?)
+
+    @Query("UPDATE transactions SET subcategoryId = NULL WHERE subcategoryId = :subcategoryId")
+    suspend fun clearSubcategory(subcategoryId: Long): Int
+
+    @Query("UPDATE transactions SET categoryId = :targetCategoryId WHERE merchant LIKE '%' || :nameQuery || '%' OR rawNotificationText LIKE '%' || :nameQuery || '%' OR note LIKE '%' || :nameQuery || '%'")
+    suspend fun updateCategoryForTransactionsByName(targetCategoryId: Long, nameQuery: String): Int
+
+    @Query("UPDATE transactions SET categoryId = :targetCategoryId, subcategoryId = :targetSubcategoryId WHERE merchant LIKE '%' || :nameQuery || '%' OR rawNotificationText LIKE '%' || :nameQuery || '%' OR note LIKE '%' || :nameQuery || '%'")
+    suspend fun updateSubcategoryForTransactionsByName(targetCategoryId: Long, targetSubcategoryId: Long?, nameQuery: String): Int
+
+    @Query("UPDATE transactions SET categoryId = :newCategoryId WHERE categoryId = :oldCategoryId")
+    suspend fun reassignTransactionsCategory(oldCategoryId: Long, newCategoryId: Long): Int
+
+    @Query("UPDATE transactions SET accountId = :accountId WHERE id = :id")
+    suspend fun updateTransactionAccount(id: Long, accountId: Long)
+
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteTransactionById(id: Long)
 
@@ -68,9 +96,51 @@ interface TransactionDao {
 }
 
 @Dao
+interface SubcategoryDao {
+    @Query("SELECT * FROM subcategories ORDER BY name ASC")
+    fun getAllSubcategories(): Flow<List<SubcategoryEntity>>
+
+    @Query("SELECT * FROM subcategories ORDER BY name ASC")
+    suspend fun getAllSubcategoriesSync(): List<SubcategoryEntity>
+
+    @Query("SELECT * FROM subcategories WHERE categoryId = :categoryId ORDER BY name ASC")
+    fun getSubcategoriesForCategory(categoryId: Long): Flow<List<SubcategoryEntity>>
+
+    @Query("SELECT * FROM subcategories WHERE categoryId = :categoryId ORDER BY name ASC")
+    suspend fun getSubcategoriesForCategorySync(categoryId: Long): List<SubcategoryEntity>
+
+    @Query("SELECT * FROM subcategories WHERE id = :id LIMIT 1")
+    suspend fun getSubcategoryById(id: Long): SubcategoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubcategories(subcategories: List<SubcategoryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubcategory(subcategory: SubcategoryEntity): Long
+
+    @Update
+    suspend fun updateSubcategory(subcategory: SubcategoryEntity)
+
+    @Query("UPDATE subcategories SET keywords = :keywords WHERE id = :id")
+    suspend fun updateSubcategoryKeywords(id: Long, keywords: String)
+
+    @Query("DELETE FROM subcategories WHERE id = :id")
+    suspend fun deleteSubcategoryById(id: Long)
+
+    @Query("DELETE FROM subcategories WHERE categoryId = :categoryId")
+    suspend fun deleteSubcategoriesByCategoryId(categoryId: Long)
+
+    @Query("DELETE FROM subcategories")
+    suspend fun deleteAllSubcategories()
+}
+
+@Dao
 interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY name ASC")
     fun getAllCategories(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY name ASC")
+    suspend fun getAllCategoriesSync(): List<CategoryEntity>
 
     @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
     suspend fun getCategoryById(id: Long): CategoryEntity?
@@ -80,6 +150,15 @@ interface CategoryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCategory(category: CategoryEntity): Long
+
+    @Update
+    suspend fun updateCategory(category: CategoryEntity)
+
+    @Query("UPDATE categories SET keywords = :keywords WHERE id = :id")
+    suspend fun updateCategoryKeywords(id: Long, keywords: String)
+
+    @Query("DELETE FROM categories WHERE id = :id")
+    suspend fun deleteCategoryById(id: Long)
 
     @Query("DELETE FROM categories")
     suspend fun deleteAllCategories()

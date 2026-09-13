@@ -5,6 +5,7 @@ import com.example.data.local.FinDatabase
 import com.example.data.notification.BankNotificationBus
 import com.example.data.repository.FinanceRepository
 import com.example.domain.model.Transaction
+import com.example.domain.parser.CategoryClassifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +22,7 @@ class FinOfflineApp : Application() {
             database.accountDao(),
             database.transactionDao(),
             database.categoryDao(),
+            database.subcategoryDao(),
             database.budgetDao(),
             database.recurringRuleDao(),
             database.userSettingsDao()
@@ -38,6 +40,13 @@ class FinOfflineApp : Application() {
     override fun onCreate() {
         super.onCreate()
 
+        // Initialize offline PDF parser resource loader
+        try {
+            com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+        } catch (_: Throwable) {
+            // Ignored if running in non-Android environment
+        }
+
         // Background listener to auto-record transactions from live bank notifications
         applicationScope.launch {
             BankNotificationBus.incomingNotifications.collect { notification ->
@@ -51,12 +60,22 @@ class FinOfflineApp : Application() {
                     ?: accounts.firstOrNull()
 
                     if (targetAccount != null) {
+                        val currentCats = repository.getAllCategoriesSync()
+                        val currentSubs = repository.getAllSubcategoriesSync()
+                        val classRes = CategoryClassifier.classifyWithSubcategories(
+                            notification.merchant,
+                            notification.rawText,
+                            notification.type,
+                            currentCats,
+                            currentSubs
+                        )
                         val newTx = Transaction(
                             accountId = targetAccount.id,
                             amount = notification.amount,
                             currency = notification.currency,
                             type = notification.type,
-                            categoryId = notification.suggestedCategoryId,
+                            categoryId = classRes.categoryId ?: notification.suggestedCategoryId,
+                            subcategoryId = classRes.subcategoryId,
                             merchant = notification.merchant,
                             timestamp = notification.timestamp,
                             note = "Auto-captured from ${notification.bankBrand.displayName}",

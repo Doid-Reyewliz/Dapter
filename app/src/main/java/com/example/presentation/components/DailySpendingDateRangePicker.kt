@@ -152,10 +152,18 @@ data class SpendingDateRange(
 fun calculateDailySpendingForRange(
     transactions: List<Transaction>,
     startMs: Long,
-    endMs: Long
+    endMs: Long,
+    exchangeRates: Map<String, Double> = com.example.data.currency.CurrencyRateService.DEFAULT_RATES
 ): List<CashFlowDay> {
     val days = mutableListOf<CashFlowDay>()
     val dateFormat = SimpleDateFormat("dd.MM", Locale.getDefault())
+
+    fun convertTx(tx: Transaction): Double {
+        val curr = tx.currency.uppercase().trim()
+        if (curr == "KZT" || curr.isEmpty()) return tx.amount
+        val rate = exchangeRates[curr] ?: com.example.data.currency.CurrencyRateService.DEFAULT_RATES[curr] ?: 1.0
+        return tx.amount * rate
+    }
 
     val startCal = Calendar.getInstance().apply {
         timeInMillis = startMs
@@ -185,8 +193,8 @@ fun calculateDailySpendingForRange(
         val dayEnd = dayStart + 86400000L
 
         val dayTxs = transactions.filter { it.timestamp in dayStart until dayEnd }
-        val inc = dayTxs.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
-        val exp = dayTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+        val inc = dayTxs.filter { it.type == TransactionType.INCOME }.sumOf { convertTx(it) }
+        val exp = dayTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { convertTx(it) }
 
         days.add(
             CashFlowDay(

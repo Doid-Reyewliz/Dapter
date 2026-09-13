@@ -145,14 +145,11 @@ fun FinOfflineTheme(
     val typography = remember(headerConfig) {
         createAppTypography(headerConfig)
     }
-    val shapes = remember(headerConfig.shapeToken) {
-        createAppShapes(headerConfig.shapeToken)
-    }
 
     MaterialTheme(
         colorScheme = colorScheme,
         typography = typography,
-        shapes = shapes,
+        shapes = Shapes,
         content = content
     )
 }

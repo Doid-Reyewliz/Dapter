@@ -40,6 +40,7 @@ import com.example.domain.model.AccountType
 import com.example.domain.model.BankBrand
 import com.example.domain.model.Category
 import com.example.domain.model.RecurringFrequency
+import com.example.domain.model.Subcategory
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.rememberTactileFeedback
 
@@ -47,6 +48,7 @@ import com.example.presentation.components.rememberTactileFeedback
 fun AddTransactionDialog(
     accounts: List<Account>,
     categories: List<Category>,
+    subcategories: List<Subcategory> = emptyList(),
     onDismiss: () -> Unit,
     onAddNewCategoryClick: (() -> Unit)? = null,
     onConfirm: (
@@ -55,6 +57,7 @@ fun AddTransactionDialog(
         amount: Double,
         type: TransactionType,
         categoryId: Long,
+        subcategoryId: Long?,
         merchant: String,
         note: String,
         tags: List<String>
@@ -69,6 +72,7 @@ fun AddTransactionDialog(
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id ?: 1L) }
     var selectedToAccountId by remember { mutableStateOf(accounts.getOrNull(1)?.id) }
     var selectedCategoryId by remember { mutableStateOf(categories.firstOrNull()?.id ?: 1L) }
+    var selectedSubcategoryId by remember(selectedCategoryId) { mutableStateOf<Long?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -208,6 +212,41 @@ fun AddTransactionDialog(
                     }
                 }
 
+                // Subcategory Selector
+                val relevantSubcategories = remember(selectedCategoryId, subcategories) {
+                    subcategories.filter { it.categoryId == selectedCategoryId }
+                }
+                if (relevantSubcategories.isNotEmpty()) {
+                    Text("Subcategory:", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedSubcategoryId == null,
+                            onClick = {
+                                tactile.onToggle()
+                                selectedSubcategoryId = null
+                            },
+                            label = { Text("None") },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        relevantSubcategories.forEach { sub ->
+                            FilterChip(
+                                selected = selectedSubcategoryId == sub.id,
+                                onClick = {
+                                    tactile.onToggle()
+                                    selectedSubcategoryId = if (selectedSubcategoryId == sub.id) null else sub.id
+                                },
+                                label = { Text(sub.name) },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+                }
+
                 // Note & Tags
                 OutlinedTextField(
                     value = noteText,
@@ -239,6 +278,7 @@ fun AddTransactionDialog(
                             amount,
                             selectedType,
                             selectedCategoryId,
+                            selectedSubcategoryId,
                             merchantText,
                             noteText,
                             tags

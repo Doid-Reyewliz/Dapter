@@ -16,11 +16,13 @@ import com.example.domain.model.CategoryDistributionItem
 import com.example.domain.model.MonthlyComparisonData
 import com.example.domain.model.RecurringFrequency
 import com.example.domain.model.RecurringRule
+import com.example.domain.model.Subcategory
 import com.example.domain.model.Transaction
 import com.example.domain.model.TransactionType
 import com.example.domain.parser.KaspiStatementParser
 import com.example.domain.parser.RawTransactionDto
 import com.example.domain.parser.UniversalCsvStatementParser
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,7 +31,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.example.domain.parser.CategoryClassifier
+import com.example.domain.parser.UnifiedStatementParser
 import java.io.ByteArrayInputStream
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -42,7 +48,8 @@ enum class NavTab(val title: String, val icon: String) {
     BUDGETS("Budgets", "account_balance_wallet"),
     SETTINGS("Settings", "settings"),
     BANKS("Banks & Push", "security"),
-    ANALYTICS("Analytics", "insights")
+    ANALYTICS("Analytics", "insights"),
+    CATEGORIES("Categories", "category")
 }
 
 enum class DateRangeFilter(val displayName: String) {
@@ -59,10 +66,12 @@ data class MainUiState(
     val accounts: List<Account> = emptyList(),
     val transactions: List<Transaction> = emptyList(),
     val categories: List<Category> = emptyList(),
+    val subcategories: List<Subcategory> = emptyList(),
     val budgets: List<Budget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
     val selectedAccountId: Long? = null,
     val selectedCategoryId: Long? = null,
+    val selectedSubcategoryId: Long? = null,
     val selectedDateRange: DateRangeFilter = DateRangeFilter.ALL_TIME,
     val customDateRangeStart: Long? = null,
     val customDateRangeEnd: Long? = null,
@@ -71,7 +80,13 @@ data class MainUiState(
     val isNotificationListenerEnabled: Boolean = false,
     val recentCapturedNotifications: List<ParsedNotificationResult> = emptyList(),
     val statementParseResults: List<RawTransactionDto> = emptyList(),
+    val statementDetectedBankName: String? = null,
+    val statementTargetAccountId: Long? = null,
     val isParsingStatement: Boolean = false,
+    val isImportingStatement: Boolean = false,
+    val exchangeRates: Map<String, Double> = com.example.data.currency.CurrencyRateService.DEFAULT_RATES,
+    val exchangeRatesLastUpdated: Long = 0L,
+    val isRefreshingRates: Boolean = false,
     val isLoading: Boolean = false,
     val showAddTransactionDialog: Boolean = false,
     val showQuickAddSheet: Boolean = false,
@@ -83,21 +98,35 @@ data class MainUiState(
     val showCategoryCustomizerDialog: Boolean = false,
     val showAddCategoryDialog: Boolean = false,
     val categoryToCustomize: Category? = null,
+    val showEditTransactionDialog: Boolean = false,
+    val transactionToEdit: Transaction? = null,
     val userNotificationMessage: String? = null,
     val analyticsSelectedMonthKey: String? = null,
     val analyticsSelectedCategoryId: Long? = null,
     val selectedDetailTransaction: Transaction? = null
 ) {
+    fun convertToKzt(amount: Double, currency: String): Double {
+        val curr = currency.uppercase().trim()
+        if (curr == "KZT" || curr.isEmpty()) return amount
+        val rate = exchangeRates[curr] ?: com.example.data.currency.CurrencyRateService.DEFAULT_RATES[curr] ?: 1.0
+        return amount * rate
+    }
+
+    fun txAmountInKzt(tx: Transaction): Double {
+        return convertToKzt(tx.amount, tx.currency)
+    }
+
+    fun accountBalanceInKzt(account: Account): Double {
+        return convertToKzt(account.balance, account.currency)
+    }
+
     val totalBalance: Double
-        get() = accounts.sumOf { it.balance }
+        get() = accounts.sumOf { accountBalanceInKzt(it) }
 
     val filteredTransactions: List<Transaction>
-        get() = transactions.filter { tx ->
-            val matchAccount = selectedAccountId == null || tx.accountId == selectedAccountId || tx.toAccountId == selectedAccountId
-            val matchCategory = selectedCategoryId == null || tx.categoryId == selectedCategoryId
-
-            val matchDate = when (selectedDateRange) {
-                DateRangeFilter.ALL_TIME -> true
+        get() {
+            val (dateStart, dateEnd) = when (selectedDateRange) {
+                DateRangeFilter.ALL_TIME -> Pair(0L, Long.MAX_VALUE)
                 DateRangeFilter.TODAY -> {
                     val cal = Calendar.getInstance().apply {
                         set(Calendar.HOUR_OF_DAY, 0)
@@ -105,7 +134,7 @@ data class MainUiState(
                         set(Calendar.SECOND, 0)
                         set(Calendar.MILLISECOND, 0)
                     }
-                    tx.timestamp >= cal.timeInMillis
+                    Pair(cal.timeInMillis, Long.MAX_VALUE)
                 }
                 DateRangeFilter.THIS_WEEK -> {
                     val cal = Calendar.getInstance().apply {
@@ -115,7 +144,7 @@ data class MainUiState(
                         set(Calendar.SECOND, 0)
                         set(Calendar.MILLISECOND, 0)
                     }
-                    tx.timestamp >= cal.timeInMillis
+                    Pair(cal.timeInMillis, Long.MAX_VALUE)
                 }
                 DateRangeFilter.THIS_MONTH -> {
                     val cal = Calendar.getInstance().apply {
@@ -125,30 +154,48 @@ data class MainUiState(
                         set(Calendar.SECOND, 0)
                         set(Calendar.MILLISECOND, 0)
                     }
-                    tx.timestamp >= cal.timeInMillis
+                    Pair(cal.timeInMillis, Long.MAX_VALUE)
                 }
                 DateRangeFilter.LAST_30_DAYS -> {
-                    val cal = Calendar.getInstance().apply {
-                        add(Calendar.DAY_OF_YEAR, -30)
-                    }
-                    tx.timestamp >= cal.timeInMillis
+                    Pair(System.currentTimeMillis() - 30L * 86400000L, Long.MAX_VALUE)
                 }
                 DateRangeFilter.CUSTOM -> {
                     val start = customDateRangeStart ?: 0L
                     val end = customDateRangeEnd ?: Long.MAX_VALUE
-                    tx.timestamp in start..end
+                    Pair(start, end)
                 }
             }
 
-            val categoryName = categories.firstOrNull { it.id == tx.categoryId }?.name ?: ""
+            val query = searchQuery.trim()
+            val hasQuery = query.isNotEmpty()
+            val categoryNameMap = if (hasQuery) categories.associate { it.id to it.name } else emptyMap()
+            val subcategoryNameMap = if (hasQuery) subcategories.associate { it.id to it.name } else emptyMap()
 
-            val matchQuery = searchQuery.isBlank() ||
-                    tx.merchant.contains(searchQuery, ignoreCase = true) ||
-                    tx.note.contains(searchQuery, ignoreCase = true) ||
-                    categoryName.contains(searchQuery, ignoreCase = true) ||
-                    tx.tags.any { it.contains(searchQuery, ignoreCase = true) }
+            return transactions.filter { tx ->
+                val matchAccount = selectedAccountId == null || tx.accountId == selectedAccountId || tx.toAccountId == selectedAccountId
+                if (!matchAccount) return@filter false
 
-            matchAccount && matchCategory && matchDate && matchQuery
+                val matchCategory = selectedCategoryId == null || tx.categoryId == selectedCategoryId
+                if (!matchCategory) return@filter false
+
+                val matchSubcategory = selectedSubcategoryId == null || tx.subcategoryId == selectedSubcategoryId
+                if (!matchSubcategory) return@filter false
+
+                if (tx.timestamp < dateStart || tx.timestamp > dateEnd) return@filter false
+
+                if (hasQuery) {
+                    val catName = categoryNameMap[tx.categoryId] ?: ""
+                    val subName = tx.subcategoryId?.let { subcategoryNameMap[it] } ?: ""
+                    val matchQuery = tx.merchant.contains(query, ignoreCase = true) ||
+                            tx.note.contains(query, ignoreCase = true) ||
+                            catName.contains(query, ignoreCase = true) ||
+                            subName.contains(query, ignoreCase = true) ||
+                            tx.tags.any { it.contains(query, ignoreCase = true) }
+                    if (!matchQuery) return@filter false
+                }
+
+                true
+            }
         }
 
     val currentMonthKey: String = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
@@ -165,10 +212,10 @@ data class MainUiState(
         }
 
     val monthlyIncome: Double
-        get() = monthlyTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+        get() = monthlyTransactions.filter { it.type == TransactionType.INCOME }.sumOf { txAmountInKzt(it) }
 
     val monthlyExpense: Double
-        get() = monthlyTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+        get() = monthlyTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { txAmountInKzt(it) }
 
     val monthlyNetFlow: Double
         get() = monthlyIncome - monthlyExpense
@@ -179,7 +226,7 @@ data class MainUiState(
     val categorySpendingMap: Map<Long, Double>
         get() = monthlyTransactions.filter { it.type == TransactionType.EXPENSE }
             .groupBy { it.categoryId }
-            .mapValues { entry -> entry.value.sumOf { it.amount } }
+            .mapValues { entry -> entry.value.sumOf { txAmountInKzt(it) } }
 
     val cashFlowDays: List<CashFlowDay>
         get() {
@@ -200,8 +247,8 @@ data class MainUiState(
                 val endMs = startMs + 86400000L
 
                 val dayTxs = transactions.filter { it.timestamp in startMs until endMs }
-                val inc = dayTxs.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
-                val exp = dayTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                val inc = dayTxs.filter { it.type == TransactionType.INCOME }.sumOf { txAmountInKzt(it) }
+                val exp = dayTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { txAmountInKzt(it) }
 
                 days.add(
                     CashFlowDay(
@@ -247,12 +294,12 @@ data class MainUiState(
 
                 val isCurrent = (targetCal.get(Calendar.MONTH) == currentMonth && targetCal.get(Calendar.YEAR) == currentYear)
                 val monthTxs = transactions.filter { it.timestamp in startMs..endMs }
-                val exp = monthTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
-                val inc = monthTxs.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+                val exp = monthTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { txAmountInKzt(it) }
+                val inc = monthTxs.filter { it.type == TransactionType.INCOME }.sumOf { txAmountInKzt(it) }
 
                 val topCategory = monthTxs.filter { it.type == TransactionType.EXPENSE }
                     .groupBy { it.categoryId }
-                    .maxByOrNull { it.value.sumOf { tx -> tx.amount } }
+                    .maxByOrNull { it.value.sumOf { tx -> txAmountInKzt(tx) } }
                     ?.let { entry -> categories.firstOrNull { it.id == entry.key }?.name }
 
                 list.add(
@@ -305,13 +352,13 @@ data class MainUiState(
         val monthExpenseTxs = transactions.filter {
             it.timestamp in startMs..endMs && it.type == TransactionType.EXPENSE
         }
-        val totalExpense = monthExpenseTxs.sumOf { it.amount }
+        val totalExpense = monthExpenseTxs.sumOf { txAmountInKzt(it) }
         if (totalExpense <= 0.0) return emptyList()
 
         return monthExpenseTxs.groupBy { it.categoryId }
             .mapNotNull { (catId, txs) ->
                 val cat = categories.firstOrNull { it.id == catId } ?: return@mapNotNull null
-                val sum = txs.sumOf { it.amount }
+                val sum = txs.sumOf { txAmountInKzt(it) }
                 val pct = ((sum / totalExpense) * 100.0).toFloat()
                 val avg = sum / txs.size
                 CategoryDistributionItem(
@@ -333,25 +380,51 @@ private data class RepoData(
     val accounts: List<Account> = emptyList(),
     val transactions: List<Transaction> = emptyList(),
     val categories: List<Category> = emptyList(),
+    val subcategories: List<Subcategory> = emptyList(),
     val budgets: List<Budget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList()
 )
 
 class MainViewModel(
     private val repository: FinanceRepository,
-    private val userProfileManager: com.example.data.local.UserProfileManager
+    private val userProfileManager: com.example.data.local.UserProfileManager,
+    private val currencyRateService: com.example.data.currency.CurrencyRateService? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MainUiState())
 
+    init {
+        currencyRateService?.let { service ->
+            viewModelScope.launch {
+                service.rates.collect { r ->
+                    _uiState.update { it.copy(exchangeRates = r) }
+                }
+            }
+            viewModelScope.launch {
+                service.lastUpdated.collect { ts ->
+                    _uiState.update { it.copy(exchangeRatesLastUpdated = ts) }
+                }
+            }
+            viewModelScope.launch {
+                service.isRefreshing.collect { refreshing ->
+                    _uiState.update { it.copy(isRefreshingRates = refreshing) }
+                }
+            }
+            viewModelScope.launch {
+                service.refreshRates()
+            }
+        }
+    }
+
     private val repoDataFlow = combine(
-        repository.allAccounts,
-        repository.allTransactions,
-        repository.allCategories,
+        combine(repository.allAccounts, repository.allTransactions, repository.allCategories) { accs, txs, cats ->
+            Triple(accs, txs, cats)
+        },
+        repository.allSubcategories,
         repository.allBudgets,
         repository.allRecurringRules
-    ) { accs, txs, cats, buds, recurs ->
-        RepoData(accs, txs, cats, buds, recurs)
+    ) { (accs, txs, cats), subs, buds, recurs ->
+        RepoData(accs, txs, cats, subs, buds, recurs)
     }
 
     val uiState: StateFlow<MainUiState> = combine(
@@ -365,6 +438,7 @@ class MainViewModel(
             accounts = repoData.accounts,
             transactions = repoData.transactions,
             categories = repoData.categories,
+            subcategories = repoData.subcategories,
             budgets = repoData.budgets,
             recurringRules = repoData.recurringRules,
             isNotificationListenerEnabled = isConnected,
@@ -381,12 +455,27 @@ class MainViewModel(
         _uiState.update { it.copy(currentTab = tab) }
     }
 
+    fun refreshExchangeRates() {
+        viewModelScope.launch {
+            currencyRateService?.refreshRates()
+        }
+    }
+
+    fun convertToKzt(amount: Double, fromCurrency: String): Double {
+        return currencyRateService?.convert(amount, fromCurrency, "KZT")
+            ?: (amount * (com.example.data.currency.CurrencyRateService.DEFAULT_RATES[fromCurrency.uppercase().trim()] ?: 1.0))
+    }
+
     fun selectAccount(accountId: Long?) {
         _uiState.update { it.copy(selectedAccountId = accountId) }
     }
 
     fun selectCategory(categoryId: Long?) {
-        _uiState.update { it.copy(selectedCategoryId = categoryId) }
+        _uiState.update { it.copy(selectedCategoryId = categoryId, selectedSubcategoryId = null) }
+    }
+
+    fun selectSubcategory(subcategoryId: Long?) {
+        _uiState.update { it.copy(selectedSubcategoryId = subcategoryId) }
     }
 
     fun setSearchQuery(query: String) {
@@ -452,6 +541,7 @@ class MainViewModel(
         amount: Double,
         type: TransactionType,
         categoryId: Long,
+        subcategoryId: Long? = null,
         merchant: String = ""
     ) {
         viewModelScope.launch {
@@ -465,6 +555,7 @@ class MainViewModel(
                 currency = "KZT",
                 type = type,
                 categoryId = categoryId,
+                subcategoryId = subcategoryId,
                 merchant = actualMerchant,
                 timestamp = System.currentTimeMillis(),
                 note = "Quick Entry",
@@ -506,7 +597,8 @@ class MainViewModel(
         name: String,
         iconName: String,
         colorHex: String,
-        type: TransactionType = TransactionType.EXPENSE
+        type: TransactionType = TransactionType.EXPENSE,
+        keywords: List<String> = emptyList()
     ) {
         viewModelScope.launch {
             val newCategory = Category(
@@ -514,17 +606,185 @@ class MainViewModel(
                 name = name.trim(),
                 iconName = iconName,
                 colorHex = colorHex,
-                type = type
+                type = type,
+                keywords = keywords
             )
             repository.insertCategory(newCategory)
-            showNotificationMessage("Created new category: ${name.trim()}")
+            showNotificationMessage("Создана новая категория: ${name.trim()}")
         }
     }
 
     fun updateCategory(category: Category) {
         viewModelScope.launch {
             repository.updateCategory(category)
-            showNotificationMessage("Updated category: ${category.name}")
+            showNotificationMessage("Обновлена категория: ${category.name}")
+        }
+    }
+
+    fun deleteCategory(id: Long) {
+        viewModelScope.launch {
+            repository.deleteCategory(id)
+            showNotificationMessage("Категория удалена, транзакции сохранены")
+        }
+    }
+
+    fun addCategoryKeywords(categoryId: Long, keywords: List<String>) {
+        val validWords = keywords
+            .flatMap { it.split(",") }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+        if (validWords.isEmpty()) return
+
+        viewModelScope.launch {
+            val cat = repository.getAllCategoriesSync().find { it.id == categoryId } ?: return@launch
+            val existingLower = cat.keywords.map { it.lowercase() }.toSet()
+            val toAdd = validWords.filter { it.lowercase() !in existingLower }
+            if (toAdd.isNotEmpty()) {
+                val updated = cat.keywords + toAdd
+                repository.updateCategoryKeywords(categoryId, updated)
+                showNotificationMessage("Добавлены ключевые слова: ${toAdd.joinToString(", ")}")
+            }
+        }
+    }
+
+    fun addCategoryKeyword(categoryId: Long, keyword: String) {
+        addCategoryKeywords(categoryId, listOf(keyword))
+    }
+
+    fun editCategoryKeyword(categoryId: Long, oldKeyword: String, newKeyword: String) {
+        val trimmed = newKeyword.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val cat = repository.getAllCategoriesSync().find { it.id == categoryId } ?: return@launch
+            val updated = cat.keywords.map {
+                if (it.equals(oldKeyword.trim(), ignoreCase = true)) trimmed else it
+            }.distinctBy { it.lowercase() }
+            repository.updateCategoryKeywords(categoryId, updated)
+            showNotificationMessage("Ключевое слово обновлено: \"$trimmed\"")
+        }
+    }
+
+    fun removeCategoryKeyword(categoryId: Long, keyword: String) {
+        viewModelScope.launch {
+            val cat = repository.getAllCategoriesSync().find { it.id == categoryId } ?: return@launch
+            val updated = cat.keywords.filter { !it.equals(keyword.trim(), ignoreCase = true) }
+            repository.updateCategoryKeywords(categoryId, updated)
+            showNotificationMessage("Удалено ключевое слово: \"$keyword\"")
+        }
+    }
+
+    fun updateCategoryKeywords(categoryId: Long, keywords: List<String>) {
+        viewModelScope.launch {
+            repository.updateCategoryKeywords(categoryId, keywords)
+            showNotificationMessage("Ключевые слова сохранены")
+        }
+    }
+
+    fun bulkUpdateCategoryByMerchant(targetCategoryId: Long, merchantQuery: String) {
+        val query = merchantQuery.trim()
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            val count = repository.bulkUpdateCategoryForTransactions(targetCategoryId, query)
+            val catName = _uiState.value.categories.find { it.id == targetCategoryId }?.name ?: "категорию"
+            showNotificationMessage("Обновлено $count транзакций в категорию \"$catName\"")
+        }
+    }
+
+    // Subcategories CRUD and Management
+    fun addSubcategory(
+        categoryId: Long,
+        name: String,
+        iconName: String = "",
+        keywords: List<String> = emptyList()
+    ) {
+        viewModelScope.launch {
+            val newSub = Subcategory(
+                id = 0,
+                categoryId = categoryId,
+                name = name.trim(),
+                iconName = iconName,
+                keywords = keywords
+            )
+            repository.insertSubcategory(newSub)
+            showNotificationMessage("Создана подкатегория: ${name.trim()}")
+        }
+    }
+
+    fun updateSubcategory(subcategory: Subcategory) {
+        viewModelScope.launch {
+            repository.updateSubcategory(subcategory)
+            showNotificationMessage("Обновлена подкатегория: ${subcategory.name}")
+        }
+    }
+
+    fun deleteSubcategory(id: Long) {
+        viewModelScope.launch {
+            repository.deleteSubcategory(id)
+            showNotificationMessage("Подкатегория удалена, транзакции сохранены")
+        }
+    }
+
+    fun addSubcategoryKeywords(subcategoryId: Long, keywords: List<String>) {
+        val validWords = keywords
+            .flatMap { it.split(",") }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+        if (validWords.isEmpty()) return
+
+        viewModelScope.launch {
+            val sub = repository.getAllSubcategoriesSync().find { it.id == subcategoryId } ?: return@launch
+            val existingLower = sub.keywords.map { it.lowercase() }.toSet()
+            val toAdd = validWords.filter { it.lowercase() !in existingLower }
+            if (toAdd.isNotEmpty()) {
+                val updated = sub.keywords + toAdd
+                repository.updateSubcategoryKeywords(subcategoryId, updated)
+                showNotificationMessage("Добавлены ключевые слова: ${toAdd.joinToString(", ")}")
+            }
+        }
+    }
+
+    fun addSubcategoryKeyword(subcategoryId: Long, keyword: String) {
+        addSubcategoryKeywords(subcategoryId, listOf(keyword))
+    }
+
+    fun editSubcategoryKeyword(subcategoryId: Long, oldKeyword: String, newKeyword: String) {
+        val trimmed = newKeyword.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val sub = repository.getAllSubcategoriesSync().find { it.id == subcategoryId } ?: return@launch
+            val updated = sub.keywords.map {
+                if (it.equals(oldKeyword.trim(), ignoreCase = true)) trimmed else it
+            }.distinctBy { it.lowercase() }
+            repository.updateSubcategoryKeywords(subcategoryId, updated)
+            showNotificationMessage("Ключевое слово обновлено: \"$trimmed\"")
+        }
+    }
+
+    fun removeSubcategoryKeyword(subcategoryId: Long, keyword: String) {
+        viewModelScope.launch {
+            val sub = repository.getAllSubcategoriesSync().find { it.id == subcategoryId } ?: return@launch
+            val updated = sub.keywords.filter { !it.equals(keyword.trim(), ignoreCase = true) }
+            repository.updateSubcategoryKeywords(subcategoryId, updated)
+            showNotificationMessage("Удалено ключевое слово: \"$keyword\"")
+        }
+    }
+
+    fun updateSubcategoryKeywords(subcategoryId: Long, keywords: List<String>) {
+        viewModelScope.launch {
+            repository.updateSubcategoryKeywords(subcategoryId, keywords)
+            showNotificationMessage("Ключевые слова сохранены")
+        }
+    }
+
+    fun bulkUpdateSubcategoryByMerchant(categoryId: Long, subcategoryId: Long, merchantQuery: String) {
+        val query = merchantQuery.trim()
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            val count = repository.bulkUpdateSubcategoryForTransactions(categoryId, subcategoryId, query)
+            val subName = _uiState.value.subcategories.find { it.id == subcategoryId }?.name ?: "подкатегорию"
+            showNotificationMessage("Обновлено $count транзакций в подкатегорию \"$subName\"")
         }
     }
 
@@ -542,6 +802,7 @@ class MainViewModel(
         amount: Double,
         type: TransactionType,
         categoryId: Long,
+        subcategoryId: Long? = null,
         merchant: String,
         note: String,
         tags: List<String>
@@ -554,6 +815,7 @@ class MainViewModel(
                 currency = "KZT",
                 type = type,
                 categoryId = categoryId,
+                subcategoryId = subcategoryId,
                 merchant = merchant.ifBlank { if (type == TransactionType.TRANSFER) "Transfer" else "Expense" },
                 timestamp = System.currentTimeMillis(),
                 note = note,
@@ -563,6 +825,66 @@ class MainViewModel(
             repository.insertTransaction(tx)
             toggleAddTransactionDialog(false)
             showNotificationMessage("Transaction saved (${amount.toInt()} ₸)")
+        }
+    }
+
+    fun toggleEditTransactionDialog(show: Boolean, transaction: Transaction? = null) {
+        _uiState.update {
+            it.copy(
+                showEditTransactionDialog = show,
+                transactionToEdit = transaction
+            )
+        }
+    }
+
+    fun updateTransaction(
+        id: Long,
+        accountId: Long,
+        toAccountId: Long?,
+        amount: Double,
+        type: TransactionType,
+        categoryId: Long,
+        subcategoryId: Long? = null,
+        merchant: String,
+        timestamp: Long,
+        note: String,
+        tags: List<String>
+    ) {
+        viewModelScope.launch {
+            val oldTx = repository.getAllTransactionsSync().firstOrNull { it.id == id }
+                ?: _uiState.value.transactions.firstOrNull { it.id == id }
+
+            val updatedTx = Transaction(
+                id = id,
+                accountId = accountId,
+                toAccountId = toAccountId,
+                amount = amount,
+                currency = oldTx?.currency ?: "KZT",
+                type = type,
+                categoryId = categoryId,
+                subcategoryId = subcategoryId,
+                merchant = merchant.ifBlank { "Transaction" },
+                timestamp = timestamp,
+                note = note,
+                tags = tags,
+                isAutoCaptured = oldTx?.isAutoCaptured ?: false,
+                rawNotificationText = oldTx?.rawNotificationText
+            )
+
+            if (oldTx != null) {
+                repository.updateTransactionWithBalanceAdjustment(oldTx, updatedTx)
+            } else {
+                repository.insertTransaction(updatedTx)
+            }
+
+            _uiState.update { current ->
+                current.copy(
+                    showEditTransactionDialog = false,
+                    transactionToEdit = null,
+                    selectedDetailTransaction = if (current.selectedDetailTransaction?.id == id) updatedTx else current.selectedDetailTransaction
+                )
+            }
+            showNotificationMessage("Transaction updated")
         }
     }
 
@@ -715,13 +1037,28 @@ class MainViewModel(
             _uiState.update { it.copy(isParsingStatement = true) }
             try {
                 val stream = ByteArrayInputStream(text.toByteArray(Charsets.UTF_8))
-                val parser = if (isKaspi) KaspiStatementParser() else UniversalCsvStatementParser()
-                val results = parser.parse(stream)
+                val filename = if (isKaspi) "kaspi.csv" else "statement.csv"
+                val (results, bankName) = withContext(Dispatchers.IO) {
+                    UnifiedStatementParser.parse(stream, filename)
+                }
+
+                val currentCats = repository.getAllCategoriesSync()
+                val currentSubs = repository.getAllSubcategoriesSync()
+                val classified = results.map { dto ->
+                    val res = CategoryClassifier.classifyWithSubcategories(dto.merchant, dto.rawDetails, dto.type, currentCats, currentSubs)
+                    val label = if (res.subcategoryName != null) "${res.categoryName} • ${res.subcategoryName}" else res.categoryName
+                    dto.copy(categorySuggestion = label, suggestedCategoryId = res.categoryId)
+                }
+
+                val targetAccount = getOrCreateAccountForBank(bankName)
+
                 _uiState.update {
                     it.copy(
-                        statementParseResults = results,
+                        statementParseResults = classified,
+                        statementDetectedBankName = bankName,
+                        statementTargetAccountId = targetAccount.id,
                         isParsingStatement = false,
-                        userNotificationMessage = "Parsed ${results.size} transactions"
+                        userNotificationMessage = "Parsed ${classified.size} transactions ($bankName)"
                     )
                 }
             } catch (e: Exception) {
@@ -735,37 +1072,238 @@ class MainViewModel(
         }
     }
 
+    fun parseStatementFile(inputStream: InputStream, filename: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isParsingStatement = true) }
+            try {
+                val (results, bankName) = withContext(Dispatchers.IO) {
+                    UnifiedStatementParser.parse(inputStream, filename)
+                }
+
+                val currentCats = repository.getAllCategoriesSync()
+                val currentSubs = repository.getAllSubcategoriesSync()
+                val classified = results.map { dto ->
+                    val res = CategoryClassifier.classifyWithSubcategories(dto.merchant, dto.rawDetails, dto.type, currentCats, currentSubs)
+                    val label = if (res.subcategoryName != null) "${res.categoryName} • ${res.subcategoryName}" else res.categoryName
+                    dto.copy(categorySuggestion = label, suggestedCategoryId = res.categoryId)
+                }
+
+                val targetAccount = getOrCreateAccountForBank(bankName)
+
+                _uiState.update {
+                    it.copy(
+                        statementParseResults = classified,
+                        statementDetectedBankName = bankName,
+                        statementTargetAccountId = targetAccount.id,
+                        isParsingStatement = false,
+                        userNotificationMessage = "Parsed ${classified.size} transactions from $bankName"
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isParsingStatement = false,
+                        userNotificationMessage = "Error parsing statement file: ${e.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectStatementTargetAccount(accountId: Long) {
+        _uiState.update { it.copy(statementTargetAccountId = accountId) }
+    }
+
     fun importParsedTransactions(accountId: Long) {
         val dtos = _uiState.value.statementParseResults
         if (dtos.isEmpty()) return
 
         viewModelScope.launch {
-            val transactions = dtos.map { dto ->
-                Transaction(
-                    accountId = accountId,
-                    amount = dto.amount,
-                    currency = dto.currency,
-                    type = dto.type,
-                    categoryId = guessCategoryForDto(dto.merchant, dto.type),
-                    merchant = dto.merchant,
-                    timestamp = dto.timestamp,
-                    note = "Statement import",
-                    tags = listOf("statement_import"),
-                    isAutoCaptured = false
-                )
-            }
-            repository.insertTransactionsBatch(transactions)
-            _uiState.update {
-                it.copy(
-                    statementParseResults = emptyList(),
-                    userNotificationMessage = "Successfully imported ${transactions.size} transactions"
-                )
+            _uiState.update { it.copy(isImportingStatement = true) }
+            try {
+                val currentCats = repository.getAllCategoriesSync()
+                val currentSubs = repository.getAllSubcategoriesSync()
+                val validCategoryIds = currentCats.map { it.id }.toSet()
+                val otherCatId = currentCats.find { it.name.contains("Другое", ignoreCase = true) }?.id
+                    ?: currentCats.firstOrNull()?.id
+                    ?: 1L
+
+                // Determine bank brand tag for target account
+                val targetAccount = repository.getAllAccountsSync().find { it.id == accountId }
+                val bankTag = targetAccount?.bankBrand?.name?.lowercase() ?: "statement_import"
+                val importTags = listOf("statement_import", bankTag).distinct()
+
+                // Fetch existing transactions for this account for deduplication
+                val existingTxs = repository.getAllTransactionsSync().filter { it.accountId == accountId }
+
+                val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.ROOT)
+                fun clean(text: String): String = text.lowercase().replace(Regex("[^a-zа-яё0-9]"), "").trim()
+
+                val matchedExistingIds = mutableSetOf<Long>()
+                val candidatesToInsert = mutableListOf<Transaction>()
+                var duplicateCount = 0
+
+                for (dto in dtos) {
+                    val classRes = CategoryClassifier.classifyWithSubcategories(dto.merchant, dto.rawDetails, dto.type, currentCats, currentSubs)
+                    val candidateId = dto.suggestedCategoryId
+                    val resolvedCatId = if (candidateId != null && candidateId in validCategoryIds) {
+                        candidateId
+                    } else {
+                        classRes.categoryId ?: otherCatId
+                    }
+
+                    val candidate = Transaction(
+                        accountId = accountId,
+                        amount = dto.amount,
+                        currency = dto.currency,
+                        type = dto.type,
+                        categoryId = resolvedCatId,
+                        subcategoryId = if (resolvedCatId == classRes.categoryId) classRes.subcategoryId else null,
+                        merchant = dto.merchant,
+                        timestamp = dto.timestamp,
+                        note = if (dto.rawDetails.isNotBlank()) dto.rawDetails else dto.merchant,
+                        tags = importTags,
+                        isAutoCaptured = false
+                    )
+
+                    // Match against existing transactions:
+                    // 1) Same bank account (accountId)
+                    // 2) Same amount & type (abs difference < 0.01)
+                    // 3) Same calendar day (yyyyMMdd)
+                    // 4) Matching title/merchant or note
+                    // 5) Matching tag (or previously imported / auto-captured / statement_import)
+                    val candidateDay = dayFormat.format(Date(candidate.timestamp))
+                    val candidateMerchantClean = clean(candidate.merchant)
+                    val candidateNoteClean = clean(candidate.note)
+
+                    val duplicate = existingTxs.firstOrNull { ex ->
+                        if (ex.id in matchedExistingIds) return@firstOrNull false
+                        if (ex.accountId != accountId) return@firstOrNull false
+                        if (ex.type != candidate.type) return@firstOrNull false
+                        if (kotlin.math.abs(ex.amount - candidate.amount) >= 0.01) return@firstOrNull false
+
+                        val exDay = dayFormat.format(Date(ex.timestamp))
+                        if (exDay != candidateDay) return@firstOrNull false
+
+                        // Merchant / Title check
+                        val exMerchantClean = clean(ex.merchant)
+                        val exNoteClean = clean(ex.note)
+                        val merchantMatches = exMerchantClean == candidateMerchantClean ||
+                                (exMerchantClean.isNotEmpty() && candidateMerchantClean.isNotEmpty() &&
+                                    (exMerchantClean.contains(candidateMerchantClean) || candidateMerchantClean.contains(exMerchantClean))) ||
+                                (exNoteClean.isNotEmpty() && candidateNoteClean.isNotEmpty() &&
+                                    (exNoteClean.contains(candidateNoteClean) || candidateNoteClean.contains(exNoteClean)))
+
+                        if (!merchantMatches) return@firstOrNull false
+
+                        // Tag check: matches if tags have common tag, or if existing has statement_import/bank tag,
+                        // or if either has tags matching bank / statement
+                        val tagMatches = ex.tags.isEmpty() || candidate.tags.isEmpty() ||
+                                ex.tags.any { exTag -> candidate.tags.any { candTag -> exTag.equals(candTag, ignoreCase = true) } } ||
+                                ex.tags.any { it.contains("statement", ignoreCase = true) || it.contains(bankTag, ignoreCase = true) }
+
+                        tagMatches
+                    }
+
+                    if (duplicate != null) {
+                        matchedExistingIds.add(duplicate.id)
+                        duplicateCount++
+                    } else {
+                        candidatesToInsert.add(candidate)
+                    }
+                }
+
+                if (candidatesToInsert.isNotEmpty()) {
+                    repository.insertTransactionsBatch(candidatesToInsert)
+                }
+
+                val message = when {
+                    candidatesToInsert.isEmpty() && duplicateCount > 0 ->
+                        "Все транзакции ($duplicateCount) уже были импортированы ранее (дубликаты пропущены)"
+                    duplicateCount > 0 ->
+                        "Успешно импортировано: ${candidatesToInsert.size} (пропущено дубликатов: $duplicateCount)"
+                    else ->
+                        "Успешно импортировано: ${candidatesToInsert.size} транзакций"
+                }
+
+                _uiState.update {
+                    it.copy(
+                        statementParseResults = emptyList(),
+                        statementDetectedBankName = null,
+                        statementTargetAccountId = null,
+                        userNotificationMessage = message
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isImportingStatement = false) }
             }
         }
     }
 
+    fun updateParsedTransactionCategory(index: Int, categoryId: Long, categoryName: String) {
+        val currentList = _uiState.value.statementParseResults.toMutableList()
+        if (index in currentList.indices) {
+            val old = currentList[index]
+            currentList[index] = old.copy(
+                categorySuggestion = categoryName,
+                suggestedCategoryId = categoryId
+            )
+            _uiState.update { it.copy(statementParseResults = currentList) }
+        }
+    }
+
     fun clearParsedResults() {
-        _uiState.update { it.copy(statementParseResults = emptyList()) }
+        _uiState.update {
+            it.copy(
+                statementParseResults = emptyList(),
+                statementDetectedBankName = null,
+                statementTargetAccountId = null
+            )
+        }
+    }
+
+    private suspend fun getOrCreateAccountForBank(bankName: String): Account {
+        val accounts = repository.getAllAccountsSync()
+        val lower = bankName.lowercase()
+        val existing = accounts.find { acc ->
+            val accNameLower = acc.name.lowercase()
+            when {
+                lower.contains("kaspi") || lower.contains("каспи") -> acc.bankBrand == BankBrand.KASPI || accNameLower.contains("kaspi") || accNameLower.contains("каспи")
+                lower.contains("freedom") || lower.contains("фридом") -> acc.bankBrand == BankBrand.FREEDOM || accNameLower.contains("freedom") || accNameLower.contains("фридом")
+                lower.contains("bereke") || lower.contains("береке") -> acc.bankBrand == BankBrand.BEREKE || accNameLower.contains("bereke") || accNameLower.contains("береке")
+                lower.contains("halyk") || lower.contains("халык") -> acc.bankBrand == BankBrand.HALYK || accNameLower.contains("halyk") || accNameLower.contains("халык")
+                lower.contains("forte") || lower.contains("форте") -> acc.bankBrand == BankBrand.FORTE || accNameLower.contains("forte") || accNameLower.contains("форте")
+                lower.contains("jusan") || lower.contains("жусан") -> acc.bankBrand == BankBrand.JUSAN || accNameLower.contains("jusan") || accNameLower.contains("жусан")
+                lower.contains("centercredit") || lower.contains("bcc") || lower.contains("бцк") -> acc.bankBrand == BankBrand.BCC || accNameLower.contains("bcc") || accNameLower.contains("бцк")
+                else -> accNameLower.contains(lower)
+            }
+        }
+        if (existing != null) {
+            return existing
+        }
+
+        val (brand, defaultName, colorHex) = when {
+            lower.contains("kaspi") || lower.contains("каспи") -> Triple(BankBrand.KASPI, "Kaspi Gold", BankBrand.KASPI.defaultColorHex)
+            lower.contains("freedom") || lower.contains("фридом") -> Triple(BankBrand.FREEDOM, "Freedom Bank", BankBrand.FREEDOM.defaultColorHex)
+            lower.contains("bereke") || lower.contains("береке") -> Triple(BankBrand.BEREKE, "Bereke Bank", BankBrand.BEREKE.defaultColorHex)
+            lower.contains("halyk") || lower.contains("халык") -> Triple(BankBrand.HALYK, "Halyk Bank", BankBrand.HALYK.defaultColorHex)
+            lower.contains("forte") || lower.contains("форте") -> Triple(BankBrand.FORTE, "Forte Bank", BankBrand.FORTE.defaultColorHex)
+            lower.contains("jusan") || lower.contains("жусан") -> Triple(BankBrand.JUSAN, "Jusan Bank", BankBrand.JUSAN.defaultColorHex)
+            lower.contains("centercredit") || lower.contains("bcc") || lower.contains("бцк") -> Triple(BankBrand.BCC, "Банк ЦентрКредит", BankBrand.BCC.defaultColorHex)
+            else -> Triple(BankBrand.OTHER, bankName.ifBlank { "Bank Account" }, "#00897B")
+        }
+
+        val newAcc = Account(
+            name = defaultName,
+            type = com.example.domain.model.AccountType.DEBIT_CARD,
+            balance = 0.0,
+            currency = "KZT",
+            bankBrand = brand,
+            colorHex = colorHex,
+            lastFourDigits = null
+        )
+        val createdId = repository.insertAccount(newAcc)
+        return newAcc.copy(id = createdId)
     }
 
     fun refreshData() {
@@ -842,12 +1380,13 @@ class MainViewModel(
 
 class MainViewModelFactory(
     private val repository: FinanceRepository,
-    private val userProfileManager: com.example.data.local.UserProfileManager
+    private val userProfileManager: com.example.data.local.UserProfileManager,
+    private val currencyRateService: com.example.data.currency.CurrencyRateService? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(MainViewModel::class.java)) {
-            return MainViewModel(repository, userProfileManager) as T
+            return MainViewModel(repository, userProfileManager, currencyRateService) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

@@ -9,12 +9,14 @@ import com.example.data.local.dao.AccountDao
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
 import com.example.data.local.dao.RecurringRuleDao
+import com.example.data.local.dao.SubcategoryDao
 import com.example.data.local.dao.TransactionDao
 import com.example.data.local.dao.UserSettingsDao
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.RecurringRuleEntity
+import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.UserSettingsEntity
 import com.example.domain.model.TransactionType
@@ -27,17 +29,19 @@ import kotlinx.coroutines.launch
         AccountEntity::class,
         TransactionEntity::class,
         CategoryEntity::class,
+        SubcategoryEntity::class,
         BudgetEntity::class,
         RecurringRuleEntity::class,
         UserSettingsEntity::class
     ],
-    version = 2,
+    version = 5,
     exportSchema = false
 )
 abstract class FinDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun transactionDao(): TransactionDao
     abstract fun categoryDao(): CategoryDao
+    abstract fun subcategoryDao(): SubcategoryDao
     abstract fun budgetDao(): BudgetDao
     abstract fun recurringRuleDao(): RecurringRuleDao
     abstract fun userSettingsDao(): UserSettingsDao
@@ -60,33 +64,290 @@ abstract class FinDatabase : RoomDatabase() {
                     "finoffline.db"
                 )
                     .fallbackToDestructiveMigration()
-                    .addCallback(DatabaseCallback(scope))
                     .build()
                 INSTANCE = instance
+                scope.launch(Dispatchers.IO) {
+                    ensureDatabaseInitialized(instance)
+                }
                 instance
             }
         }
 
-        private class DatabaseCallback(
-            private val scope: CoroutineScope
-        ) : RoomDatabase.Callback() {
-            override fun onCreate(db: SupportSQLiteDatabase) {
-                super.onCreate(db)
-                INSTANCE?.let { database ->
-                    scope.launch(Dispatchers.IO) {
-                        populateInitialData(database)
+        private fun defKeywords(name: String): String =
+            com.example.domain.parser.CategoryClassifier.STATIC_CATEGORIES[name]?.joinToString(",") ?: ""
+
+        val DEFAULT_CATEGORIES = listOf(
+            CategoryEntity(1, "Продукты", "shopping_cart", "#00A887", TransactionType.EXPENSE.name, defKeywords("Продукты")),
+            CategoryEntity(2, "Кафе и рестораны", "restaurant", "#F57C00", TransactionType.EXPENSE.name, defKeywords("Кафе и рестораны")),
+            CategoryEntity(3, "Транспорт", "directions_car", "#0288D1", TransactionType.EXPENSE.name, defKeywords("Транспорт")),
+            CategoryEntity(4, "Шопинг", "checkroom", "#E91E63", TransactionType.EXPENSE.name, defKeywords("Шопинг")),
+            CategoryEntity(5, "Коммунальные услуги", "home", "#7B1FA2", TransactionType.EXPENSE.name, defKeywords("Коммунальные услуги")),
+            CategoryEntity(6, "Здоровье", "local_hospital", "#D32F2F", TransactionType.EXPENSE.name, defKeywords("Здоровье")),
+            CategoryEntity(7, "Развлечения и Подписки", "movie", "#FBC02D", TransactionType.EXPENSE.name, defKeywords("Развлечения и Подписки")),
+            CategoryEntity(8, "Связь и Интернет", "devices", "#0097A7", TransactionType.EXPENSE.name, defKeywords("Связь и Интернет")),
+            CategoryEntity(9, "Переводы и Финансы", "swap_horiz", "#455A64", TransactionType.TRANSFER.name, defKeywords("Переводы и Финансы")),
+            CategoryEntity(10, "Зарплата и Доход", "payments", "#2E7D32", TransactionType.INCOME.name, defKeywords("Зарплата и Доход")),
+            CategoryEntity(11, "Инвестиции", "trending_up", "#00897B", TransactionType.INCOME.name, defKeywords("Инвестиции")),
+            CategoryEntity(12, "Образование", "school", "#3F51B5", TransactionType.EXPENSE.name, defKeywords("Образование")),
+            CategoryEntity(13, "Спорт и Фитнес", "fitness_center", "#689F38", TransactionType.EXPENSE.name, defKeywords("Спорт и Фитнес")),
+            CategoryEntity(14, "Красота и Уход", "spa", "#AB47BC", TransactionType.EXPENSE.name, defKeywords("Красота и Уход")),
+            CategoryEntity(15, "Другое", "star", "#78909C", TransactionType.EXPENSE.name, "")
+        )
+
+        val DEFAULT_SUBCATEGORIES = listOf(
+            // 1: Продукты
+            SubcategoryEntity(1, 1, "Супермаркеты", "local_grocery_store", "magnum,магнум,small,смалл,galmart,галмарт,metro,метро,гастроном,столичный,корзина,дина,анвар,spar,fix price,фикс прайс,супермаркет"),
+            SubcategoryEntity(2, 1, "Рынки и лавки", "shopping_cart", "базар,рынок,овощи,фрукты,зеленый базар,мясо,fruit,veggie"),
+            SubcategoryEntity(3, 1, "Доставка продуктов", "shopping_bag", "arbuz,арбуз,wolt market,choco ryadom,яндекс лавка,carefood"),
+            SubcategoryEntity(4, 1, "Пекарни и сладости", "fastfood", "пекарня,булочная,хлеб,кондитерская,кулинария,bakery,торт,куликовский"),
+
+            // 2: Кафе и рестораны
+            SubcategoryEntity(5, 2, "Рестораны", "restaurant", "restaurant,ресторан,del papa,paul,steak,lounge,гриль,шашлык,плов,лагман"),
+            SubcategoryEntity(6, 2, "Кофейни", "local_cafe", "coffee,кофейня,starbucks,старбакс,cappuccino,espresso,lavazza,кофе,vanilla"),
+            SubcategoryEntity(7, 2, "Фастфуд и стритфуд", "fastfood", "mcdonalds,макдональдс,burger king,бургер кинг,kfc,додо,dodo,pizza,пицца,doner,донер,шаурма,бургер,bahandi,баханди"),
+            SubcategoryEntity(8, 2, "Доставка еды", "commute", "wolt,волт,glovo,глово,yandex.eda,yandex eda,яндекс.еда,яндекс еда,chocofood"),
+            SubcategoryEntity(9, 2, "Бары и пабы", "local_cafe", "pub,паб,bar,бар,beer"),
+
+            // 3: Транспорт
+            SubcategoryEntity(10, 3, "Такси", "directions_car", "yandex.go,yandex go,yandex taxi,яндекс такси,яндекс го,yandex.taxi,taxi,такси,indrive,индрайв,uber"),
+            SubcategoryEntity(11, 3, "Общественный транспорт", "directions_bus", "onay,онай,автобус,metro,метро,алматыэлектротранс"),
+            SubcategoryEntity(12, 3, "АЗС и топливо", "local_gas_station", "gas,azs,азс,бензин,oil,helios,гелиос,sinooil,синойл,qazaq oil,казахойл,compass,компас,газпромнефть"),
+            SubcategoryEntity(13, 3, "Парковка и сервис", "directions_car", "parking,парковка,паркинг,апаркинг,aparking,автомойка,сто,шиномонтаж"),
+            SubcategoryEntity(14, 3, "Билеты и путешествия", "flight", "kaspi travel,авиабилеты,жд билеты,scat,скат,air astana,эйр астана,flyarystan,флайарыстан,авиата,aviata,chocotravel,railways,temir zholy"),
+
+            // 4: Шопинг
+            SubcategoryEntity(15, 4, "Одежда и обувь", "checkroom", "zara,mango,h&m,pull&bear,bershka,stradivarius,lc waikiki,вайкики,defacto,дефакто,odezhda,обувь,одежда,shoes,intertop"),
+            SubcategoryEntity(16, 4, "Электроника и техника", "devices", "sulpak,сулпак,technodom,технодом,mechta,мечта,mi store,белый ветер,shop.kz,fora,фора,ispace,айспейс,ipoint,apple"),
+            SubcategoryEntity(17, 4, "Маркетплейсы", "shopping_bag", "wildberries,вайлдберриз,вайлдбериз,ozon,озон,kaspi magazin,каспи магазин,kaspi red,aliexpress,алиэкспресс,temu,тему,flip.kz"),
+            SubcategoryEntity(18, 4, "Товары для дома", "home", "леруа мерлен,ikea,12 месяцев,уют,комфорт,посуда"),
+
+            // 5: Коммунальные услуги
+            SubcategoryEntity(19, 5, "Квартплата и ЖКХ", "home", "алсеко,alseco,ерц,erc,кск,оси,жкх,домофон,мусор"),
+            SubcategoryEntity(20, 5, "Электроэнергия и газ", "bolt", "энерго,электро,алматыэнергосбыт,астана рэк,казтрансгаз,газ,отопление,вода,водоканал"),
+
+            // 6: Здоровье
+            SubcategoryEntity(21, 6, "Аптеки", "local_hospital", "аптека,pharmacy,apteka,еврофарма,europharma,биосфера,biosfera,садыхан,рауза,цветная аптека,лекарства"),
+            SubcategoryEntity(22, 6, "Клиники и лаборатории", "local_hospital", "клиника,clinic,hospital,больница,врач,med,мед,инвиво,invivo,олимп,olymp,анализы,медцентр,медикер,лаборатория"),
+            SubcategoryEntity(23, 6, "Стоматология", "local_hospital", "стоматология,dentist,dental,дентал,стоматолог"),
+
+            // 7: Развлечения и Подписки
+            SubcategoryEntity(24, 7, "Кино и события", "movie", "cinema,кино,театр,kinopark,chaplin,тикетон,ticketon,sxodim,сходим"),
+            SubcategoryEntity(25, 7, "Подписки и стриминг", "subscriptions", "netflix,нетфликс,spotify,спотифай,яндекс плюс,yandex plus,plus.yandex,кинопоиск,ivi,иви,okko,окко,youtube,ютуб,apple music,disney"),
+            SubcategoryEntity(26, 7, "Игры и софт", "sports_esports", "steam,стим,playstation,xbox,game,игры,valve,hoyoverse"),
+
+            // 8: Связь и Интернет
+            SubcategoryEntity(27, 8, "Мобильная связь", "devices", "tele2,теле2,beeline,билайн,kcell,activ,актив,altel,алтел"),
+            SubcategoryEntity(28, 8, "Интернет и ТВ", "devices", "казахтелеком,kazakhtelecom,алматв,интернет,megaline"),
+
+            // 9: Переводы и Финансы
+            SubcategoryEntity(29, 9, "Переводы клиентам", "swap_horiz", "перевод клиенту,перевод,transfer,perevod,клиенту,p2p"),
+            SubcategoryEntity(30, 9, "Снятие и банкоматы", "account_balance", "банкомат,atm,cashout,наличные,снятие,внесение"),
+            SubcategoryEntity(31, 9, "Кредиты и налоги", "receipt", "кредит,погашение,налоги,госпошлина,комиссия"),
+
+            // 10: Зарплата и Доход
+            SubcategoryEntity(32, 10, "Зарплата и аванс", "payments", "зарплата,salary,payroll,аванс,оклад,заработная плата"),
+            SubcategoryEntity(33, 10, "Кэшбэк и бонусы", "card_giftcard", "кешбэк,кэшбэк,cashback,бонус,бонусы"),
+            SubcategoryEntity(34, 10, "Дивиденды и проценты", "attach_money", "дивиденд,дивиденды,вознаграждение,проценты,начисление процентов"),
+
+            // 13: Спорт и Фитнес
+            SubcategoryEntity(35, 13, "Фитнес-клубы", "fitness_center", "invictus,world class,фитнес,fitness,gym,тренажерный"),
+            SubcategoryEntity(36, 13, "Спорттовары", "fitness_center", "спортмастер,decathlon,спорт"),
+
+            // 14: Красота и Уход
+            SubcategoryEntity(37, 14, "Салоны и барбершопы", "spa", "салон красоты,барбершоп,barbershop,маникюр,парикмахерская,spa,спа"),
+            SubcategoryEntity(38, 14, "Косметика и парфюмерия", "spa", "золотое яблоко,monamie,beautymania,sephora,косметика,парфюм")
+        )
+
+        suspend fun ensureDatabaseInitialized(database: FinDatabase) {
+            val userSettingsDao = database.userSettingsDao()
+            if (userSettingsDao.getUserSettings() == null) {
+                userSettingsDao.insertOrUpdateSettings(UserSettingsEntity())
+            }
+
+            ensureDefaultCategories(database)
+            ensureDefaultSubcategories(database)
+
+            val accountDao = database.accountDao()
+            val accounts = accountDao.getAllAccountsSync()
+            if (accounts.isEmpty()) {
+                val accKaspi = AccountEntity(
+                    id = 1,
+                    name = "Kaspi Gold",
+                    type = "DEBIT_CARD",
+                    balance = 285400.0,
+                    currency = "KZT",
+                    bankBrand = "KASPI",
+                    colorHex = "#F14635",
+                    lastFourDigits = "4412"
+                )
+                val accHalyk = AccountEntity(
+                    id = 2,
+                    name = "Halyk Bonus",
+                    type = "DEBIT_CARD",
+                    balance = 142000.0,
+                    currency = "KZT",
+                    bankBrand = "HALYK",
+                    colorHex = "#008248",
+                    lastFourDigits = "1092"
+                )
+                val accFreedom = AccountEntity(
+                    id = 3,
+                    name = "Freedom Deposit",
+                    type = "SAVINGS",
+                    balance = 650000.0,
+                    currency = "KZT",
+                    bankBrand = "FREEDOM",
+                    colorHex = "#00A887",
+                    lastFourDigits = "7788"
+                )
+                val accForte = AccountEntity(
+                    id = 4,
+                    name = "Forte Black",
+                    type = "CREDIT_CARD",
+                    balance = 75000.0,
+                    currency = "KZT",
+                    bankBrand = "FORTE",
+                    colorHex = "#941838",
+                    lastFourDigits = "3344"
+                )
+                val accCash = AccountEntity(
+                    id = 5,
+                    name = "Cash Wallet",
+                    type = "CASH",
+                    balance = 35000.0,
+                    currency = "KZT",
+                    bankBrand = "CASH",
+                    colorHex = "#3949AB",
+                    lastFourDigits = null
+                )
+                accountDao.insertAccount(accKaspi)
+                accountDao.insertAccount(accHalyk)
+                accountDao.insertAccount(accFreedom)
+                accountDao.insertAccount(accForte)
+                accountDao.insertAccount(accCash)
+            }
+
+            repairOrphanedTransactions(database)
+        }
+
+        suspend fun repairOrphanedTransactions(database: FinDatabase) {
+            val categoryDao = database.categoryDao()
+            val transactionDao = database.transactionDao()
+            val accountDao = database.accountDao()
+
+            val allCats = categoryDao.getAllCategoriesSync()
+            if (allCats.isEmpty()) return
+            val validCategoryIds = allCats.map { it.id }.toSet()
+            val domainCats = allCats.map { it.toDomain() }
+
+            val allAccounts = accountDao.getAllAccountsSync()
+            val validAccountIds = allAccounts.map { it.id }.toSet()
+            val defaultAccountId = allAccounts.firstOrNull()?.id ?: 1L
+
+            val allTxs = transactionDao.getAllTransactionsSync()
+            for (tx in allTxs) {
+                val isOrphaned = tx.categoryId !in validCategoryIds
+                val isFallbackBug = tx.categoryId == 4L && !tx.merchant.contains("wildberries", ignoreCase = true) && !tx.merchant.contains("ozon", ignoreCase = true) && !tx.merchant.contains("zara", ignoreCase = true)
+
+                if (isOrphaned || isFallbackBug) {
+                    val txType = try {
+                        TransactionType.valueOf(tx.type)
+                    } catch (e: Exception) {
+                        TransactionType.EXPENSE
+                    }
+                    val (_, resolvedCatId) = com.example.domain.parser.CategoryClassifier.classify(
+                        merchant = tx.merchant,
+                        rawDetails = tx.rawNotificationText ?: tx.note ?: "",
+                        type = txType,
+                        availableCategories = domainCats
+                    )
+                    val targetCatId = resolvedCatId ?: (allCats.find { it.name.contains("Другое", ignoreCase = true) }?.id ?: allCats.first().id)
+                    transactionDao.updateTransactionCategory(tx.id, targetCatId)
+                }
+
+                if (tx.accountId !in validAccountIds) {
+                    transactionDao.updateTransactionAccount(tx.id, defaultAccountId)
+                }
+            }
+        }
+
+        suspend fun ensureDefaultCategories(database: FinDatabase) {
+            val categoryDao = database.categoryDao()
+            val existing = categoryDao.getAllCategoriesSync()
+            if (existing.isEmpty()) {
+                categoryDao.insertCategories(DEFAULT_CATEGORIES)
+                return
+            }
+
+            val englishToRussian = mapOf(
+                "groceries & food" to "Продукты",
+                "dining & delivery" to "Кафе и рестораны",
+                "transport & fuel" to "Транспорт",
+                "shopping & retail" to "Шопинг",
+                "housing & utilities" to "Коммунальные услуги",
+                "health & pharmacy" to "Здоровье",
+                "entertainment" to "Развлечения и Подписки",
+                "subscriptions & services" to "Связь и Интернет",
+                "salary & primary income" to "Зарплата и Доход",
+                "investments & dividends" to "Инвестиции",
+                "transfers" to "Переводы и Финансы"
+            )
+
+            for (cat in existing) {
+                val ruName = englishToRussian[cat.name.lowercase().trim()]
+                if (ruName != null) {
+                    categoryDao.insertCategory(cat.copy(name = ruName))
+                }
+            }
+
+            val currentExisting = categoryDao.getAllCategoriesSync().map { it.name.lowercase().trim() }.toSet()
+            val missing = DEFAULT_CATEGORIES.filter { it.name.lowercase().trim() !in currentExisting }
+            if (missing.isNotEmpty()) {
+                val maxId = (categoryDao.getAllCategoriesSync().maxOfOrNull { it.id } ?: 0L)
+                val toInsert = missing.mapIndexed { idx, item ->
+                    item.copy(id = maxId + 1 + idx)
+                }
+                categoryDao.insertCategories(toInsert)
+            }
+
+            for (cat in categoryDao.getAllCategoriesSync()) {
+                if (cat.keywords.isBlank()) {
+                    val defKw = defKeywords(cat.name)
+                    if (defKw.isNotBlank()) {
+                        categoryDao.updateCategoryKeywords(cat.id, defKw)
                     }
                 }
             }
         }
 
+        suspend fun ensureDefaultSubcategories(database: FinDatabase) {
+            val subcategoryDao = database.subcategoryDao()
+            val existing = subcategoryDao.getAllSubcategoriesSync()
+            if (existing.isEmpty()) {
+                subcategoryDao.insertSubcategories(DEFAULT_SUBCATEGORIES)
+                return
+            }
+            val existingNames = existing.map { "${it.categoryId}_${it.name.lowercase().trim()}" }.toSet()
+            val missing = DEFAULT_SUBCATEGORIES.filter { "${it.categoryId}_${it.name.lowercase().trim()}" !in existingNames }
+            if (missing.isNotEmpty()) {
+                val maxId = (subcategoryDao.getAllSubcategoriesSync().maxOfOrNull { it.id } ?: 0L)
+                val toInsert = missing.mapIndexed { idx, item ->
+                    item.copy(id = maxId + 1 + idx)
+                }
+                subcategoryDao.insertSubcategories(toInsert)
+            }
+        }
+
         suspend fun populateInitialData(database: FinDatabase) {
             val categoryDao = database.categoryDao()
+            val subcategoryDao = database.subcategoryDao()
             val accountDao = database.accountDao()
             val transactionDao = database.transactionDao()
             val budgetDao = database.budgetDao()
             val recurringDao = database.recurringRuleDao()
             val userSettingsDao = database.userSettingsDao()
+
+            subcategoryDao.insertSubcategories(DEFAULT_SUBCATEGORIES)
 
             // 0. Default User Settings in Room for 100% offline persistence
             if (userSettingsDao.getUserSettings() == null) {
@@ -94,20 +355,7 @@ abstract class FinDatabase : RoomDatabase() {
             }
 
             // 1. Initial Categories
-            val categories = listOf(
-                CategoryEntity(1, "Groceries & Food", "shopping_cart", "#00A887", TransactionType.EXPENSE.name),
-                CategoryEntity(2, "Dining & Delivery", "restaurant", "#F57C00", TransactionType.EXPENSE.name),
-                CategoryEntity(3, "Transport & Fuel", "directions_car", "#0288D1", TransactionType.EXPENSE.name),
-                CategoryEntity(4, "Shopping & Retail", "checkroom", "#E91E63", TransactionType.EXPENSE.name),
-                CategoryEntity(5, "Housing & Utilities", "home", "#7B1FA2", TransactionType.EXPENSE.name),
-                CategoryEntity(6, "Health & Pharmacy", "local_hospital", "#D32F2F", TransactionType.EXPENSE.name),
-                CategoryEntity(7, "Entertainment", "movie", "#FBC02D", TransactionType.EXPENSE.name),
-                CategoryEntity(8, "Subscriptions & Services", "subscriptions", "#5C6BC0", TransactionType.EXPENSE.name),
-                CategoryEntity(9, "Salary & Primary Income", "payments", "#2E7D32", TransactionType.INCOME.name),
-                CategoryEntity(10, "Investments & Dividends", "trending_up", "#00897B", TransactionType.INCOME.name),
-                CategoryEntity(11, "Transfers", "swap_horiz", "#455A64", TransactionType.TRANSFER.name)
-            )
-            categoryDao.insertCategories(categories)
+            categoryDao.insertCategories(DEFAULT_CATEGORIES)
 
             // 2. Initial Kazakhstan Bank Accounts
             val accKaspi = AccountEntity(
@@ -179,7 +427,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 450000.0,
                     currency = "KZT",
                     type = "INCOME",
-                    categoryId = 9,
+                    categoryId = 10,
                     merchant = "Kaspi Payroll",
                     timestamp = now - 5 * dayMs,
                     note = "Monthly salary transfer",
@@ -254,7 +502,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 3200.0,
                     currency = "KZT",
                     type = "EXPENSE",
-                    categoryId = 8,
+                    categoryId = 7,
                     merchant = "Netflix Subscription",
                     timestamp = now - 1 * dayMs,
                     note = "Monthly stream",
@@ -269,7 +517,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 50000.0,
                     currency = "KZT",
                     type = "TRANSFER",
-                    categoryId = 11,
+                    categoryId = 9,
                     merchant = "To Freedom Savings",
                     timestamp = now - 2 * dayMs,
                     note = "Automated monthly savings",
@@ -285,7 +533,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 450000.0,
                     currency = "KZT",
                     type = "INCOME",
-                    categoryId = 9,
+                    categoryId = 10,
                     merchant = "Kaspi Payroll",
                     timestamp = now - 32 * dayMs,
                     note = "Monthly salary",
@@ -361,7 +609,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 450000.0,
                     currency = "KZT",
                     type = "INCOME",
-                    categoryId = 9,
+                    categoryId = 10,
                     merchant = "Kaspi Payroll",
                     timestamp = now - 62 * dayMs,
                     note = "Monthly salary",
@@ -422,7 +670,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 450000.0,
                     currency = "KZT",
                     type = "INCOME",
-                    categoryId = 9,
+                    categoryId = 10,
                     merchant = "Kaspi Payroll",
                     timestamp = now - 92 * dayMs,
                     note = "Monthly salary",
@@ -483,7 +731,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 450000.0,
                     currency = "KZT",
                     type = "INCOME",
-                    categoryId = 9,
+                    categoryId = 10,
                     merchant = "Kaspi Payroll",
                     timestamp = now - 122 * dayMs,
                     note = "Monthly salary",
@@ -544,7 +792,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 450000.0,
                     currency = "KZT",
                     type = "INCOME",
-                    categoryId = 9,
+                    categoryId = 10,
                     merchant = "Kaspi Payroll",
                     timestamp = now - 152 * dayMs,
                     note = "Monthly salary",
@@ -616,7 +864,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 3200.0,
                     frequency = "MONTHLY",
                     nextDueDate = now + 25 * dayMs,
-                    categoryId = 8,
+                    categoryId = 7,
                     isAutoRecord = true
                 )
             )
@@ -628,7 +876,7 @@ abstract class FinDatabase : RoomDatabase() {
                     amount = 6990.0,
                     frequency = "MONTHLY",
                     nextDueDate = now + 12 * dayMs,
-                    categoryId = 5,
+                    categoryId = 8,
                     isAutoRecord = true
                 )
             )

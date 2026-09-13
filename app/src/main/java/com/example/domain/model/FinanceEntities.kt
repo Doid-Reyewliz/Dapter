@@ -5,7 +5,16 @@ data class Category(
     val name: String,
     val iconName: String,
     val colorHex: String,
-    val type: TransactionType
+    val type: TransactionType,
+    val keywords: List<String> = emptyList()
+)
+
+data class Subcategory(
+    val id: Long = 0,
+    val categoryId: Long,
+    val name: String,
+    val iconName: String = "",
+    val keywords: List<String> = emptyList()
 )
 
 data class Budget(

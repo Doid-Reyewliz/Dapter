@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,7 +83,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-// Palette for Recharts/D3 Donut slices
+import com.example.presentation.components.CategoryVisualRegistry
+
+// Palette for Recharts/D3 Donut slices fallback
 private val ChartSliceColors = listOf(
     Color(0xFF6750A4), // Primary Violet
     Color(0xFFE91E63), // Pink
@@ -97,6 +101,15 @@ private val ChartSliceColors = listOf(
     Color(0xFF8D6E63)  // Brown
 )
 
+enum class SummaryDistributionPeriod(val label: String) {
+    THIS_MONTH("Этот месяц"),
+    LAST_MONTH("Прошлый месяц"),
+    LAST_30_DAYS("30 дней"),
+    LAST_90_DAYS("90 дней"),
+    THIS_YEAR("Этот год"),
+    ALL_TIME("Все время")
+}
+
 data class CategorySpendingSlice(
     val categoryId: Long,
     val name: String,
@@ -104,7 +117,8 @@ data class CategorySpendingSlice(
     val ratio: Float,
     val sweepAngle: Float,
     val startAngle: Float,
-    val color: Color
+    val color: Color,
+    val iconName: String = "shopping_cart"
 )
 
 @Composable
@@ -116,6 +130,7 @@ fun SummaryScreen(
 ) {
     var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
     var chartMode by remember { mutableStateOf(0) } // 0: Donut / Circular, 1: Bar Chart
+    var selectedPeriod by remember { mutableStateOf(SummaryDistributionPeriod.THIS_MONTH) }
 
     // Filtered expenses for the current month
     val currentMonthKey = remember {
@@ -125,15 +140,72 @@ fun SummaryScreen(
         SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date())
     }
 
-    val monthlyExpenses = state.monthlyTransactions.filter { it.type == TransactionType.EXPENSE }
-    val totalExpense = monthlyExpenses.sumOf { it.amount }
+    val totalCategories = remember(state.categories) { state.categories.associateBy { it.id } }
 
-    // Map each category to total spent
-    val spendingByCategory = state.categorySpendingMap
-    val totalCategories = state.categories.associateBy { it.id }
+    val periodExpenses = remember(state.transactions, selectedPeriod) {
+        val (startTime, endTime) = when (selectedPeriod) {
+            SummaryDistributionPeriod.THIS_MONTH -> {
+                val cal = Calendar.getInstance().apply {
+                    set(Calendar.DAY_OF_MONTH, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                Pair(cal.timeInMillis, Long.MAX_VALUE)
+            }
+            SummaryDistributionPeriod.LAST_MONTH -> {
+                val cal = Calendar.getInstance().apply {
+                    set(Calendar.DAY_OF_MONTH, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val end = cal.timeInMillis
+                cal.add(Calendar.MONTH, -1)
+                val start = cal.timeInMillis
+                Pair(start, end)
+            }
+            SummaryDistributionPeriod.LAST_30_DAYS -> {
+                Pair(System.currentTimeMillis() - 30L * 86400000L, Long.MAX_VALUE)
+            }
+            SummaryDistributionPeriod.LAST_90_DAYS -> {
+                Pair(System.currentTimeMillis() - 90L * 86400000L, Long.MAX_VALUE)
+            }
+            SummaryDistributionPeriod.THIS_YEAR -> {
+                val cal = Calendar.getInstance().apply {
+                    set(Calendar.DAY_OF_YEAR, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                Pair(cal.timeInMillis, Long.MAX_VALUE)
+            }
+            SummaryDistributionPeriod.ALL_TIME -> Pair(0L, Long.MAX_VALUE)
+        }
+        state.transactions.filter { tx ->
+            tx.type == TransactionType.EXPENSE && tx.timestamp in startTime..endTime
+        }
+    }
+
+    val totalExpense = remember(periodExpenses, state.exchangeRates) {
+        periodExpenses.sumOf { state.txAmountInKzt(it) }
+    }
+    val categoryTxCountMap = remember(periodExpenses) {
+        periodExpenses.groupingBy { it.categoryId }.eachCount()
+    }
+
+    // Map each category to total spent in selected period (converted to KZT)
+    val spendingByCategory = remember(periodExpenses, state.exchangeRates) {
+        periodExpenses.groupBy { it.categoryId }.mapValues { entry ->
+            entry.value.sumOf { tx -> state.txAmountInKzt(tx) }
+        }
+    }
 
     // Calculate slices with angles for D3/Recharts-like radial rendering
-    val slices = remember(spendingByCategory, totalExpense) {
+    val slices = remember(spendingByCategory, totalExpense, totalCategories) {
         if (totalExpense <= 0.0) emptyList()
         else {
             var accumulatedAngle = -90f // Start from top
@@ -143,6 +215,7 @@ fun SummaryScreen(
                     val ratio = (entry.value / totalExpense).toFloat()
                     val sweep = ratio * 360f
                     val category = totalCategories[entry.key]
+                    val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
                     val slice = CategorySpendingSlice(
                         categoryId = entry.key,
                         name = category?.name ?: "Category #${entry.key}",
@@ -150,7 +223,8 @@ fun SummaryScreen(
                         ratio = ratio,
                         sweepAngle = sweep,
                         startAngle = accumulatedAngle,
-                        color = ChartSliceColors[index % ChartSliceColors.size]
+                        color = catColor,
+                        iconName = category?.iconName ?: "shopping_cart"
                     )
                     accumulatedAngle += sweep
                     slice
@@ -158,10 +232,17 @@ fun SummaryScreen(
         }
     }
 
-    // Days elapsed in current month for daily burn rate
-    val daysElapsed = remember {
+    // Days elapsed for selected period burn rate
+    val daysElapsed = remember(selectedPeriod) {
         val cal = Calendar.getInstance()
-        cal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+        when (selectedPeriod) {
+            SummaryDistributionPeriod.THIS_MONTH -> cal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+            SummaryDistributionPeriod.LAST_MONTH -> 30
+            SummaryDistributionPeriod.LAST_30_DAYS -> 30
+            SummaryDistributionPeriod.LAST_90_DAYS -> 90
+            SummaryDistributionPeriod.THIS_YEAR -> cal.get(Calendar.DAY_OF_YEAR).coerceAtLeast(1)
+            SummaryDistributionPeriod.ALL_TIME -> 365
+        }
     }
     val dailyBurnRate = if (daysElapsed > 0) totalExpense / daysElapsed else 0.0
 
@@ -350,6 +431,7 @@ fun SummaryScreen(
             DailySpendingHabitsChartCard(
                 cashFlowDays = state.cashFlowDays,
                 allTransactions = state.transactions,
+                exchangeRates = state.exchangeRates,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -413,6 +495,30 @@ fun SummaryScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Period Filter Chips
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SummaryDistributionPeriod.values().forEach { period ->
+                            val isSelected = selectedPeriod == period
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedPeriod = period },
+                                label = { Text(period.label, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(16.dp))
 
                     if (slices.isEmpty()) {
@@ -423,7 +529,7 @@ fun SummaryScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "No recorded expense data for this month.",
+                                text = "No recorded expense data for ${selectedPeriod.label.lowercase()}.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -535,9 +641,13 @@ fun SummaryScreen(
                 }
             }
         } else {
-            items(slices) { slice ->
+            items(
+                items = slices,
+                key = { it.categoryId },
+                contentType = { "category_slice_card" }
+            ) { slice ->
                 val isSelected = selectedCategoryId == slice.categoryId
-                val txCount = monthlyExpenses.count { it.categoryId == slice.categoryId }
+                val txCount = categoryTxCountMap[slice.categoryId] ?: 0
 
                 BentoCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -568,13 +678,23 @@ fun SummaryScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                // Color Indicator
+                                // Category Icon with Unified Color
+                                val catIcon = CategoryVisualRegistry.getIcon(slice.iconName)
                                 Box(
                                     modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(slice.color)
-                                )
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(slice.color.copy(alpha = 0.16f))
+                                        .border(1.dp, slice.color.copy(alpha = 0.32f), RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = catIcon,
+                                        contentDescription = slice.name,
+                                        tint = slice.color,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(

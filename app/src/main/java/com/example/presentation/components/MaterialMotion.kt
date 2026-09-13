@@ -56,55 +56,26 @@ object MaterialMotionTokens {
         )
     }
 
-    val ItemFadeInSpec: FiniteAnimationSpec<Float> = spring(
-        dampingRatio = Spring.DampingRatioLowBouncy,
-        stiffness = Spring.StiffnessMediumLow
+    val ItemFadeInSpec: FiniteAnimationSpec<Float> = tween(
+        durationMillis = 180,
+        easing = FastOutSlowInEasing
     )
 
     val ItemFadeOutSpec: FiniteAnimationSpec<Float> = tween(
-        durationMillis = 200,
+        durationMillis = 140,
         easing = FastOutLinearInEasing
     )
 
     val ItemPlacementSpec: FiniteAnimationSpec<IntOffset> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow,
+        stiffness = Spring.StiffnessMedium,
         visibilityThreshold = IntOffset(1, 1)
     )
 }
 
 /**
- * Computes a normalized [0f..1f] entrance animation progress based on key changes
- * and staggered index for cascading list reveals.
- */
-@Composable
-fun rememberMaterialEntranceProgress(
-    key: Any?,
-    staggerIndex: Int = 0,
-    isNewItem: Boolean = false
-): Float {
-    val animatable = remember(key) { Animatable(0f) }
-
-    LaunchedEffect(key) {
-        val delayMs = (staggerIndex.coerceIn(0, 8) * 28L)
-        if (delayMs > 0) {
-            delay(delayMs)
-        }
-        animatable.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = if (isNewItem) Spring.DampingRatioLowBouncy else Spring.DampingRatioNoBouncy,
-                stiffness = if (isNewItem) Spring.StiffnessMediumLow else Spring.StiffnessMedium
-            )
-        )
-    }
-
-    return animatable.value
-}
-
-/**
- * Applies Material Motion entrance transforms (fade-in, upward translation, subtle scale-in)
- * and animated placement transitions within a [LazyItemScope].
+ * Applies 120Hz-optimized Material Motion entrance transforms in the DRAW phase
+ * (zero recompositions on animated ticks) and animated placement transitions within a [LazyItemScope].
  */
 @Composable
 fun LazyItemScope.materialItemMotion(
@@ -113,11 +84,22 @@ fun LazyItemScope.materialItemMotion(
     isNewItem: Boolean = false,
     modifier: Modifier = Modifier
 ): Modifier {
-    val progress = rememberMaterialEntranceProgress(
-        key = triggerKey,
-        staggerIndex = staggerIndex,
-        isNewItem = isNewItem
-    )
+    val isCapped = staggerIndex > 7
+    val animatable = remember(triggerKey) { Animatable(if (isCapped) 1f else 0f) }
+
+    LaunchedEffect(triggerKey) {
+        if (!isCapped) {
+            val delayMs = (staggerIndex * 16L) // 16ms = ~2 frames at 120Hz
+            if (delayMs > 0) delay(delayMs)
+            animatable.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = if (isNewItem) Spring.DampingRatioLowBouncy else Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+        }
+    }
 
     return modifier
         .animateItem(
@@ -126,17 +108,17 @@ fun LazyItemScope.materialItemMotion(
             placementSpec = MaterialMotionTokens.ItemPlacementSpec
         )
         .graphicsLayer {
-            val clamped = progress.coerceIn(0f, 1f)
-            alpha = clamped
-            translationY = (1f - clamped) * 24.dp.toPx()
-            val scale = 0.95f + (0.05f * clamped)
+            val progress = animatable.value
+            alpha = progress
+            translationY = (1f - progress) * 16.dp.toPx()
+            val scale = 0.97f + (0.03f * progress)
             scaleX = scale
             scaleY = scale
         }
 }
 
 /**
- * Modifier extension for item entrance animation.
+ * Modifier extension for item entrance animation operating purely in the draw phase.
  */
 @Composable
 fun Modifier.materialItemMotion(
@@ -144,16 +126,28 @@ fun Modifier.materialItemMotion(
     staggerIndex: Int = 0,
     isNewItem: Boolean = false
 ): Modifier {
-    val progress = rememberMaterialEntranceProgress(
-        key = triggerKey,
-        staggerIndex = staggerIndex,
-        isNewItem = isNewItem
-    )
+    val isCapped = staggerIndex > 7
+    val animatable = remember(triggerKey) { Animatable(if (isCapped) 1f else 0f) }
+
+    LaunchedEffect(triggerKey) {
+        if (!isCapped) {
+            val delayMs = (staggerIndex * 16L)
+            if (delayMs > 0) delay(delayMs)
+            animatable.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = if (isNewItem) Spring.DampingRatioLowBouncy else Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+        }
+    }
+
     return this.graphicsLayer {
-        val clamped = progress.coerceIn(0f, 1f)
-        alpha = clamped
-        translationY = (1f - clamped) * 24.dp.toPx()
-        val scale = 0.95f + (0.05f * clamped)
+        val progress = animatable.value
+        alpha = progress
+        translationY = (1f - progress) * 16.dp.toPx()
+        val scale = 0.97f + (0.03f * progress)
         scaleX = scale
         scaleY = scale
     }
