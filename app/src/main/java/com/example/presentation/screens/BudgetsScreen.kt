@@ -22,8 +22,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Laptop
+import androidx.compose.material.icons.filled.Paid
+import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,27 +44,64 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.Budget
+import com.example.domain.model.Goal
 import com.example.domain.model.RecurringRule
 import com.example.presentation.components.BentoCard
 import com.example.presentation.components.CategoryVisualRegistry
+import com.example.presentation.components.M3ButtonGroupItem
+import com.example.presentation.components.M3ExpressiveConnectedButtonGroup
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.presentation.viewmodel.MainUiState
 import com.example.ui.theme.ExpenseRose
 import com.example.ui.theme.IncomeEmerald
+import com.example.presentation.components.UqypPageHeader
+import com.example.presentation.localization.LocalAppStrings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+enum class BudgetSectionTab {
+    GOALS,
+    BUDGETS
+}
+
+private fun getGoalIcon(iconName: String): ImageVector {
+    return when (iconName) {
+        "flight" -> Icons.Default.Flight
+        "directions_car" -> Icons.Default.DirectionsCar
+        "home" -> Icons.Default.Home
+        "phone_iphone" -> Icons.Default.PhoneIphone
+        "laptop" -> Icons.Default.Laptop
+        "school" -> Icons.Default.School
+        "paid" -> Icons.Default.Paid
+        else -> Icons.Default.Savings
+    }
+}
+
+private fun parseGoalColor(hex: String): Color {
+    return try {
+        Color(android.graphics.Color.parseColor(hex))
+    } catch (_: Exception) {
+        Color(0xFF00A887)
+    }
+}
 
 @Composable
 fun BudgetsScreen(
@@ -64,12 +111,19 @@ fun BudgetsScreen(
     onAddRecurringClick: () -> Unit,
     onExecuteRecurring: (RecurringRule) -> Unit,
     onDeleteRecurring: (Long) -> Unit,
+    onAddGoalClick: () -> Unit = {},
+    onContributeGoalClick: (Goal) -> Unit = {},
+    onEditGoalClick: (Goal) -> Unit = {},
+    onDeleteGoal: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
     val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
     val accountMap = remember(state.accounts) { state.accounts.associateBy { it.id } }
+
+    var currentSection by remember { mutableStateOf(BudgetSectionTab.GOALS) }
 
     LazyColumn(
         modifier = modifier
@@ -77,198 +131,534 @@ fun BudgetsScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        // Header
         item {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Smart Budget Header Banner
-            BentoCard(
-                cornerSize = 30.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "SMART ROLL-OVER BUDGETS",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.2.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "Unspent allowances roll forward",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
-
-                        Surface(
-                            onClick = {
-                                tactile.onClick()
-                                onAddBudgetClick()
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.testTag("add_budget_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Add Budget",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Set Budget",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            UqypPageHeader(
+                title = strings.navBudgets,
+                subtitle = strings.appName
+            )
         }
 
-        // Budget Items List
-        if (state.budgets.isEmpty()) {
+        // Section Switcher
+        item {
+            val sectionItems = listOf(
+                M3ButtonGroupItem(
+                    value = BudgetSectionTab.GOALS,
+                    label = "${strings.tabGoals} (${state.goals.size})",
+                    icon = Icons.Default.Savings,
+                    testTag = "budgets_tab_goals"
+                ),
+                M3ButtonGroupItem(
+                    value = BudgetSectionTab.BUDGETS,
+                    label = strings.tabLimits,
+                    icon = Icons.Default.Autorenew,
+                    testTag = "budgets_tab_budgets"
+                )
+            )
+            M3ExpressiveConnectedButtonGroup(
+                items = sectionItems,
+                selectedValue = currentSection,
+                onValueSelected = {
+                    tactile.onClick()
+                    currentSection = it
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (currentSection == BudgetSectionTab.GOALS) {
+            // Smart Goals Header Banner
             item {
-                BentoCard(cornerSize = 24.dp, modifier = Modifier.fillMaxWidth()) {
-                    Box(modifier = Modifier.padding(28.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "No category budgets set. Tap 'Set Budget' to create your first spending limit!",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else {
-            items(
-                items = state.budgets,
-                key = { it.id },
-                contentType = { "budget_card" }
-            ) { budget ->
-                val category = categoryMap[budget.categoryId]
-                val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
-                val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
-                val spent = state.categorySpendingMap[budget.categoryId] ?: 0.0
-                val totalAllowance = budget.amountLimit + budget.rolloverAmount
-                val progress = if (totalAllowance > 0) (spent / totalAllowance).toFloat().coerceIn(0f, 1f) else 0f
-                val isOverspent = spent > totalAllowance
-                val remaining = totalAllowance - spent
+                val totalTarget = state.goals.sumOf { it.targetAmount }
+                val totalCurrent = state.goals.sumOf { it.currentAmount }
+                val overallProgress = if (totalTarget > 0) (totalCurrent / totalTarget).toFloat().coerceIn(0f, 1f) else 0f
 
                 BentoCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerSize = 26.dp,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    cornerSize = 30.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                    Column(modifier = Modifier.padding(20.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(catColor.copy(alpha = 0.16f))
-                                        .border(1.dp, catColor.copy(alpha = 0.32f), RoundedCornerShape(14.dp)),
-                                    contentAlignment = Alignment.Center
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.goalsSectionHeader,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.2.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (totalTarget > 0) "${strings.accumulated}: ${formatKzt(totalCurrent)} ${strings.ofWord} ${formatKzt(totalTarget)}"
+                                    else strings.goalsSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Surface(
+                                onClick = {
+                                    tactile.onClick()
+                                    onAddGoalClick()
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.testTag("add_goal_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = catIcon,
-                                        contentDescription = category?.name ?: "Category",
-                                        tint = catColor,
-                                        modifier = Modifier.size(22.dp)
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = strings.newGoal,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = strings.newGoal,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = category?.name ?: "Category #${budget.categoryId}",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (budget.rolloverAmount > 0) {
+                            }
+                        }
+
+                        if (state.goals.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            LinearProgressIndicator(
+                                progress = { overallProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp),
+                                color = IncomeEmerald,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                strokeCap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Goals list or empty state
+            if (state.goals.isEmpty()) {
+                item {
+                    BentoCard(
+                        cornerSize = 26.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Savings,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                            Text(
+                                text = strings.noGoalsTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = strings.noGoalsDesc,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Button(
+                                onClick = {
+                                    tactile.onClick()
+                                    onAddGoalClick()
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.testTag("empty_create_goal_btn")
+                            ) {
+                                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.createFirstGoal)
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(
+                    items = state.goals,
+                    key = { it.id },
+                    contentType = { "goal_card" }
+                ) { goal ->
+                    val goalColor = parseGoalColor(goal.colorHex)
+                    val goalIcon = getGoalIcon(goal.iconName)
+
+                    BentoCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerSize = 26.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(goalColor.copy(alpha = 0.16f))
+                                            .border(1.dp, goalColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = goalIcon,
+                                            contentDescription = goal.title,
+                                            tint = goalColor,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
                                         Text(
-                                            text = "+${formatKzt(budget.rolloverAmount)} rolled over",
+                                            text = goal.title,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        val daysLeftText = goal.deadlineMillis?.let { dl ->
+                                            val days = ((dl - System.currentTimeMillis()) / (1000 * 60 * 60 * 24)).coerceAtLeast(0)
+                                            "До дедлайна: $days дн."
+                                        } ?: "Бессрочная цель"
+                                        Text(
+                                            text = daysLeftText,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = catColor
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                // Percentage badge or checkmark
+                                if (goal.isCompleted || goal.progress >= 1f) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = IncomeEmerald.copy(alpha = 0.2f),
+                                        contentColor = IncomeEmerald
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(strings.completed, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                        }
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = goalColor.copy(alpha = 0.15f),
+                                        contentColor = goalColor
+                                    ) {
+                                        Text(
+                                            text = "${goal.percentage}%",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
                             }
 
-                            IconButton(
-                                onClick = {
-                                    tactile.onDelete()
-                                    onDeleteBudget(budget.id)
-                                },
-                                modifier = Modifier.size(28.dp)
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Progress Bar
+                            LinearProgressIndicator(
+                                progress = { goal.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp),
+                                color = goalColor,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                strokeCap = StrokeCap.Round
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Amounts row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete Budget",
-                                    tint = MaterialTheme.colorScheme.outlineVariant
+                                Text(
+                                    text = "${formatKzt(goal.currentAmount)} / ${formatKzt(goal.targetAmount)}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${strings.leftWord}: ${formatKzt(goal.remainingAmount)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Action buttons
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = {
+                                        tactile.onClick()
+                                        onContributeGoalClick(goal)
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = goalColor,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = Modifier.testTag("goal_contribute_btn_${goal.id}")
+                                ) {
+                                    Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("+ ${strings.contribute}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            tactile.onClick()
+                                            onEditGoalClick(goal)
+                                        },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = strings.editWord,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            tactile.onDelete()
+                                            onDeleteGoal(goal.id)
+                                        },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = strings.deleteWord,
+                                            tint = MaterialTheme.colorScheme.outline,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Progress Bar
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = if (isOverspent) ExpenseRose else catColor,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
+                    }
+                }
+            }
+        } else {
+            // Existing Smart Roll-over Budgets
+            item {
+                // Smart Budget Header Banner
+                BentoCard(
+                    cornerSize = 30.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Spent: ${formatKzt(spent)} of ${formatKzt(totalAllowance)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column {
+                                Text(
+                                    text = strings.limitsSectionHeader,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.2.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = strings.limitsSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
 
-                            if (isOverspent) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ExpenseRose.copy(alpha = 0.15f),
-                                    contentColor = ExpenseRose
+                            Surface(
+                                onClick = {
+                                    tactile.onClick()
+                                    onAddBudgetClick()
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.testTag("add_budget_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = strings.newBudget,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Exceeded by ${formatKzt(spent - totalAllowance)}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        text = strings.newBudget,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }
-                            } else {
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Budget Items List
+            if (state.budgets.isEmpty()) {
+                item {
+                    BentoCard(cornerSize = 24.dp, modifier = Modifier.fillMaxWidth()) {
+                        Box(modifier = Modifier.padding(28.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = strings.noBudgetsDesc,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(
+                    items = state.budgets,
+                    key = { it.id },
+                    contentType = { "budget_card" }
+                ) { budget ->
+                    val category = categoryMap[budget.categoryId]
+                    val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
+                    val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
+                    val spent = state.categorySpendingMap[budget.categoryId] ?: 0.0
+                    val totalAllowance = budget.amountLimit + budget.rolloverAmount
+                    val progress = if (totalAllowance > 0) (spent / totalAllowance).toFloat().coerceIn(0f, 1f) else 0f
+                    val isOverspent = spent > totalAllowance
+                    val remaining = totalAllowance - spent
+
+                    BentoCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerSize = 26.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(catColor.copy(alpha = 0.16f))
+                                            .border(1.dp, catColor.copy(alpha = 0.32f), RoundedCornerShape(14.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = catIcon,
+                                            contentDescription = category?.name ?: "Category",
+                                            tint = catColor,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = strings.localizeCategory(category?.name ?: "Category #${budget.categoryId}"),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (budget.rolloverAmount > 0) {
+                                            Text(
+                                                text = "+${formatKzt(budget.rolloverAmount)} rolled over",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = IncomeEmerald
+                                            )
+                                        }
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        tactile.onDelete()
+                                        onDeleteBudget(budget.id)
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = strings.deleteWord,
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Progress Bar
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp),
+                                color = if (isOverspent) ExpenseRose else catColor,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                strokeCap = StrokeCap.Round
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Text(
-                                    text = "Left: ${formatKzt(remaining)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = IncomeEmerald
+                                    text = "${formatKzt(spent)} / ${formatKzt(totalAllowance)}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isOverspent) ExpenseRose else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (isOverspent) "${strings.overspentWord}: ${formatKzt(-remaining)}" else "${formatKzt(remaining)} ${strings.leftWord}",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isOverspent) ExpenseRose else IncomeEmerald
                                     )
                                 )
                             }
@@ -276,174 +666,161 @@ fun BudgetsScreen(
                     }
                 }
             }
-        }
 
-        // Section: Recurring Transactions
-        item {
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
+            // Recurring Rules Section
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "RECURRING COMMITMENTS",
+                        text = strings.recurringPayments,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.2.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        text = "Scheduled bills, subscriptions & payroll",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                }
-
-                Surface(
-                    onClick = {
-                        tactile.onClick()
-                        onAddRecurringClick()
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("add_recurring_btn")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        onClick = {
+                            tactile.onClick()
+                            onAddRecurringClick()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Add Recurring",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Add Rule",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                }
-            }
-        }
-
-        if (state.recurringRules.isEmpty()) {
-            item {
-                BentoCard(cornerSize = 24.dp, modifier = Modifier.fillMaxWidth()) {
-                    Box(modifier = Modifier.padding(28.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "No recurring transactions registered yet.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else {
-            items(
-                items = state.recurringRules,
-                key = { it.id },
-                contentType = { "recurring_card" }
-            ) { rule ->
-                val account = accountMap[rule.accountId]
-
-                BentoCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerSize = 24.dp,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Autorenew,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(22.dp)
+                                imageVector = Icons.Default.Add,
+                                contentDescription = strings.newRecurring,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = strings.newRecurring,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
+                    }
+                }
+            }
 
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
+            if (state.recurringRules.isEmpty()) {
+                item {
+                    BentoCard(cornerSize = 24.dp, modifier = Modifier.fillMaxWidth()) {
+                        Box(modifier = Modifier.padding(24.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                text = rule.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = strings.recurringSubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest
-                                ) {
-                                    Text(
-                                        text = rule.frequency.label,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Due ${dateFormat.format(Date(rule.nextDueDate))}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
+                    }
+                }
+            } else {
+                items(
+                    items = state.recurringRules,
+                    key = { it.id },
+                    contentType = { "recurring_card" }
+                ) { rule ->
+                    val cat = categoryMap[rule.categoryId]
+                    val acc = accountMap[rule.accountId]
 
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = formatKzt(rule.amount),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    onClick = {
-                                        tactile.onSuccess()
-                                        onExecuteRecurring(rule)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ) {
-                                    Text(
-                                        text = "Record",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                IconButton(
-                                    onClick = {
-                                        tactile.onDelete()
-                                        onDeleteRecurring(rule.id)
-                                    },
-                                    modifier = Modifier.size(24.dp)
+                    BentoCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerSize = 22.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete Rule",
-                                        tint = MaterialTheme.colorScheme.outlineVariant,
-                                        modifier = Modifier.size(16.dp)
+                                        imageVector = Icons.Default.Autorenew,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
                                     )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = rule.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = rule.frequency.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "${strings.deadline}: ${dateFormat.format(Date(rule.nextDueDate))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = formatKzt(rule.amount),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(
+                                        onClick = {
+                                            tactile.onSuccess()
+                                            onExecuteRecurring(rule)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ) {
+                                        Text(
+                                            text = strings.executeNow,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    IconButton(
+                                        onClick = {
+                                            tactile.onDelete()
+                                            onDeleteRecurring(rule.id)
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = strings.deleteWord,
+                                            tint = MaterialTheme.colorScheme.outlineVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

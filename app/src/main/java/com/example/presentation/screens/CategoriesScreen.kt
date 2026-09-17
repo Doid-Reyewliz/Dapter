@@ -84,6 +84,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.example.R
+import com.example.presentation.localization.LocalAppStrings
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoriesScreen(
@@ -112,6 +119,7 @@ fun CategoriesScreen(
     },
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
     var searchQuery by remember { mutableStateOf("") }
     var globalExpanded by remember { mutableStateOf<Boolean?>(null) }
@@ -199,16 +207,25 @@ fun CategoriesScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Image(
+                    painter = painterResource(id = R.drawable.ic_dapter_logo),
+                    contentDescription = "Dapter Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(42.dp)
+                )
+
+                Spacer(modifier = Modifier.width(10.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Категории",
+                        text = strings.navCategories,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${state.categories.size} категорий",
+                        text = "${state.categories.size} ${strings.navCategories.lowercase()}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

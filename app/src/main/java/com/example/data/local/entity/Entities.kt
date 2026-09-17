@@ -9,6 +9,7 @@ import com.example.domain.model.AccountType
 import com.example.domain.model.BankBrand
 import com.example.domain.model.Budget
 import com.example.domain.model.Category
+import com.example.domain.model.Goal
 import com.example.domain.model.RecurringFrequency
 import com.example.domain.model.RecurringRule
 import com.example.domain.model.Subcategory
@@ -245,7 +246,7 @@ data class UserSettingsEntity(
     val name: String = "Alihan",
     val photoUri: String? = null,
     val avatarPreset: String = "kz_monogram",
-    val useDynamicColor: Boolean = true,
+    val useDynamicColor: Boolean = false,
     val themeMode: String = "SYSTEM",
     val headerWeight: Int = 800,
     val headerWidthScale: Float = 1.10f,
@@ -262,3 +263,43 @@ data class UserSettingsEntity(
     val enableTactileHaptics: Boolean = true,
     val lastUpdatedTimestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "goals")
+data class GoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val targetAmount: Double,
+    val currentAmount: Double = 0.0,
+    val currency: String = "KZT",
+    val deadlineMillis: Long? = null,
+    val colorHex: String = "#00A887",
+    val iconName: String = "savings",
+    val isCompleted: Boolean = false
+) {
+    fun toDomain(): Goal = Goal(
+        id = id,
+        title = title,
+        targetAmount = targetAmount,
+        currentAmount = currentAmount,
+        currency = currency,
+        deadlineMillis = deadlineMillis,
+        colorHex = colorHex,
+        iconName = iconName,
+        isCompleted = isCompleted
+    )
+
+    companion object {
+        fun fromDomain(goal: Goal): GoalEntity = GoalEntity(
+            id = goal.id,
+            title = goal.title,
+            targetAmount = goal.targetAmount,
+            currentAmount = goal.currentAmount,
+            currency = goal.currency,
+            deadlineMillis = goal.deadlineMillis,
+            colorHex = goal.colorHex,
+            iconName = goal.iconName,
+            isCompleted = goal.isCompleted
+        )
+    }
+}
+

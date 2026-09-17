@@ -8,6 +8,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.AccountDao
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
+import com.example.data.local.dao.GoalDao
 import com.example.data.local.dao.RecurringRuleDao
 import com.example.data.local.dao.SubcategoryDao
 import com.example.data.local.dao.TransactionDao
@@ -15,6 +16,7 @@ import com.example.data.local.dao.UserSettingsDao
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.GoalEntity
 import com.example.data.local.entity.RecurringRuleEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
@@ -23,6 +25,9 @@ import com.example.domain.model.TransactionType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import android.util.Log
+import androidx.room.migration.Migration
+import com.example.data.notification.BankNotificationExtractor
 
 @Database(
     entities = [
@@ -32,9 +37,10 @@ import kotlinx.coroutines.launch
         SubcategoryEntity::class,
         BudgetEntity::class,
         RecurringRuleEntity::class,
-        UserSettingsEntity::class
+        UserSettingsEntity::class,
+        GoalEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -45,12 +51,35 @@ abstract class FinDatabase : RoomDatabase() {
     abstract fun budgetDao(): BudgetDao
     abstract fun recurringRuleDao(): RecurringRuleDao
     abstract fun userSettingsDao(): UserSettingsDao
+    abstract fun goalDao(): GoalDao
 
     companion object {
         @Volatile
         private var INSTANCE: FinDatabase? = null
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS goals (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        targetAmount REAL NOT NULL,
+                        currentAmount REAL NOT NULL DEFAULT 0.0,
+                        currency TEXT NOT NULL DEFAULT 'KZT',
+                        deadlineMillis INTEGER,
+                        colorHex TEXT NOT NULL DEFAULT '#00A887',
+                        iconName TEXT NOT NULL DEFAULT 'savings',
+                        isCompleted INTEGER NOT NULL DEFAULT 0
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun getCurrentInstance(): FinDatabase? = INSTANCE
+
+        fun getInstance(context: Context): FinDatabase {
+            return INSTANCE ?: getDatabase(context, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO))
+        }
 
         suspend fun restoreDefaultData() {
             INSTANCE?.let { populateInitialData(it) }
@@ -63,6 +92,7 @@ abstract class FinDatabase : RoomDatabase() {
                     FinDatabase::class.java,
                     "finoffline.db"
                 )
+                    .addMigrations(MIGRATION_5_6)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance
@@ -227,7 +257,174 @@ abstract class FinDatabase : RoomDatabase() {
                 accountDao.insertAccount(accCash)
             }
 
+            cleanupDuplicateCategories(database)
             repairOrphanedTransactions(database)
+            repairCorruptedTransactions(database)
+        }
+
+        fun areCategoriesSimilar(name1: String, name2: String): Boolean {
+            val n1 = name1.lowercase().trim()
+            val n2 = name2.lowercase().trim()
+            if (n1 == n2) return true
+
+            // Tokenize into full words (letters and numbers only)
+            val words1 = n1.split(Regex("""[^a-zа-яёәіңғүұқөһ0-9]+""")).filter { it.length >= 4 }
+            val words2 = n2.split(Regex("""[^a-zа-яёәіңғүұқөһ0-9]+""")).filter { it.length >= 4 }
+
+            // Common word match: e.g. "переводы" in "переводы" and "переводы и финансы", "развлечения" in "развлечения" and "развлечения и подписки"
+            val commonWord = words1.any { w1 -> words2.any { w2 -> w1 == w2 } }
+            if (commonWord) return true
+
+            val semanticWordGroups = listOf(
+                setOf("перевод", "переводы", "финансы", "трансфер", "transfer", "transfers"),
+                setOf("развлечение", "развлечения", "подписка", "подписки", "кино", "фильмы", "игры", "entertainment"),
+                setOf("продукт", "продукты", "супермаркет", "супермаркеты", "еда", "groceries"),
+                setOf("кафе", "ресторан", "рестораны", "фастфуд", "dining"),
+                setOf("транспорт", "такси", "авто", "бензин", "fuel"),
+                setOf("шопинг", "покупки", "одежда", "shopping"),
+                setOf("коммуналка", "коммунальные", "жкх", "квартира", "housing", "utilities"),
+                setOf("здоровье", "аптека", "аптеки", "медицина", "health"),
+                setOf("связь", "интернет", "мобильный", "telecom"),
+                setOf("зарплата", "доход", "доходы", "аванс", "salary", "income"),
+                setOf("инвестиции", "дивиденды", "акции", "invest"),
+                setOf("образование", "курсы", "учеба", "education"),
+                setOf("спорт", "фитнес", "тренажер", "gym"),
+                setOf("красота", "уход", "салон", "beauty"),
+                setOf("другое", "прочее", "other")
+            )
+
+            for (group in semanticWordGroups) {
+                val matches1 = words1.any { it in group }
+                val matches2 = words2.any { it in group }
+                if (matches1 && matches2) return true
+            }
+
+            return false
+        }
+
+        suspend fun cleanupDuplicateCategories(database: FinDatabase) {
+            val categoryDao = database.categoryDao()
+            val transactionDao = database.transactionDao()
+            val subcategoryDao = database.subcategoryDao()
+
+            val allCats = categoryDao.getAllCategoriesSync()
+            if (allCats.size <= 1) return
+
+            val allTxs = transactionDao.getAllTransactionsSync()
+            val txCountByCat = allTxs.groupingBy { it.categoryId }.eachCount()
+
+            val visited = mutableSetOf<Long>()
+            for (cat in allCats) {
+                if (cat.id in visited) continue
+                val similar = allCats.filter { other ->
+                    other.id != cat.id && other.id !in visited && areCategoriesSimilar(cat.name, other.name)
+                }
+                if (similar.isNotEmpty()) {
+                    val group = listOf(cat) + similar
+                    // Primary category: prioritize the one with more operations, then smaller id
+                    val primary = group.maxWithOrNull(
+                        compareBy<CategoryEntity> { txCountByCat[it.id] ?: 0 }
+                            .thenByDescending { -it.id }
+                    ) ?: cat
+
+                    val duplicates = group.filter { it.id != primary.id }
+                    for (dup in duplicates) {
+                        visited.add(dup.id)
+                        val dupCount = txCountByCat[dup.id] ?: 0
+                        if (dupCount > 0) {
+                            transactionDao.reassignTransactionsCategory(dup.id, primary.id)
+                        }
+                        val subcategories = subcategoryDao.getSubcategoriesForCategorySync(dup.id)
+                        for (sub in subcategories) {
+                            subcategoryDao.updateSubcategory(sub.copy(categoryId = primary.id))
+                        }
+                        categoryDao.deleteCategoryById(dup.id)
+                        Log.d("FinDatabase", "Cleaned up duplicate category '${dup.name}' (id=${dup.id}, txs=$dupCount) into primary '${primary.name}' (id=${primary.id})")
+                    }
+                    visited.add(primary.id)
+                }
+            }
+        }
+
+        suspend fun repairCorruptedTransactions(database: FinDatabase) {
+            val transactionDao = database.transactionDao()
+            val accountDao = database.accountDao()
+            val categoryDao = database.categoryDao()
+
+            val allTxs = transactionDao.getAllTransactionsSync()
+            val allCats = categoryDao.getAllCategoriesSync()
+
+            val incomeCat = allCats.find { it.name.contains("Зарплата", ignoreCase = true) || it.name.contains("Доход", ignoreCase = true) }
+                ?: allCats.firstOrNull { it.type == TransactionType.INCOME.name }
+
+            for (tx in allTxs) {
+                var modified = false
+                var updatedMerchant = tx.merchant
+                var updatedType = tx.type
+                var updatedCategoryId = tx.categoryId
+
+                // 1. Repair tiyn/number/invalid merchant names like "58 ₸", "9 ₸", "24 ₸", "26 ₸", "73 ₸", "Списано с"
+                if (!BankNotificationExtractor.isValidMerchant(updatedMerchant)) {
+                    var reparsed: String? = null
+                    if (!tx.rawNotificationText.isNullOrBlank()) {
+                        val parsed = BankNotificationExtractor.parseNotificationText(tx.rawNotificationText)
+                        if (parsed != null && BankNotificationExtractor.isValidMerchant(parsed.merchant)) {
+                            reparsed = parsed.merchant
+                        } else {
+                            val fallback = BankNotificationExtractor.extractMerchantSafely(tx.rawNotificationText)
+                            if (BankNotificationExtractor.isValidMerchant(fallback)) {
+                                reparsed = fallback
+                            }
+                        }
+                    }
+                    val candidate = reparsed ?: "Оплата картой"
+                    updatedMerchant = BankNotificationExtractor.cleanMerchantName(candidate).ifBlank { "Оплата картой" }
+                    if (!BankNotificationExtractor.isValidMerchant(updatedMerchant)) {
+                        updatedMerchant = "Оплата картой"
+                    }
+                    modified = true
+                } else {
+                    val cleanedName = BankNotificationExtractor.cleanMerchantName(updatedMerchant)
+                    if (cleanedName != updatedMerchant && BankNotificationExtractor.isValidMerchant(cleanedName)) {
+                        updatedMerchant = cleanedName
+                        modified = true
+                    }
+                }
+
+                // 2. Repair cashback transactions that were incorrectly recorded as EXPENSE
+                val raw = tx.rawNotificationText ?: ""
+                val note = tx.note
+                val isCashback = raw.contains("кешбэк", ignoreCase = true) ||
+                        raw.contains("кэшбэк", ignoreCase = true) ||
+                        raw.contains("cashback", ignoreCase = true) ||
+                        raw.contains("бонус", ignoreCase = true) ||
+                        note.contains("кешбэк", ignoreCase = true) ||
+                        note.contains("кэшбэк", ignoreCase = true) ||
+                        tx.merchant.contains("кешбэк", ignoreCase = true) ||
+                        tx.merchant.contains("кэшбэк", ignoreCase = true)
+
+                if (isCashback && tx.type == TransactionType.EXPENSE.name) {
+                    updatedType = TransactionType.INCOME.name
+                    if (incomeCat != null) {
+                        updatedCategoryId = incomeCat.id
+                    }
+                    // Refund account balance (+2 * amount, since previously it was deducted instead of added)
+                    accountDao.updateBalance(tx.accountId, 2 * tx.amount)
+                    modified = true
+                    Log.d("FinDatabase", "Repaired cashback tx id=${tx.id} from EXPENSE to INCOME, refunded balance +${2 * tx.amount}")
+                }
+
+                if (modified) {
+                    transactionDao.updateTransaction(
+                        tx.copy(
+                            merchant = updatedMerchant,
+                            type = updatedType,
+                            categoryId = updatedCategoryId
+                        )
+                    )
+                    Log.d("FinDatabase", "Saved repaired tx id=${tx.id}: merchant='$updatedMerchant', type='$updatedType', catId=$updatedCategoryId")
+                }
+            }
         }
 
         suspend fun repairOrphanedTransactions(database: FinDatabase) {
@@ -300,10 +497,26 @@ abstract class FinDatabase : RoomDatabase() {
                 }
             }
 
-            val currentExisting = categoryDao.getAllCategoriesSync().map { it.name.lowercase().trim() }.toSet()
-            val missing = DEFAULT_CATEGORIES.filter { it.name.lowercase().trim() !in currentExisting }
+            val currentExisting = categoryDao.getAllCategoriesSync()
+            // 1. Ensure Sport is restored if accidentally cleaned up
+            val hasSport = currentExisting.any { it.name.contains("Спорт", ignoreCase = true) }
+            if (!hasSport) {
+                val sportDef = DEFAULT_CATEGORIES.find { it.name.contains("Спорт") }
+                if (sportDef != null) {
+                    val maxId = (currentExisting.maxOfOrNull { it.id } ?: 0L)
+                    categoryDao.insertCategory(sportDef.copy(id = maxId + 1))
+                }
+            }
+
+            // 2. Only add default categories if NO similar category already exists!
+            val refreshedExisting = categoryDao.getAllCategoriesSync()
+            val missing = DEFAULT_CATEGORIES.filter { defCat ->
+                refreshedExisting.none { existingCat ->
+                    areCategoriesSimilar(existingCat.name, defCat.name)
+                }
+            }
             if (missing.isNotEmpty()) {
-                val maxId = (categoryDao.getAllCategoriesSync().maxOfOrNull { it.id } ?: 0L)
+                val maxId = (refreshedExisting.maxOfOrNull { it.id } ?: 0L)
                 val toInsert = missing.mapIndexed { idx, item ->
                     item.copy(id = maxId + 1 + idx)
                 }
@@ -321,20 +534,39 @@ abstract class FinDatabase : RoomDatabase() {
         }
 
         suspend fun ensureDefaultSubcategories(database: FinDatabase) {
-            val subcategoryDao = database.subcategoryDao()
-            val existing = subcategoryDao.getAllSubcategoriesSync()
-            if (existing.isEmpty()) {
-                subcategoryDao.insertSubcategories(DEFAULT_SUBCATEGORIES)
-                return
-            }
-            val existingNames = existing.map { "${it.categoryId}_${it.name.lowercase().trim()}" }.toSet()
-            val missing = DEFAULT_SUBCATEGORIES.filter { "${it.categoryId}_${it.name.lowercase().trim()}" !in existingNames }
-            if (missing.isNotEmpty()) {
-                val maxId = (subcategoryDao.getAllSubcategoriesSync().maxOfOrNull { it.id } ?: 0L)
-                val toInsert = missing.mapIndexed { idx, item ->
-                    item.copy(id = maxId + 1 + idx)
+            try {
+                val categoryDao = database.categoryDao()
+                val subcategoryDao = database.subcategoryDao()
+                val allCats = categoryDao.getAllCategoriesSync()
+                if (allCats.isEmpty()) return
+                val validCategoryIds = allCats.map { it.id }.toSet()
+
+                val existing = subcategoryDao.getAllSubcategoriesSync()
+                val existingNames = existing.map { "${it.categoryId}_${it.name.lowercase().trim()}" }.toSet()
+
+                val missing = mutableListOf<SubcategoryEntity>()
+                val maxId = (existing.maxOfOrNull { it.id } ?: 0L)
+                var nextId = maxId + 1
+
+                for (defSub in DEFAULT_SUBCATEGORIES) {
+                    val resolvedCatId = if (defSub.categoryId in validCategoryIds) {
+                        defSub.categoryId
+                    } else {
+                        val parentDef = DEFAULT_CATEGORIES.find { it.id == defSub.categoryId }
+                        val matchingCat = if (parentDef != null) allCats.find { areCategoriesSimilar(it.name, parentDef.name) } else null
+                        matchingCat?.id
+                    }
+
+                    if (resolvedCatId != null && "${resolvedCatId}_${defSub.name.lowercase().trim()}" !in existingNames) {
+                        missing.add(defSub.copy(id = nextId++, categoryId = resolvedCatId))
+                    }
                 }
-                subcategoryDao.insertSubcategories(toInsert)
+
+                if (missing.isNotEmpty()) {
+                    subcategoryDao.insertSubcategories(missing)
+                }
+            } catch (e: Exception) {
+                Log.e("FinDatabase", "Error ensuring default subcategories", e)
             }
         }
 

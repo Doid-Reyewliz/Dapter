@@ -43,12 +43,15 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import com.example.presentation.localization.AppStrings
+import com.example.presentation.localization.LocalAppStrings
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,6 +118,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Request POST_NOTIFICATIONS permission for live transaction alerts on Android 13+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
+        }
+
+        if (intent?.getStringExtra("NAVIGATE_TAB") == "TRANSACTIONS") {
+            viewModel.selectTab(NavTab.TRANSACTIONS)
+        }
+
         setContent {
             val state by viewModel.uiState.collectAsState()
             val isDark = when (state.userProfile.themeMode) {
@@ -122,13 +136,23 @@ class MainActivity : ComponentActivity() {
                 "LIGHT" -> false
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
+            val appStrings = remember(state.appLanguage) { AppStrings(state.appLanguage) }
             FinOfflineTheme(
                 darkTheme = isDark,
                 dynamicColor = state.userProfile.useDynamicColor,
                 headerConfig = state.userProfile.headerConfig
             ) {
-                MainAppContent(viewModel = viewModel)
+                CompositionLocalProvider(LocalAppStrings provides appStrings) {
+                    MainAppContent(viewModel = viewModel)
+                }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.getStringExtra("NAVIGATE_TAB") == "TRANSACTIONS") {
+            viewModel.selectTab(NavTab.TRANSACTIONS)
         }
     }
 }
@@ -180,11 +204,11 @@ fun MainAppContent(viewModel: MainViewModel) {
             }
     }
 
-    // Programmatic navigation to tab (e.g. from BackHandler or button clicks)
+    // Programmatic navigation to tab (e.g. from BackHandler, bottom nav, or button clicks)
     LaunchedEffect(state.currentTab) {
-        val pageIndex = primaryTabs.indexOf(state.currentTab)
-        if (pageIndex >= 0 && pageIndex != pagerState.currentPage && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(pageIndex)
+        val targetIndex = primaryTabs.indexOf(state.currentTab)
+        if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
+            pagerState.scrollToPage(targetIndex)
         }
     }
 
@@ -198,9 +222,6 @@ fun MainAppContent(viewModel: MainViewModel) {
                 viewModel.selectTab(NavTab.SETTINGS)
             }
             state.currentTab != NavTab.DASHBOARD -> {
-                coroutineScope.launch {
-                    pagerState.animateScrollToPage(0)
-                }
                 viewModel.selectTab(NavTab.DASHBOARD)
             }
         }
@@ -265,6 +286,7 @@ fun MainAppContent(viewModel: MainViewModel) {
             // Horizontal swipe pager between 5 primary tabs
             HorizontalPager(
                 state = pagerState,
+                beyondViewportPageCount = 0,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 when (primaryTabs[page]) {
@@ -279,7 +301,8 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onTransactionClick = { tx ->
                             viewModel.selectTab(NavTab.TRANSACTIONS)
                             viewModel.selectDetailTransaction(tx)
-                        }
+                        },
+                        onDeleteAccount = { viewModel.deleteAccount(it) }
                     )
 
                     NavTab.TRANSACTIONS -> TransactionsScreen(
@@ -309,7 +332,11 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onDeleteBudget = { viewModel.deleteBudget(it) },
                         onAddRecurringClick = { viewModel.toggleAddRecurringDialog(true) },
                         onExecuteRecurring = { viewModel.executeRecurringRule(it) },
-                        onDeleteRecurring = { viewModel.deleteRecurringRule(it) }
+                        onDeleteRecurring = { viewModel.deleteRecurringRule(it) },
+                        onAddGoalClick = { viewModel.toggleAddGoalDialog(true) },
+                        onContributeGoalClick = { viewModel.toggleContributeGoalDialog(true, it) },
+                        onEditGoalClick = { viewModel.toggleAddGoalDialog(true, it) },
+                        onDeleteGoal = { viewModel.deleteGoal(it) }
                     )
 
                     NavTab.SETTINGS -> SettingsScreen(
@@ -318,6 +345,7 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onRestoreDefaultData = { viewModel.restoreDefaultData() },
                         onToggleDynamicColor = { viewModel.setDynamicColor(it) },
                         onSetThemeMode = { viewModel.setThemeMode(it) },
+                        onSetAppLanguage = { viewModel.setAppLanguage(it) },
                         onToggleDarkMode = { viewModel.toggleDarkMode(isDark) },
                         onEditProfileClick = { viewModel.toggleEditProfileDialog(true) },
                         onEditHeaderTypographyClick = { viewModel.toggleHeaderTypographyDialog(true) },
@@ -328,7 +356,10 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onParseStatementFile = { stream, filename -> viewModel.parseStatementFile(stream, filename) },
                         onImportParsedTransactions = { accountId -> viewModel.importParsedTransactions(accountId) },
                         onClearParsedResults = { viewModel.clearParsedResults() },
-                        onRefreshCurrencyRates = { viewModel.refreshExchangeRates() }
+                        onRefreshCurrencyRates = { viewModel.refreshExchangeRates() },
+                        onExportTransactionsToCsv = { context -> viewModel.exportTransactionsToCsv(context) },
+                        onCreateBackup = { context, callback -> viewModel.createBackup(context, callback) },
+                        onRestoreBackup = { context, uri, callback -> viewModel.restoreBackup(context, uri, callback) }
                     )
 
                     else -> Unit
@@ -354,6 +385,7 @@ fun MainAppContent(viewModel: MainViewModel) {
 
                     NavTab.BANKS -> BankIntegrationScreen(
                         state = state,
+                        onBack = { viewModel.selectTab(NavTab.SETTINGS) },
                         onSimulatePush = { brand, push -> viewModel.simulateBankNotification(brand, push) },
                         onParseStatement = { text, isKaspi -> viewModel.parseStatementText(text, isKaspi) },
                         onParseStatementFile = { stream, filename -> viewModel.parseStatementFile(stream, filename) },
@@ -388,7 +420,7 @@ fun MainAppContent(viewModel: MainViewModel) {
 
             // Floating pill navigation without background (hides smoothly in full-screen detailed view)
             AnimatedVisibility(
-                visible = state.selectedDetailTransaction == null && state.currentTab !in listOf(NavTab.CATEGORIES, NavTab.BANKS),
+                visible = state.selectedDetailTransaction == null && state.currentTab !in listOf(NavTab.CATEGORIES, NavTab.BANKS, NavTab.ANALYTICS),
                 enter = fadeIn(tween(220)) + slideInVertically(initialOffsetY = { it / 2 }),
                 exit = fadeOut(tween(180)) + slideOutVertically(targetOffsetY = { it / 2 }),
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -400,12 +432,6 @@ fun MainAppContent(viewModel: MainViewModel) {
                 ExpressiveBottomNav(
                     currentTab = activeTab,
                     onTabSelect = { tab ->
-                        val targetIndex = primaryTabs.indexOf(tab)
-                        if (targetIndex >= 0) {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(targetIndex)
-                            }
-                        }
                         viewModel.selectTab(tab)
                     }
                 )
@@ -477,6 +503,28 @@ fun MainAppContent(viewModel: MainViewModel) {
             onDismiss = { viewModel.toggleAddRecurringDialog(false) },
             onConfirm = { accId, title, amount, freq, catId ->
                 viewModel.addRecurringRule(accId, title, amount, freq, catId)
+            }
+        )
+    }
+
+    if (state.showAddGoalDialog) {
+        com.example.presentation.dialogs.AddGoalDialog(
+            initialGoal = state.goalToEdit,
+            onDismiss = { viewModel.toggleAddGoalDialog(false) },
+            onConfirm = { goal ->
+                viewModel.saveGoal(goal)
+            }
+        )
+    }
+
+    val goalToContribute = state.goalToContribute
+    if (state.showContributeGoalDialog && goalToContribute != null) {
+        com.example.presentation.dialogs.ContributeGoalDialog(
+            goal = goalToContribute,
+            accounts = state.accounts,
+            onDismiss = { viewModel.toggleContributeGoalDialog(false) },
+            onConfirm = { amount, sourceAccountId, note ->
+                viewModel.contributeToGoal(goalToContribute.id, amount, sourceAccountId, note)
             }
         )
     }

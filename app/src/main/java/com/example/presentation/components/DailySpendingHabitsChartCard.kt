@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.CashFlowDay
 import com.example.domain.model.Transaction
+import com.example.presentation.localization.LocalAppStrings
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -104,6 +105,7 @@ fun DailySpendingHabitsChartCard(
     modifier: Modifier = Modifier,
     onDaySelected: ((CashFlowDay) -> Unit)? = null
 ) {
+    val strings = LocalAppStrings.current
     var spendingRange by remember { mutableStateOf(SpendingDateRange.createWeekly()) }
     var rechartsMode by remember { mutableStateOf(RechartsMode.AREA) }
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
@@ -186,7 +188,7 @@ fun DailySpendingHabitsChartCard(
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "HABIT ANALYTICS",
+                            text = strings.dailyHabitsTitle.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp
@@ -220,7 +222,7 @@ fun DailySpendingHabitsChartCard(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Daily Spending Habits",
+                        text = strings.dailyHabitsTitle,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -282,23 +284,23 @@ fun DailySpendingHabitsChartCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 HabitKpiItem(
-                    title = "DAILY AVG",
+                    title = strings.averageDailyExpense.uppercase(),
                     value = formatKztAbbr(avgExpense),
-                    subtext = "baseline target",
+                    subtext = strings.baselineTarget,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 HabitKpiItem(
-                    title = "PEAK DAY",
+                    title = strings.peakDaySpending.uppercase(),
                     value = formatKztAbbr(maxExpense),
-                    subtext = "max single day",
+                    subtext = strings.maxSingleDay,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
                 )
                 HabitKpiItem(
-                    title = "NO-SPEND",
-                    value = "$zeroSpendDays days",
-                    subtext = "zero burn days",
+                    title = strings.zeroSpendDays.uppercase(),
+                    value = "$zeroSpendDays ${strings.perDay}",
+                    subtext = strings.zeroBurnDays,
                     color = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
                 )
@@ -515,7 +517,7 @@ fun DailySpendingHabitsChartCard(
                         .padding(top = 4.dp, end = 4.dp)
                 ) {
                     Text(
-                        text = "AVG: ${formatKztAbbr(avgExpense)}",
+                        text = "${strings.avgLabel}: ${formatKztAbbr(avgExpense)}",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -546,7 +548,7 @@ fun DailySpendingHabitsChartCard(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "Day ${day.dayOfMonth} (${day.dateString})",
+                                        text = "${day.dayOfMonth} (${day.dateString})",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -622,7 +624,7 @@ fun DailySpendingHabitsChartCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "WEEKDAY VS WEEKEND RHYTHM",
+                            text = strings.weekdayVsWeekend.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -634,7 +636,7 @@ fun DailySpendingHabitsChartCard(
                             (weekendExpense / (weekdayExpense + weekendExpense) * 100).toInt()
                         } else 50
                         Text(
-                            text = if (weekendExpense > weekdayExpense) "Weekend heavy ($weekendRatio%)" else "Balanced habit",
+                            text = "$weekendRatio%",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -653,7 +655,7 @@ fun DailySpendingHabitsChartCard(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Mon - Fri Avg",
+                                    text = strings.monFriAvg,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -682,7 +684,7 @@ fun DailySpendingHabitsChartCard(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Sat - Sun Avg",
+                                    text = strings.satSunAvg,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

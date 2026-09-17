@@ -97,6 +97,10 @@ import com.example.presentation.components.M3ButtonGroupItem
 import com.example.presentation.components.M3ExpressiveConnectedButtonGroup
 import com.example.presentation.components.MiniBankDot
 import com.example.presentation.components.rememberTactileFeedback
+import com.example.presentation.components.UqypPageHeader
+import com.example.presentation.localization.AppLanguage
+import com.example.presentation.localization.LocalAppStrings
+import androidx.compose.material.icons.filled.Language
 import com.example.presentation.viewmodel.MainUiState
 import com.example.presentation.viewmodel.NavTab
 import com.example.ui.theme.ExpenseRose
@@ -115,6 +119,7 @@ fun SettingsScreen(
     onRestoreDefaultData: () -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit,
     onSetThemeMode: (String) -> Unit = {},
+    onSetAppLanguage: (AppLanguage) -> Unit = {},
     onToggleDarkMode: () -> Unit = {},
     onEditProfileClick: () -> Unit,
     onEditHeaderTypographyClick: () -> Unit,
@@ -126,10 +131,17 @@ fun SettingsScreen(
     onImportParsedTransactions: (Long) -> Unit = {},
     onClearParsedResults: () -> Unit = {},
     onRefreshCurrencyRates: () -> Unit = {},
+    onExportTransactionsToCsv: (android.content.Context) -> Unit = {},
+    onCreateBackup: (android.content.Context, (Result<String>) -> Unit) -> Unit = { _, _ -> },
+    onRestoreBackup: (android.content.Context, Uri, (Result<com.example.domain.backup.BackupRestoreSummary>) -> Unit) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     var showDeleteConfirmationDialog by remember { mutableStateOf(false) }
     var selectedTargetAccountId by remember { mutableStateOf<Long?>(null) }
+    var backupResultMsg by remember { mutableStateOf<String?>(null) }
+    var isBackingUp by remember { mutableStateOf(false) }
+    var isRestoring by remember { mutableStateOf(false) }
     val tactile = rememberTactileFeedback()
     val context = LocalContext.current
     val isLight = MaterialTheme.colorScheme.background.red > 0.5f
@@ -160,6 +172,22 @@ fun SettingsScreen(
         }
     }
 
+    val backupPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            isRestoring = true
+            onRestoreBackup(context, uri) { result ->
+                isRestoring = false
+                result.onSuccess { summary ->
+                    backupResultMsg = "Данные успешно восстановлены!\n• Счетов: ${summary.accountsRestored}\n• Транзакций: ${summary.transactionsRestored}\n• Категорий: ${summary.categoriesRestored}\n• Бюджетов: ${summary.budgetsRestored}\n• Целей: ${summary.goalsRestored}"
+                }.onFailure { err ->
+                    backupResultMsg = "Ошибка восстановления: ${err.localizedMessage ?: "Неизвестная ошибка"}"
+                }
+            }
+        }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -168,26 +196,10 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Spacer(modifier = Modifier.height(4.dp))
-            Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-                Text(
-                    text = "PREFERENCES & PROFILE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Settings",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            UqypPageHeader(
+                title = strings.navSettings,
+                subtitle = strings.appName
+            )
         }
 
         // Section: User Profile Card (Name & Photo)
@@ -244,8 +256,7 @@ fun SettingsScreen(
                                     MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                                 } else {
                                     androidx.compose.ui.text.TextStyle(fontSize = 26.sp)
-                                },
-                                color = avatarTextColor
+                                }
                             )
                         }
                     }
@@ -260,7 +271,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (state.userProfile.photoUri != null) "Custom Photo active" else "Preset avatar: ${state.userProfile.avatarPreset}",
+                            text = if (state.userProfile.photoUri != null) strings.customPhotoActive else "${strings.presetAvatar}: ${state.userProfile.avatarPreset}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -277,8 +288,102 @@ fun SettingsScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Edit", style = MaterialTheme.typography.labelMedium)
+                        Text(strings.editWord, style = MaterialTheme.typography.labelMedium)
                     }
+                }
+            }
+        }
+
+        // Section: Language Selection
+        item {
+            Text(
+                text = strings.languageSection,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
+        item {
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerSize = 24.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = "Language",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.selectLanguage,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = strings.currentLanguageSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    val languageItems = listOf(
+                        M3ButtonGroupItem(
+                            value = AppLanguage.KAZAKH,
+                            label = "🇰🇿 Қазақша",
+                            testTag = "lang_kk"
+                        ),
+                        M3ButtonGroupItem(
+                            value = AppLanguage.RUSSIAN,
+                            label = "🇷🇺 Русский",
+                            testTag = "lang_ru"
+                        ),
+                        M3ButtonGroupItem(
+                            value = AppLanguage.ENGLISH,
+                            label = "🇬🇧 English",
+                            testTag = "lang_en"
+                        )
+                    )
+
+                    M3ExpressiveConnectedButtonGroup(
+                        items = languageItems,
+                        selectedValue = state.appLanguage,
+                        onValueSelected = { lang ->
+                            tactile.onClick()
+                            onSetAppLanguage(lang)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        showCheckmarkOnSelected = false
+                    )
                 }
             }
         }
@@ -286,7 +391,7 @@ fun SettingsScreen(
         // Section: Appearance & Adaptive Material Colour
         item {
             Text(
-                text = "APPEARANCE & THEMING",
+                text = strings.themeSection,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.2.sp
@@ -328,16 +433,16 @@ fun SettingsScreen(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Adaptive Material Colour",
+                            text = strings.dynamicColors,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (state.userProfile.useDynamicColor)
-                                "Enabled: dynamic palette extracted from device wallpaper"
+                                strings.dynamicColorsSubtitle
                             else
-                                "Off: using Geometric Violet brand theme",
+                                "Off: Dapter Sky Blue",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -406,7 +511,7 @@ fun SettingsScreen(
                             Text(
                                 text = when (state.userProfile.themeMode) {
                                     "DARK" -> "Dark Obsidian canvas active"
-                                    "LIGHT" -> "Light Lavender canvas active"
+                                    "LIGHT" -> "Light Sky Blue canvas active"
                                     else -> "Following system appearance (${if (isSystemInDarkTheme()) "Dark" else "Light"})"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -449,88 +554,6 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .testTag("theme_button_group")
                     )
-                }
-            }
-        }
-
-        // Header Typography Tuner Card
-        item {
-            BentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerSize = 24.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FontDownload,
-                                contentDescription = "Font Tuner",
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Header Font Typography",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Weight: ${state.userProfile.headerConfig.weight} • Width: ${(state.userProfile.headerConfig.widthScale * 100).toInt()}% • Depth: ${state.userProfile.headerConfig.descenderDepth.toInt()}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = onEditHeaderTypographyClick,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.testTag("tune_header_typography_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Tune,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tune", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Live preview strip
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text(
-                                text = state.userProfile.headerConfig.formatText("Good morning, ${state.userProfile.name}"),
-                                style = createHeaderTextStyle(state.userProfile.headerConfig),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -676,64 +699,6 @@ fun SettingsScreen(
             }
         }
 
-        // 100% Offline & Privacy Guarantee Card
-        item {
-            BentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerSize = 28.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(IncomeEmerald.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Security,
-                            contentDescription = "Zero Telemetry",
-                            tint = IncomeEmerald,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "100% OFFLINE ROOM PERSISTENCE",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
-                                ),
-                                color = IncomeEmerald
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = IncomeEmerald,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Zero cloud dependencies. All financial transactions, accounts, budgets, and user settings reside 100% locally in SQLite via Android Room.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
 
         // Section: Currency Exchange Rates (Item 13)
         item {
@@ -1148,6 +1113,220 @@ fun SettingsScreen(
             )
         }
 
+        // Section: CSV Export & Data Portability
+        item {
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerSize = 26.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FileUpload,
+                                contentDescription = "Экспорт в CSV",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Экспорт в CSV / Excel",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Выгрузка всех ${state.transactions.size} операций с поддержкой кириллицы (UTF-8 BOM) для Google Таблиц или Excel.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Button(
+                        onClick = {
+                            tactile.onSuccess()
+                            onExportTransactionsToCsv(context)
+                        },
+                        enabled = !state.isExportingCsv && state.transactions.isNotEmpty(),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_export_csv_btn")
+                    ) {
+                        if (state.isExportingCsv) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Формирование CSV...")
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.FileUpload,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Экспортировать транзакции (${state.transactions.size})",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section: Full Backup & Restore to Downloads
+        item {
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerSize = 26.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Storage,
+                                contentDescription = "Backup & Restore",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Бэкап и восстановление",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Экспорт всех данных (счета, транзакции, категории, бюджеты, профиль, фото) в папку Downloads и восстановление из файла.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                tactile.onClick()
+                                isBackingUp = true
+                                onCreateBackup(context) { result ->
+                                    isBackingUp = false
+                                    result.onSuccess { path ->
+                                        backupResultMsg = "Бэкап успешно сохранён в папку Downloads:\n$path"
+                                    }.onFailure { err ->
+                                        backupResultMsg = "Ошибка создания бэкапа: ${err.localizedMessage ?: "Неизвестная ошибка"}"
+                                    }
+                                }
+                            },
+                            enabled = !isBackingUp && !isRestoring,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("create_backup_btn")
+                        ) {
+                            if (isBackingUp) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Сохранение бэкапа...")
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.FileUpload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Создать бэкап в Downloads",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                tactile.onClick()
+                                backupPickerLauncher.launch("*/*")
+                            },
+                            enabled = !isBackingUp && !isRestoring,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("restore_backup_btn")
+                        ) {
+                            if (isRestoring) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Чтение бэкапа...")
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.AttachFile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Восстановить данные из файла",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -1223,131 +1402,6 @@ fun SettingsScreen(
             }
         }
 
-        // Section: Kazakhstan Banking Ecosystem
-        item {
-            Text(
-                text = "KAZAKHSTAN BANKING",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
-
-        item {
-            BentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerSize = 24.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                onClick = { onNavigateTab(NavTab.BANKS) }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AccountBalance,
-                            contentDescription = "Bank Integration",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Push Simulator & Statement Importer",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Supported: Kaspi, Halyk, Freedom, Forte",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            MiniBankDot(KaspiRed)
-                            MiniBankDot(HalykGreen)
-                            MiniBankDot(FreedomTeal)
-                            MiniBankDot(ForteMaroon)
-                        }
-                    }
-
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-
-        // Section: System & App Details
-        item {
-            Text(
-                text = "ABOUT & CONFIGURATION",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
-
-        item {
-            BentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerSize = 24.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SettingDetailRow(
-                        icon = Icons.Default.FontDownload,
-                        title = "Typography",
-                        value = "Roboto Flex (Roboco Flex)"
-                    )
-
-                    SettingDetailRow(
-                        icon = Icons.Default.Palette,
-                        title = "Design System",
-                        value = "Geometric Balance M3 Expressive"
-                    )
-
-                    SettingDetailRow(
-                        icon = Icons.Default.Storage,
-                        title = "Local Database",
-                        value = "${state.accounts.size} accounts • ${state.transactions.size} transactions"
-                    )
-
-                    SettingDetailRow(
-                        icon = Icons.Default.Info,
-                        title = "App Version",
-                        value = "Money Visor v1.0.0"
-                    )
-                }
-            }
-        }
-
         item {
             Spacer(modifier = Modifier.height(84.dp))
         }
@@ -1374,7 +1428,7 @@ fun SettingsScreen(
             },
             text = {
                 Text(
-                    text = "This will permanently delete all your accounts, transactions, budgets, and recurring rules. Because Money Visor is 100% offline, this action cannot be undone.",
+                    text = "This will permanently delete all your accounts, transactions, budgets, and recurring rules. Because Dapter is 100% offline, this action cannot be undone.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1405,6 +1459,44 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Result Dialog for Backup & Restore
+    if (backupResultMsg != null) {
+        AlertDialog(
+            onDismissRequest = { backupResultMsg = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Резервная копия",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text(
+                    text = backupResultMsg ?: "",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        tactile.onClick()
+                        backupResultMsg = null
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("OK")
                 }
             }
         )

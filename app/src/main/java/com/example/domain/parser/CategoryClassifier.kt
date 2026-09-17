@@ -96,7 +96,7 @@ object CategoryClassifier {
         ),
         "Зарплата и Доход" to listOf(
             "зарплата", "salary", "payroll", "доход", "аванс", "вознаграждение", "премия",
-            "бонус", "дивиденд", "кешбэк", "cashback", "проценты", "начисление процентов"
+            "бонус", "бонусы", "кешбэк", "кэшбэк", "кешбек", "кэшбек", "cashback", "проценты", "начисление процентов"
         ),
         "Образование" to listOf(
             "курсы", "course", "обучение", "университет", "school", "школа", "education",
@@ -155,7 +155,9 @@ object CategoryClassifier {
             if (normalized.contains("инвест") || normalized.contains("дивиденд")) {
                 return "Инвестиции"
             }
-            if (normalized.contains("кешбэк") || normalized.contains("cashback")) {
+            if (normalized.contains("кешбэк") || normalized.contains("кэшбэк") ||
+                normalized.contains("кешбек") || normalized.contains("кэшбек") ||
+                normalized.contains("cashback") || normalized.contains("бонус")) {
                 return "Зарплата и Доход"
             }
             return "Зарплата и Доход"

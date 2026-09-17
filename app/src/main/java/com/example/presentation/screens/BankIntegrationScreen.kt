@@ -1,6 +1,8 @@
 package com.example.presentation.screens
 
 import android.content.Intent
+import android.content.Context
+import android.os.PowerManager
 import android.provider.Settings
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.ui.theme.M3ExpressiveShapes
 import java.io.InputStream
+import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
@@ -44,8 +47,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.example.data.notification.FinFlowForegroundService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +78,8 @@ import com.example.ui.theme.FreedomTeal
 import com.example.ui.theme.HalykGreen
 import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.KaspiRed
+import com.example.presentation.components.UqypPageHeader
+import com.example.presentation.localization.LocalAppStrings
 
 @Composable
 fun BankIntegrationScreen(
@@ -82,12 +90,22 @@ fun BankIntegrationScreen(
     onImportParsedTransactions: (Long) -> Unit,
     onClearParsedResults: () -> Unit,
     onSelectTargetAccount: (Long) -> Unit = {},
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     val tactile = rememberTactileFeedback()
+    val powerManager = remember(context) { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+    var isIgnoringBattery by remember(context) {
+        mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true)
+    }
+    var isBgServiceRunning by remember(context) {
+        mutableStateOf(FinFlowForegroundService.isEnabled(context))
+    }
+
     var customPushText by remember { mutableStateOf("") }
-    var selectedSimulatorBank by remember { mutableStateOf(BankBrand.KASPI) }
+    var selectedSimulatorBank by remember { mutableStateOf(BankBrand.FREEDOM) }
 
     var statementText by remember { mutableStateOf("") }
     var selectedStatementBankKaspi by remember { mutableStateOf(true) }
@@ -126,9 +144,15 @@ fun BankIntegrationScreen(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {
-            Spacer(modifier = Modifier.height(8.dp))
+            UqypPageHeader(
+                title = strings.navBanks,
+                subtitle = strings.kazakhstanBanking,
+                onBack = onBack
+            )
+        }
 
-            // 100% Offline & Zero Telemetry Badge Card
+        // 100% Offline & Zero Telemetry Badge Card
+        item {
             BentoCard(
                 cornerSize = 28.dp,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -190,7 +214,7 @@ fun BankIntegrationScreen(
                     ) {
                         Column {
                             Text(
-                                text = "NOTIFICATION LISTENER SERVICE",
+                                text = "24/7 BACKGROUND MONITORING & NOTIFICATIONS",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.2.sp
@@ -198,7 +222,7 @@ fun BankIntegrationScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Background push regex parser",
+                                text = "Непрерывный учет расходов из банковских пушей",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -223,11 +247,131 @@ fun BankIntegrationScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // 24/7 Foreground Service Switch
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Security,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Фоновая служба 24/7 (Always-On)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Удерживает FinFlow в памяти, гарантируя мгновенный перехват",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = isBgServiceRunning,
+                            onCheckedChange = { checked ->
+                                tactile.onClick()
+                                isBgServiceRunning = checked
+                                FinFlowForegroundService.setEnabled(context, checked)
+                            }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Battery Optimization Warning / Exemption
+                    if (!isIgnoringBattery) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ElectricBolt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Оптимизация батареи активна",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Android может засыпать приложение при блокировке экрана.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = {
+                                        tactile.onClick()
+                                        try {
+                                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                                data = Uri.parse("package:${context.packageName}")
+                                            }
+                                            context.startActivity(intent)
+                                        } catch (e: Exception) {
+                                            try {
+                                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                            } catch (_: Exception) {}
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                ) {
+                                    Text("Снять лимит", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = IncomeEmerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Батарея: без ограничений (максимальный приоритет в фоне)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = IncomeEmerald
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(14.dp))
 
                     // Monitored Banks Chips
                     Text(
-                        text = "Monitored packages:",
+                        text = "Поддерживаемые банки (актуальные пакеты):",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -238,10 +382,11 @@ fun BankIntegrationScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        BankChip(name = "Freedom", pkg = "ffinbank.MyFreedom", color = FreedomTeal)
                         BankChip(name = "Kaspi", pkg = "kz.kaspi.mobile", color = KaspiRed)
-                        BankChip(name = "Halyk", pkg = "kz.halykbank.mobile", color = HalykGreen)
-                        BankChip(name = "Freedom", pkg = "kz.ffin.bank", color = FreedomTeal)
-                        BankChip(name = "Forte", pkg = "kz.forte.app", color = ForteMaroon)
+                        BankChip(name = "Halyk", pkg = "kz.kkb.homebank", color = HalykGreen)
+                        BankChip(name = "Forte", pkg = "kz.forte.bank", color = ForteMaroon)
+                        BankChip(name = "Bereke", pkg = "kz.berekebank.mobile", color = Color(0xFF1E88E5))
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -303,42 +448,42 @@ fun BankIntegrationScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PresetPushRow(
-                            bankName = "Kaspi",
-                            color = KaspiRed,
-                            sampleText = "Списание: 14 500 ₸, Magnum Daily. Карта *4412",
+                            bankName = "Freedom",
+                            color = FreedomTeal,
+                            sampleText = "Покупка: 5 400 ₸, MAGNUM ALMATY KZ. Карта *7788. Доступно: 120 000 ₸",
                             onClick = {
                                 tactile.onSuccess()
-                                onSimulatePush(BankBrand.KASPI, "Списание: 14 500 ₸, Magnum Daily. Карта *4412")
+                                onSimulatePush(BankBrand.FREEDOM, "Покупка: 5 400 ₸, MAGNUM ALMATY KZ. Карта *7788. Доступно: 120 000 ₸")
+                            }
+                        )
+
+                        PresetPushRow(
+                            bankName = "Kaspi",
+                            color = KaspiRed,
+                            sampleText = "Списание: 14 500 ₸, Magnum Daily. Карта *4412. Доступно: 45 200 ₸",
+                            onClick = {
+                                tactile.onSuccess()
+                                onSimulatePush(BankBrand.KASPI, "Списание: 14 500 ₸, Magnum Daily. Карта *4412. Доступно: 45 200 ₸")
                             }
                         )
 
                         PresetPushRow(
                             bankName = "Halyk",
                             color = HalykGreen,
-                            sampleText = "Оплата 4 200 KZT в Wolt Kazakhstan. Karta *1092",
+                            sampleText = "Оплата 4 200 KZT в Wolt Kazakhstan. Karta *1092. Dostupno: 54000 KZT",
                             onClick = {
                                 tactile.onSuccess()
-                                onSimulatePush(BankBrand.HALYK, "Оплата 4 200 KZT в Wolt Kazakhstan. Karta *1092")
-                            }
-                        )
-
-                        PresetPushRow(
-                            bankName = "Freedom",
-                            color = FreedomTeal,
-                            sampleText = "Pokupka: 5 600 KZT, Galmart, Karta *7788",
-                            onClick = {
-                                tactile.onSuccess()
-                                onSimulatePush(BankBrand.FREEDOM, "Pokupka: 5 600 KZT, Galmart, Karta *7788")
+                                onSimulatePush(BankBrand.HALYK, "Оплата 4 200 KZT в Wolt Kazakhstan. Karta *1092. Dostupno: 54000 KZT")
                             }
                         )
 
                         PresetPushRow(
                             bankName = "Forte",
                             color = ForteMaroon,
-                            sampleText = "Forte: Pokupka 8 890 ₸, Marwin. Karta *3344",
+                            sampleText = "Forte: Pokupka 8 890 ₸, Marwin. Karta *3344. Ostatok: 85000 KZT",
                             onClick = {
                                 tactile.onSuccess()
-                                onSimulatePush(BankBrand.FORTE, "Forte: Pokupka 8 890 ₸, Marwin. Karta *3344")
+                                onSimulatePush(BankBrand.FORTE, "Forte: Pokupka 8 890 ₸, Marwin. Karta *3344. Ostatok: 85000 KZT")
                             }
                         )
                     }
@@ -358,12 +503,14 @@ fun BankIntegrationScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             listOf(BankBrand.KASPI, BankBrand.HALYK, BankBrand.FREEDOM, BankBrand.FORTE).forEach { b ->
                                 FilterChip(
                                     selected = selectedSimulatorBank == b,
@@ -383,9 +530,11 @@ fun BankIntegrationScreen(
                             },
                             shape = RoundedCornerShape(16.dp),
                             enabled = customPushText.isNotBlank(),
-                            modifier = Modifier.testTag("simulate_push_btn")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("simulate_push_btn")
                         ) {
-                            Text("Simulate")
+                            Text("Симулировать уведомление")
                         }
                     }
                 }

@@ -16,15 +16,10 @@ data class UserProfile(
     val name: String = "Alihan",
     val photoUri: String? = null,
     val avatarPreset: String = "kz_monogram",
-    val useDynamicColor: Boolean = true,
+    val useDynamicColor: Boolean = false,
     val themeMode: String = "SYSTEM", // "SYSTEM", "LIGHT", "DARK"
-    val headerConfig: HeaderTypographyConfig = HeaderTypographyConfig(
-        weight = 800,
-        widthScale = 1.10f,
-        descenderDepth = -160f,
-        fontSizeSp = 25f,
-        lineHeightRatio = 1.28f
-    )
+    val appLanguage: String = "kk", // "kk" (DEFAULT), "ru", "en"
+    val headerConfig: HeaderTypographyConfig = HeaderTypographyConfig.ROUNDED
 )
 
 class UserProfileManager(
@@ -48,6 +43,7 @@ class UserProfileManager(
                         avatarPreset = entity.avatarPreset,
                         useDynamicColor = entity.useDynamicColor,
                         themeMode = entity.themeMode,
+                        appLanguage = prefs.getString("app_language", "kk") ?: "kk",
                         headerConfig = HeaderTypographyConfig(
                             weight = entity.headerWeight,
                             widthScale = entity.headerWidthScale,
@@ -75,8 +71,9 @@ class UserProfileManager(
             name = prefs.getString("user_name", "Alihan") ?: "Alihan",
             photoUri = prefs.getString("user_photo_uri", null),
             avatarPreset = prefs.getString("user_avatar_preset", "kz_monogram") ?: "kz_monogram",
-            useDynamicColor = prefs.getBoolean("use_dynamic_color", true),
+            useDynamicColor = prefs.getBoolean("use_dynamic_color", false),
             themeMode = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM",
+            appLanguage = prefs.getString("app_language", "kk") ?: "kk",
             headerConfig = HeaderTypographyConfig(
                 weight = prefs.getInt("header_weight", 800),
                 widthScale = prefs.getFloat("header_width", 1.10f),
@@ -158,6 +155,17 @@ class UserProfileManager(
         val updated = _profileFlow.value.copy(themeMode = safeMode)
         _profileFlow.value = updated
         persistToRoom(updated)
+    }
+
+    fun setAppLanguage(lang: String) {
+        val safeLang = when (lang.lowercase()) {
+            "ru" -> "ru"
+            "en" -> "en"
+            else -> "kk"
+        }
+        prefs.edit().putString("app_language", safeLang).apply()
+        val updated = _profileFlow.value.copy(appLanguage = safeLang)
+        _profileFlow.value = updated
     }
 
     fun toggleDarkMode(currentIsDark: Boolean) {

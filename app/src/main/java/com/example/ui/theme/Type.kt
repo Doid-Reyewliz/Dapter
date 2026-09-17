@@ -39,16 +39,16 @@ val RobocoFlexFontFamily = RobotoFlexFontFamily
  * LOUD, DELICATE, ADVENTUROUS, TOUGH, SCIENTIFIC, ROUNDED, NEUTRAL
  */
 data class HeaderTypographyConfig(
-    val weight: Int = 780,              // Weight (100 - 1000)
+    val weight: Int = 700,              // Weight (100 - 1000)
     val widthScale: Float = 1.08f,       // Width (Horizontal scaling / wdth axis: 0.80 - 1.35)
     val descenderDepth: Float = -150f,   // Descender Depth (YTDE: -280 to -95)
     val fontSizeSp: Float = 24f,         // Height / Size (18sp - 36sp)
     val lineHeightRatio: Float = 1.25f,  // Line height ratio
-    val presetName: String = "Custom",
+    val presetName: String = "Roboto Flex Rounded",
     val fontChoice: String = "ROBOTO_FLEX",
     val isItalic: Boolean = false,
     val isUppercase: Boolean = false,
-    val letterSpacingSp: Float = -0.35f
+    val letterSpacingSp: Float = -0.2f
 ) {
     companion object {
         // Presets inspired by Roboto Flex and M3 Expressive showcase

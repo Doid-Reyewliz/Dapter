@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,7 +35,10 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.StrokeCap
+import com.example.domain.model.Goal
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,8 +64,10 @@ import com.example.domain.model.TransactionType
 import com.example.presentation.components.AccountsCarousel
 import com.example.presentation.components.BankPill
 import com.example.presentation.components.BentoCard
+import com.example.presentation.components.CashFlowHeatmapCard
 import com.example.presentation.components.CategoryPill
 import com.example.presentation.components.CategoryVisualRegistry
+import com.example.presentation.components.FinancialHealthCard
 import com.example.presentation.components.M3LinearLoadingIndicator
 import com.example.presentation.components.NetCashFlowHeroBento
 import com.example.presentation.components.SpendingDistributionChartCard
@@ -70,9 +77,25 @@ import com.example.presentation.components.materialItemMotion
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.presentation.viewmodel.MainUiState
 import com.example.presentation.viewmodel.NavTab
+import com.example.ui.theme.ExpenseRose
 import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.M3ExpressiveShapes
 import com.example.ui.theme.createHeaderTextStyle
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.res.painterResource
+import com.example.R
+import com.example.presentation.localization.AppLanguage
+import com.example.presentation.localization.LocalAppStrings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.example.domain.model.Account
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,8 +111,11 @@ fun DashboardScreen(
     onEditProfileClick: () -> Unit = {},
     onEditHeaderTypographyClick: () -> Unit = {},
     onTransactionClick: (Transaction) -> Unit = {},
+    onDeleteAccount: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
+    var accountPendingDeletion by remember { mutableStateOf<Account?>(null) }
     val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
     val tactile = rememberTactileFeedback()
     val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
@@ -97,13 +123,29 @@ fun DashboardScreen(
     val currentMonthDistribution = remember(state.transactions, state.categories, state.currentMonthKey) {
         state.getDistributionForMonth(state.currentMonthKey)
     }
+    var selectedHeatmapDay by remember { mutableStateOf<com.example.domain.model.CashFlowDay?>(null) }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
+                navigationIcon = {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_dapter_logo),
+                        contentDescription = "Dapter Logo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .padding(start = 14.dp, end = 6.dp)
+                            .size(42.dp)
+                    )
+                },
                 title = {
-                    val rawGreeting = "Good morning, ${state.userProfile.name}"
+                    val greetingPrefix = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Қайырлы күн"
+                        AppLanguage.RUSSIAN -> "Добрый день"
+                        AppLanguage.ENGLISH -> "Good morning"
+                    }
+                    val rawGreeting = "$greetingPrefix, ${state.userProfile.name}"
                     val greetingText = if (state.userProfile.headerConfig.isUppercase) rawGreeting.uppercase() else rawGreeting
                     Text(
                         text = greetingText,
@@ -206,7 +248,7 @@ fun DashboardScreen(
                 },
                 text = {
                     Text(
-                        text = "Quick Add",
+                        text = strings.quickAdd,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.3.sp
@@ -258,6 +300,132 @@ fun DashboardScreen(
                     )
                 }
 
+
+                // Savings Goals Bento Card
+                item {
+                    val activeGoals = state.goals.filter { !it.isCompleted }
+                    val topGoal = activeGoals.firstOrNull() ?: state.goals.firstOrNull()
+
+                    BentoCard(
+                        shape = M3ExpressiveShapes.BentoCard,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        onClick = { onNavigateTab(NavTab.BUDGETS) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Savings,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.goalsWidgetTitle.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.2.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = if (state.goals.isNotEmpty()) strings.goalsCount(state.goals.size) else strings.addWord,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            if (topGoal != null) {
+                                val topColor = try {
+                                    Color(android.graphics.Color.parseColor(topGoal.colorHex))
+                                } catch (_: Exception) {
+                                    IncomeEmerald
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = topGoal.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${topGoal.percentage}%",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = topColor
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                LinearProgressIndicator(
+                                    progress = { topGoal.progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp),
+                                    color = topColor,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    strokeCap = StrokeCap.Round
+                                )
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${formatKzt(topGoal.currentAmount)} ${strings.ofWord} ${formatKzt(topGoal.targetAmount)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "${strings.leftWord}: ${formatKzt(topGoal.remainingAmount)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.outline
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = strings.noGoalsDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Monthly Budget Card
                 item {
                     val goalCardBg = MaterialTheme.colorScheme.surfaceContainer
@@ -278,7 +446,7 @@ fun DashboardScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "MONTHLY BUDGET",
+                                    text = strings.monthlyBudget,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 1.2.sp
@@ -297,7 +465,7 @@ fun DashboardScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "savings rate",
+                                        text = strings.savingsRate.lowercase(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(bottom = 3.dp)
@@ -315,6 +483,16 @@ fun DashboardScreen(
                     }
                 }
 
+                // Financial Health Card
+                item {
+                    FinancialHealthCard(
+                        monthlyIncome = state.monthlyIncome,
+                        monthlyExpense = state.monthlyExpense,
+                        totalBalance = state.totalBalance,
+                        savingsRate = state.savingsRate
+                    )
+                }
+
                 // Accounts Carousel
                 item {
                     AccountsCarousel(
@@ -322,15 +500,68 @@ fun DashboardScreen(
                         selectedAccountId = state.selectedAccountId,
                         onAccountSelect = onAccountSelect,
                         onAddAccountClick = onAddAccountClick,
+                        onDeleteAccountClick = { accountPendingDeletion = it },
                         cardShape = M3ExpressiveShapes.Card
                     )
+                }
+
+                // Cash Flow Heatmap Card
+                item {
+                    CashFlowHeatmapCard(
+                        cashFlowDays = state.cashFlowDays,
+                        onDayClick = { selectedHeatmapDay = it }
+                    )
+                }
+
+                // Selected Heatmap Day Details
+                selectedHeatmapDay?.let { day ->
+                    item {
+                        BentoCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerSize = 20.dp,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = day.dateString,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Кіріс: +${formatKzt(day.income)} • Шығыс: -${formatKzt(day.expense)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (day.netFlow >= 0) IncomeEmerald.copy(alpha = 0.2f) else ExpenseRose.copy(alpha = 0.2f),
+                                    contentColor = if (day.netFlow >= 0) IncomeEmerald else ExpenseRose
+                                ) {
+                                    Text(
+                                        text = (if (day.netFlow >= 0) "+" else "") + formatKzt(day.netFlow),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Spending Breakdown by Category (M3 Donut Chart)
                 item {
                     SpendingDistributionChartCard(
                         items = currentMonthDistribution,
-                        monthLabel = "This Month",
+                        monthLabel = strings.thisMonth,
                         totalExpense = state.monthlyExpense,
                         selectedCategoryId = state.selectedCategoryId,
                         onCategorySelected = { onNavigateTab(NavTab.ANALYTICS) }
@@ -347,7 +578,7 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Recent Activity",
+                            text = strings.recentActivity,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -357,7 +588,7 @@ fun DashboardScreen(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             Text(
-                                text = "See All",
+                                text = strings.seeAll,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -389,7 +620,7 @@ fun DashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "No transactions yet",
+                                    text = strings.noTransactionsYet,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.outline
                                 )
@@ -507,5 +738,74 @@ fun DashboardScreen(
                 }
             }
         }
+    }
+
+    if (accountPendingDeletion != null) {
+        val targetAcc = accountPendingDeletion!!
+        AlertDialog(
+            onDismissRequest = { accountPendingDeletion = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = null,
+                    tint = ExpenseRose,
+                    modifier = Modifier.size(32.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Шотты өшіру?"
+                        AppLanguage.RUSSIAN -> "Удалить счет?"
+                        AppLanguage.ENGLISH -> "Delete Account?"
+                    },
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text(
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "«${targetAcc.name}» шотын және байланысты барлық операцияларды жоюды қалайсыз ба?"
+                        AppLanguage.RUSSIAN -> "Вы уверены, что хотите удалить счет «${targetAcc.name}» и все связанные с ним операции?"
+                        AppLanguage.ENGLISH -> "Are you sure you want to delete account \"${targetAcc.name}\" and all associated transactions?"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        tactile.onDelete()
+                        onDeleteAccount(targetAcc.id)
+                        accountPendingDeletion = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ExpenseRose,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Өшіру"
+                            AppLanguage.RUSSIAN -> "Удалить"
+                            AppLanguage.ENGLISH -> "Delete"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        accountPendingDeletion = null
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(strings.cancel)
+                }
+            }
+        )
     }
 }

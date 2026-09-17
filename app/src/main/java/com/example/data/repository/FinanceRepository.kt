@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.data.local.dao.AccountDao
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
+import com.example.data.local.dao.GoalDao
 import com.example.data.local.dao.RecurringRuleDao
 import com.example.data.local.dao.SubcategoryDao
 import com.example.data.local.dao.TransactionDao
@@ -10,6 +11,7 @@ import com.example.data.local.dao.UserSettingsDao
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.GoalEntity
 import com.example.data.local.entity.RecurringRuleEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
@@ -17,6 +19,7 @@ import com.example.data.local.entity.UserSettingsEntity
 import com.example.domain.model.Account
 import com.example.domain.model.Budget
 import com.example.domain.model.Category
+import com.example.domain.model.Goal
 import com.example.domain.model.RecurringRule
 import com.example.domain.model.Subcategory
 import com.example.domain.model.Transaction
@@ -31,7 +34,8 @@ class FinanceRepository(
     private val subcategoryDao: SubcategoryDao,
     private val budgetDao: BudgetDao,
     private val recurringRuleDao: RecurringRuleDao,
-    private val userSettingsDao: UserSettingsDao
+    private val userSettingsDao: UserSettingsDao,
+    private val goalDao: GoalDao
 ) {
     // Accounts
     val allAccounts: Flow<List<Account>> = accountDao.getAllAccounts().map { entities ->
@@ -49,7 +53,12 @@ class FinanceRepository(
     suspend fun updateAccount(account: Account) =
         accountDao.updateAccount(AccountEntity.fromDomain(account))
 
-    suspend fun deleteAccount(id: Long) = accountDao.deleteAccountById(id)
+    suspend fun deleteAccount(id: Long) {
+        transactionDao.deleteTransactionsByAccount(id)
+        accountDao.deleteAccountById(id)
+    }
+
+    suspend fun setAccountBalance(id: Long, newBalance: Double) = accountDao.setAccountBalance(id, newBalance)
 
     // Transactions
     val allTransactions: Flow<List<Transaction>> = transactionDao.getAllTransactions().map { entities ->
@@ -256,6 +265,48 @@ class FinanceRepository(
 
     suspend fun deleteRecurringRule(id: Long) = recurringRuleDao.deleteRuleById(id)
 
+    // Goals (Savings / Piggy Bank)
+    val allGoals: Flow<List<Goal>> = goalDao.getAllGoals().map { entities ->
+        entities.map { it.toDomain() }
+    }
+
+    suspend fun getGoalById(id: Long): Goal? = goalDao.getGoalById(id)?.toDomain()
+
+    suspend fun insertGoal(goal: Goal): Long =
+        goalDao.insertGoal(GoalEntity.fromDomain(goal))
+
+    suspend fun updateGoal(goal: Goal) =
+        goalDao.updateGoal(GoalEntity.fromDomain(goal))
+
+    suspend fun deleteGoal(id: Long) = goalDao.deleteGoalById(id)
+
+    suspend fun contributeToGoal(goalId: Long, amount: Double, sourceAccountId: Long?, note: String = "") {
+        if (amount <= 0.0) return
+        goalDao.addContribution(goalId, amount)
+        if (sourceAccountId != null) {
+            accountDao.updateBalance(sourceAccountId, -amount)
+            val goal = getGoalById(goalId)
+            val cat = categoryDao.getAllCategoriesSync().firstOrNull {
+                it.name.contains("Финансы", ignoreCase = true) || it.name.contains("Перевод", ignoreCase = true)
+            } ?: categoryDao.getAllCategoriesSync().firstOrNull()
+
+            transactionDao.insertTransaction(
+                TransactionEntity(
+                    accountId = sourceAccountId,
+                    amount = amount,
+                    currency = goal?.currency ?: "KZT",
+                    type = TransactionType.TRANSFER.name,
+                    categoryId = cat?.id ?: 9L,
+                    merchant = "Копилка: ${goal?.title ?: "Цель"}",
+                    timestamp = System.currentTimeMillis(),
+                    note = if (note.isNotBlank()) note else "Пополнение цели: ${goal?.title ?: ""}",
+                    tagsString = "#goal,#savings",
+                    isAutoCaptured = false
+                )
+            )
+        }
+    }
+
     // User Settings (100% Offline Room Persistence)
     val userSettingsFlow: Flow<com.example.data.local.UserProfile> = userSettingsDao.getUserSettingsFlow().map { entity ->
         if (entity != null) {
@@ -320,6 +371,7 @@ class FinanceRepository(
         transactionDao.deleteAllTransactions()
         budgetDao.deleteAllBudgets()
         recurringRuleDao.deleteAllRecurringRules()
+        goalDao.deleteAllGoals()
         accountDao.deleteAllAccounts()
         userSettingsDao.clearSettings()
     }

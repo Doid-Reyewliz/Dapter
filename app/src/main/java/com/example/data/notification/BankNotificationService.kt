@@ -1,7 +1,8 @@
-package com.example.data.notification
+﻿package com.example.data.notification
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,11 +39,13 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        Log.d("FinFlowNotification", "BankNotificationListenerService connected to Android Notification System")
         BankNotificationBus.setConnected(true)
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        Log.d("FinFlowNotification", "BankNotificationListenerService disconnected")
         BankNotificationBus.setConnected(false)
     }
 
@@ -61,6 +64,7 @@ class BankNotificationListenerService : NotificationListenerService() {
         val bigText = extras.getCharSequence("android.bigText")?.toString()
 
         val fullText = bigText ?: text ?: ""
+        Log.d("FinFlowNotification", "Bank push received from $packageName: title='$title', fullText='$fullText'")
 
         val parsed = BankNotificationExtractor.parseNotification(
             packageName = packageName,
@@ -69,9 +73,12 @@ class BankNotificationListenerService : NotificationListenerService() {
         )
 
         if (parsed != null) {
+            Log.d("FinFlowNotification", "Successfully parsed bank push: $parsed")
             scope.launch {
                 BankNotificationBus.postNotification(parsed)
             }
+        } else {
+            Log.d("FinFlowNotification", "Push text could not be parsed as a financial transaction")
         }
     }
 }

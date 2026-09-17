@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.presentation.localization.LocalAppStrings
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +69,7 @@ fun MonthlyComparisonBarChartCard(
     modifier: Modifier = Modifier
 ) {
     val tactile = rememberTactileFeedback()
+    val strings = LocalAppStrings.current
 
     var internalSelectedMonthKey by remember(monthlyData) {
         mutableStateOf(
@@ -123,7 +125,7 @@ fun MonthlyComparisonBarChartCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "MONTHLY COMPARISON",
+                        text = strings.monthlyComparison,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.2.sp
@@ -132,7 +134,7 @@ fun MonthlyComparisonBarChartCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "6-Month Spending Trends",
+                        text = strings.categoryBreakdown,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -149,7 +151,7 @@ fun MonthlyComparisonBarChartCard(
                         horizontalAlignment = Alignment.End
                     ) {
                         Text(
-                            text = "6-Mo Avg",
+                            text = strings.avgLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -201,7 +203,7 @@ fun MonthlyComparisonBarChartCard(
 
                         Text(
                             text = when {
-                                momDeltaPercentage == null -> "Baseline month (${selectedMonth?.monthLabel ?: "N/A"})"
+                                momDeltaPercentage == null -> "${selectedMonth?.monthLabel ?: ""}"
                                 momDeltaPercentage > 0 -> "+${momDeltaPercentage.toInt()}% vs ${prevMonth?.monthLabel}"
                                 else -> "${momDeltaPercentage.toInt()}% vs ${prevMonth?.monthLabel}"
                             },
@@ -211,7 +213,7 @@ fun MonthlyComparisonBarChartCard(
                     }
 
                     Text(
-                        text = "Total: ${formatKzt(total6MonthExpense)}",
+                        text = "${strings.totalLabel}: ${formatKzt(total6MonthExpense)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -259,7 +261,7 @@ fun MonthlyComparisonBarChartCard(
                                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
                                         ) {
                                             Text(
-                                                text = "Current",
+                                                text = strings.currentMonthLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -269,9 +271,9 @@ fun MonthlyComparisonBarChartCard(
                                 }
                                 Text(
                                     text = if (selectedCategoryName != null) {
-                                        "Focus: $selectedCategoryName • ${month.transactionCount} txs"
+                                        "${strings.localizeCategory(selectedCategoryName)} • ${month.transactionCount} ${strings.entriesLabel}"
                                     } else {
-                                        "${month.topCategoryName ?: "General"} • ${month.transactionCount} txs"
+                                        "${if (month.topCategoryName != null) strings.localizeCategory(month.topCategoryName) else "-"} • ${month.transactionCount} ${strings.entriesLabel}"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -335,7 +337,7 @@ fun MonthlyComparisonBarChartCard(
                             modifier = Modifier.padding(end = 4.dp)
                         ) {
                             Text(
-                                text = "Avg",
+                                text = strings.avgLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -542,7 +544,7 @@ fun MonthlyComparisonBarChartCard(
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     ) {
                                         Text(
-                                            text = "Active",
+                                            text = strings.activeLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold
@@ -585,14 +587,14 @@ fun MonthlyComparisonBarChartCard(
                                             modifier = Modifier.size(12.dp)
                                         )
                                         Text(
-                                            text = "Top Spend",
+                                            text = strings.topExpense,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = month.topCategoryName ?: "None",
+                                        text = if (month.topCategoryName != null) strings.localizeCategory(month.topCategoryName) else "-",
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1
@@ -618,14 +620,14 @@ fun MonthlyComparisonBarChartCard(
                                             modifier = Modifier.size(12.dp)
                                         )
                                         Text(
-                                            text = "Entries",
+                                            text = strings.entriesLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "${month.transactionCount} txs",
+                                        text = "${month.transactionCount} ${strings.entriesLabel}",
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -644,7 +646,7 @@ fun MonthlyComparisonBarChartCard(
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text(
-                                        text = "vs 6-Mo Avg",
+                                        text = strings.vsSixMoAvg,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
