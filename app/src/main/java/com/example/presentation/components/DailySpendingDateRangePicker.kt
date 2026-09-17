@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.example.domain.model.CashFlowDay
 import com.example.domain.model.Transaction
 import com.example.domain.model.TransactionType
+import com.example.presentation.localization.LocalAppStrings
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -222,6 +223,7 @@ fun DailySpendingDateRangePicker(
     modifier: Modifier = Modifier
 ) {
     val tactile = rememberTactileFeedback()
+    val strings = LocalAppStrings.current
     var showCustomDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -283,8 +285,13 @@ fun DailySpendingDateRangePicker(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                         }
+                        val tabText = when (interval) {
+                            SpendingChartInterval.WEEKLY -> strings.weeklyTab
+                            SpendingChartInterval.MONTHLY -> strings.monthlyTab
+                            SpendingChartInterval.CUSTOM -> strings.customTab
+                        }
                         Text(
-                            text = interval.displayName,
+                            text = tabText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             ),
@@ -393,6 +400,7 @@ fun CustomSpendingIntervalDialog(
     onConfirm: (startMs: Long, endMs: Long) -> Unit
 ) {
     val tactile = rememberTactileFeedback()
+    val strings = LocalAppStrings.current
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
     var startMs by remember { mutableLongStateOf(initialStartMs) }
@@ -404,12 +412,12 @@ fun CustomSpendingIntervalDialog(
     }
 
     val presets = listOf(
-        "7 Days (1W)" to 7,
-        "14 Days (2W)" to 14,
-        "30 Days (1M)" to 30,
-        "60 Days (2M)" to 60,
-        "90 Days (Quarter)" to 90,
-        "180 Days (Half-Year)" to 180
+        "${strings.days7} (1W)" to 7,
+        "${strings.days14} (2W)" to 14,
+        "${strings.days28} (1M)" to 30,
+        "60 ${strings.perDay} (2M)" to 60,
+        "90 ${strings.perDay}" to 90,
+        "180 ${strings.perDay}" to 180
     )
 
     AlertDialog(
@@ -433,7 +441,7 @@ fun CustomSpendingIntervalDialog(
         },
         title = {
             Text(
-                text = "Filter Spending Interval",
+                text = strings.filterSpendingInterval,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
         },
@@ -459,7 +467,7 @@ fun CustomSpendingIntervalDialog(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "$dayCount days span",
+                            text = "$dayCount ${strings.perDay}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -468,7 +476,7 @@ fun CustomSpendingIntervalDialog(
 
                 // Quick Interval Presets
                 Text(
-                    text = "QUICK PRESETS",
+                    text = strings.quickPresets,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp
@@ -511,7 +519,7 @@ fun CustomSpendingIntervalDialog(
 
                 // Fine-tune Start and End Days
                 Text(
-                    text = "ADJUST START & END DATES",
+                    text = strings.adjustDates,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp
@@ -534,7 +542,7 @@ fun CustomSpendingIntervalDialog(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "Start Date",
+                                text = strings.startDate,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -589,7 +597,7 @@ fun CustomSpendingIntervalDialog(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "End Date",
+                                text = strings.endDate,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -647,7 +655,7 @@ fun CustomSpendingIntervalDialog(
             ) {
                 Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Apply Filter")
+                Text(strings.applyWord)
             }
         },
         dismissButton = {
@@ -658,7 +666,7 @@ fun CustomSpendingIntervalDialog(
                 },
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Text("Cancel")
+                Text(strings.cancelWord)
             }
         },
         shape = RoundedCornerShape(24.dp)

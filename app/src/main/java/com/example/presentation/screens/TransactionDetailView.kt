@@ -3,9 +3,6 @@ package com.example.presentation.screens
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
@@ -90,7 +87,6 @@ import java.util.Locale
  * Detailed view for a transaction, integrated with Material 3 Container Transform
  * and Shared Element Transitions for smooth spatial continuity.
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun TransactionDetailView(
     transaction: Transaction,
@@ -99,8 +95,6 @@ fun TransactionDetailView(
     toAccount: Account?,
     subcategories: List<Subcategory> = emptyList(),
     exchangeRates: Map<String, Double> = emptyMap(),
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     onBack: () -> Unit,
     onDelete: (Transaction) -> Unit,
     onEdit: (Transaction) -> Unit = {},
@@ -185,19 +179,12 @@ fun TransactionDetailView(
         )
     }
 
-    // Material 3 Shared Container Transform
-    with(sharedTransitionScope) {
-        Surface(
-            modifier = modifier
-                .fillMaxSize()
-                .sharedBounds(
-                    sharedContentState = rememberSharedContentState(key = "tx_card_${transaction.id}"),
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    boundsTransform = MaterialMotionTokens.ContainerBoundsTransform
-                )
-                .testTag("transaction_detail_view"),
-            color = MaterialTheme.colorScheme.background
-        ) {
+    Surface(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("transaction_detail_view"),
+        color = MaterialTheme.colorScheme.background
+    ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -328,15 +315,10 @@ fun TransactionDetailView(
                             .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Shared Avatar Squircle (46dp in list -> 68dp in detail)
+                        // Avatar Squircle (68dp in detail)
                         Box(
                             modifier = Modifier
                                 .size(68.dp)
-                                .sharedElement(
-                                    state = rememberSharedContentState(key = "tx_icon_${transaction.id}"),
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                    boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
-                                )
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(catColor.copy(alpha = 0.16f))
                                 .border(1.5.dp, catColor.copy(alpha = 0.35f), RoundedCornerShape(22.dp)),
@@ -352,24 +334,19 @@ fun TransactionDetailView(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Shared Merchant Name
+                        // Merchant Name
                         Text(
                             text = transaction.merchant,
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = (-0.3).sp
                             ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.sharedBounds(
-                                sharedContentState = rememberSharedContentState(key = "tx_merchant_${transaction.id}"),
-                                animatedVisibilityScope = animatedVisibilityScope,
-                                boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
-                            )
+                            color = MaterialTheme.colorScheme.onSurface
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Shared Amount Display
+                        // Amount Display
                         val isForeign = transaction.currency.isNotBlank() && transaction.currency.uppercase().trim() != "KZT"
                         val formattedAmount = formatCurrencyAmount(transaction.amount, transaction.currency)
                         val currUpper = transaction.currency.uppercase().trim()
@@ -382,12 +359,7 @@ fun TransactionDetailView(
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = (-1.0).sp
                             ),
-                            color = amountColor,
-                            modifier = Modifier.sharedBounds(
-                                sharedContentState = rememberSharedContentState(key = "tx_amount_${transaction.id}"),
-                                animatedVisibilityScope = animatedVisibilityScope,
-                                boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
-                            )
+                            color = amountColor
                         )
                         if (isForeign) {
                             Spacer(modifier = Modifier.height(4.dp))
@@ -494,12 +466,7 @@ fun TransactionDetailView(
                                 Text(
                                     text = categoryDisplayName,
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.sharedBounds(
-                                        sharedContentState = rememberSharedContentState(key = "tx_category_${transaction.id}"),
-                                        animatedVisibilityScope = animatedVisibilityScope,
-                                        boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
-                                    )
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
@@ -820,5 +787,4 @@ fun TransactionDetailView(
                 Spacer(modifier = Modifier.height(36.dp))
             }
         }
-    }
 }

@@ -1,0 +1,1035 @@
+package com.example.presentation.localization
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+
+enum class AppLanguage(val code: String, val displayName: String, val nativeName: String, val flag: String) {
+    KAZAKH("kk", "Қазақша", "Қазақ тілі", "🇰🇿"),
+    RUSSIAN("ru", "Русский", "Русский", "🇷🇺"),
+    ENGLISH("en", "English", "English", "🇬🇧");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: KAZAKH
+    }
+}
+
+class AppStrings(val language: AppLanguage) {
+    // Brand
+    val appName = "Dapter"
+
+    // Navigation Tabs
+    val navOverview: String = when (language) {
+        AppLanguage.KAZAKH -> "Басты бет"
+        AppLanguage.RUSSIAN -> "Обзор"
+        AppLanguage.ENGLISH -> "Overview"
+    }
+
+    val navTransactions: String = when (language) {
+        AppLanguage.KAZAKH -> "Транзакциялар"
+        AppLanguage.RUSSIAN -> "Транзакции"
+        AppLanguage.ENGLISH -> "Transactions"
+    }
+
+    val navAnalytics: String = when (language) {
+        AppLanguage.KAZAKH -> "Талдау"
+        AppLanguage.RUSSIAN -> "Аналитика"
+        AppLanguage.ENGLISH -> "Analytics"
+    }
+
+    val navBudgets: String = when (language) {
+        AppLanguage.KAZAKH -> "Бюджет пен Мақсаттар"
+        AppLanguage.RUSSIAN -> "Бюджет и Копилка"
+        AppLanguage.ENGLISH -> "Budgets & Goals"
+    }
+
+    val navSettings: String = when (language) {
+        AppLanguage.KAZAKH -> "Баптаулар"
+        AppLanguage.RUSSIAN -> "Настройки"
+        AppLanguage.ENGLISH -> "Settings"
+    }
+
+    val navBanks: String = when (language) {
+        AppLanguage.KAZAKH -> "Банктер"
+        AppLanguage.RUSSIAN -> "Банки"
+        AppLanguage.ENGLISH -> "Banks"
+    }
+
+    val navCategories: String = when (language) {
+        AppLanguage.KAZAKH -> "Санаттар"
+        AppLanguage.RUSSIAN -> "Категории"
+        AppLanguage.ENGLISH -> "Categories"
+    }
+
+    // Dashboard
+    val totalBalance: String = when (language) {
+        AppLanguage.KAZAKH -> "Жалпы баланс"
+        AppLanguage.RUSSIAN -> "Общий баланс"
+        AppLanguage.ENGLISH -> "Total Balance"
+    }
+
+    val income: String = when (language) {
+        AppLanguage.KAZAKH -> "Кіріс"
+        AppLanguage.RUSSIAN -> "Доход"
+        AppLanguage.ENGLISH -> "Income"
+    }
+
+    val expense: String = when (language) {
+        AppLanguage.KAZAKH -> "Шығыс"
+        AppLanguage.RUSSIAN -> "Расход"
+        AppLanguage.ENGLISH -> "Expense"
+    }
+
+    val transfer: String = when (language) {
+        AppLanguage.KAZAKH -> "Аударым"
+        AppLanguage.RUSSIAN -> "Перевод"
+        AppLanguage.ENGLISH -> "Transfer"
+    }
+
+    val smartInsights: String = when (language) {
+        AppLanguage.KAZAKH -> "Ақылды инсайттар"
+        AppLanguage.RUSSIAN -> "Умные инсайты"
+        AppLanguage.ENGLISH -> "Smart Insights"
+    }
+
+    val averageDailyExpense: String = when (language) {
+        AppLanguage.KAZAKH -> "Күнделікті орташа шығын"
+        AppLanguage.RUSSIAN -> "Средний расход"
+        AppLanguage.ENGLISH -> "Daily Average"
+    }
+
+    val perDay: String = when (language) {
+        AppLanguage.KAZAKH -> "күн"
+        AppLanguage.RUSSIAN -> "дн"
+        AppLanguage.ENGLISH -> "day"
+    }
+
+    val monthlyProjection: String = when (language) {
+        AppLanguage.KAZAKH -> "Ай соңына болжам"
+        AppLanguage.RUSSIAN -> "Прогноз на месяц"
+        AppLanguage.ENGLISH -> "Monthly Forecast"
+    }
+
+    val savingsRate: String = when (language) {
+        AppLanguage.KAZAKH -> "Жинақ"
+        AppLanguage.RUSSIAN -> "Сбережения"
+        AppLanguage.ENGLISH -> "Savings"
+    }
+
+    val vsLastMonth: String = when (language) {
+        AppLanguage.KAZAKH -> "өткен аймен салыстырғанда"
+        AppLanguage.RUSSIAN -> "по сравнению с прошлым месяцем"
+        AppLanguage.ENGLISH -> "vs last month"
+    }
+
+    val goalsWidgetTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Қоржын және мақсаттар"
+        AppLanguage.RUSSIAN -> "Копилка и цели"
+        AppLanguage.ENGLISH -> "Piggy Bank & Goals"
+    }
+
+    val accountsAndCards: String = when (language) {
+        AppLanguage.KAZAKH -> "Шоттар мен карталар"
+        AppLanguage.RUSSIAN -> "Счета и карты"
+        AppLanguage.ENGLISH -> "Accounts & Cards"
+    }
+
+    val quickAdd: String = when (language) {
+        AppLanguage.KAZAKH -> "Жылдам қосу"
+        AppLanguage.RUSSIAN -> "Быстрое добавление"
+        AppLanguage.ENGLISH -> "Quick Add"
+    }
+
+    val addAccount: String = when (language) {
+        AppLanguage.KAZAKH -> "Шот қосу"
+        AppLanguage.RUSSIAN -> "Добавить счет"
+        AppLanguage.ENGLISH -> "Add Account"
+    }
+
+    // Transactions
+    val searchPlaceholder: String = when (language) {
+        AppLanguage.KAZAKH -> "Сатушыны, санатты іздеу..."
+        AppLanguage.RUSSIAN -> "Поиск мерчанта, категории..."
+        AppLanguage.ENGLISH -> "Filter merchant, category..."
+    }
+
+    val allTime: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлық уақыт"
+        AppLanguage.RUSSIAN -> "Все время"
+        AppLanguage.ENGLISH -> "All Time"
+    }
+
+    val today: String = when (language) {
+        AppLanguage.KAZAKH -> "Бүгін"
+        AppLanguage.RUSSIAN -> "Сегодня"
+        AppLanguage.ENGLISH -> "Today"
+    }
+
+    val thisWeek: String = when (language) {
+        AppLanguage.KAZAKH -> "Осы апта"
+        AppLanguage.RUSSIAN -> "На этой неделе"
+        AppLanguage.ENGLISH -> "This Week"
+    }
+
+    val thisMonth: String = when (language) {
+        AppLanguage.KAZAKH -> "Осы ай"
+        AppLanguage.RUSSIAN -> "В этом месяце"
+        AppLanguage.ENGLISH -> "This Month"
+    }
+
+    val last30Days: String = when (language) {
+        AppLanguage.KAZAKH -> "Соңғы 30 күн"
+        AppLanguage.RUSSIAN -> "Последние 30 дней"
+        AppLanguage.ENGLISH -> "Last 30 Days"
+    }
+
+    val lastMonth: String = when (language) {
+        AppLanguage.KAZAKH -> "Өткен ай"
+        AppLanguage.RUSSIAN -> "Прошлый месяц"
+        AppLanguage.ENGLISH -> "Last Month"
+    }
+
+    val last90Days: String = when (language) {
+        AppLanguage.KAZAKH -> "Соңғы 90 күн"
+        AppLanguage.RUSSIAN -> "Последние 90 дней"
+        AppLanguage.ENGLISH -> "Last 90 Days"
+    }
+
+    val thisYear: String = when (language) {
+        AppLanguage.KAZAKH -> "Осы жыл"
+        AppLanguage.RUSSIAN -> "Этот год"
+        AppLanguage.ENGLISH -> "This Year"
+    }
+
+    val customRange: String = when (language) {
+        AppLanguage.KAZAKH -> "Таңдаулы кезең"
+        AppLanguage.RUSSIAN -> "Свой период"
+        AppLanguage.ENGLISH -> "Custom Range"
+    }
+
+    val weeklyTab: String = when (language) {
+        AppLanguage.KAZAKH -> "Апталық"
+        AppLanguage.RUSSIAN -> "Неделя"
+        AppLanguage.ENGLISH -> "Weekly"
+    }
+
+    val monthlyTab: String = when (language) {
+        AppLanguage.KAZAKH -> "Айлық"
+        AppLanguage.RUSSIAN -> "Месяц"
+        AppLanguage.ENGLISH -> "Monthly"
+    }
+
+    val customTab: String = when (language) {
+        AppLanguage.KAZAKH -> "Таңдаулы"
+        AppLanguage.RUSSIAN -> "Свой"
+        AppLanguage.ENGLISH -> "Custom"
+    }
+
+    val allCategories: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлық санаттар"
+        AppLanguage.RUSSIAN -> "Все категории"
+        AppLanguage.ENGLISH -> "All Categories"
+    }
+
+    val totalTxCount: String = when (language) {
+        AppLanguage.KAZAKH -> "операция"
+        AppLanguage.RUSSIAN -> "операций"
+        AppLanguage.ENGLISH -> "transactions"
+    }
+
+    val noTransactionsFound: String = when (language) {
+        AppLanguage.KAZAKH -> "Транзакциялар табылмады"
+        AppLanguage.RUSSIAN -> "Транзакции не найдены"
+        AppLanguage.ENGLISH -> "No transactions found"
+    }
+
+    val addTransaction: String = when (language) {
+        AppLanguage.KAZAKH -> "Транзакция қосу"
+        AppLanguage.RUSSIAN -> "Добавить операцию"
+        AppLanguage.ENGLISH -> "Add Transaction"
+    }
+
+    // Goals & Budgets
+    val tabGoals: String = when (language) {
+        AppLanguage.KAZAKH -> "Копилка және Мақсаттар"
+        AppLanguage.RUSSIAN -> "Копилка и Цели"
+        AppLanguage.ENGLISH -> "Piggy Bank & Goals"
+    }
+
+    val tabLimits: String = when (language) {
+        AppLanguage.KAZAKH -> "Лимиттер мен Жазылымдар"
+        AppLanguage.RUSSIAN -> "Лимиты и Подписки"
+        AppLanguage.ENGLISH -> "Limits & Subscriptions"
+    }
+
+    val addGoal: String = when (language) {
+        AppLanguage.KAZAKH -> "Мақсат қосу"
+        AppLanguage.RUSSIAN -> "Создать цель"
+        AppLanguage.ENGLISH -> "Add Goal"
+    }
+
+    val contribute: String = when (language) {
+        AppLanguage.KAZAKH -> "Толықтыру"
+        AppLanguage.RUSSIAN -> "Пополнить"
+        AppLanguage.ENGLISH -> "Contribute"
+    }
+
+    val remaining: String = when (language) {
+        AppLanguage.KAZAKH -> "Қалғаны"
+        AppLanguage.RUSSIAN -> "Осталось"
+        AppLanguage.ENGLISH -> "Remaining"
+    }
+
+    val deadline: String = when (language) {
+        AppLanguage.KAZAKH -> "Мерзімі"
+        AppLanguage.RUSSIAN -> "Дедлайн"
+        AppLanguage.ENGLISH -> "Deadline"
+    }
+
+    val completed: String = when (language) {
+        AppLanguage.KAZAKH -> "Орындалды"
+        AppLanguage.RUSSIAN -> "Достигнуто"
+        AppLanguage.ENGLISH -> "Completed"
+    }
+
+    // Settings
+    val languageSection: String = when (language) {
+        AppLanguage.KAZAKH -> "ҚОЛДАНБА ТІЛІ"
+        AppLanguage.RUSSIAN -> "ЯЗЫК ПРИЛОЖЕНИЯ"
+        AppLanguage.ENGLISH -> "APP LANGUAGE"
+    }
+
+    val selectLanguage: String = when (language) {
+        AppLanguage.KAZAKH -> "Тілді таңдаңыз"
+        AppLanguage.RUSSIAN -> "Выберите язык"
+        AppLanguage.ENGLISH -> "Select Language"
+    }
+
+    val currentLanguageSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Қазақ тілі (Әдепкі)"
+        AppLanguage.RUSSIAN -> "Русский язык"
+        AppLanguage.ENGLISH -> "English language"
+    }
+
+    val themeSection: String = when (language) {
+        AppLanguage.KAZAKH -> "ТАҚЫРЫП ЖӘНЕ КӨРІНІС"
+        AppLanguage.RUSSIAN -> "ТЕМА И ОФОРМЛЕНИЕ"
+        AppLanguage.ENGLISH -> "THEME & APPEARANCE"
+    }
+
+    val dynamicColors: String = when (language) {
+        AppLanguage.KAZAKH -> "Динамикалық түстер (Material You)"
+        AppLanguage.RUSSIAN -> "Динамические цвета (Material You)"
+        AppLanguage.ENGLISH -> "Dynamic Colors (Material You)"
+    }
+
+    val dynamicColorsSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Түстерді тұсқағаз реңкіне бейімдеу"
+        AppLanguage.RUSSIAN -> "Адаптация палитры под цвет обоев"
+        AppLanguage.ENGLISH -> "Match palette with device wallpaper"
+    }
+
+    val typographyHeader: String = when (language) {
+        AppLanguage.KAZAKH -> "Баптау қаріптері"
+        AppLanguage.RUSSIAN -> "Типографика заголовков"
+        AppLanguage.ENGLISH -> "Header Typography"
+    }
+
+    val currencyRates: String = when (language) {
+        AppLanguage.KAZAKH -> "Валюта бағамдары (Теңгеге)"
+        AppLanguage.RUSSIAN -> "Курсы валют к KZT"
+        AppLanguage.ENGLISH -> "Currency Rates to KZT"
+    }
+
+    val exportCsv: String = when (language) {
+        AppLanguage.KAZAKH -> "CSV / Excel-ге экспорттау"
+        AppLanguage.RUSSIAN -> "Экспорт в CSV / Excel"
+        AppLanguage.ENGLISH -> "Export to CSV / Excel"
+    }
+
+    val exportCsvSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлық операцияларды кириллицамен жүктеу (UTF-8 BOM)"
+        AppLanguage.RUSSIAN -> "Выгрузка всех операций с поддержкой кириллицы (UTF-8 BOM)"
+        AppLanguage.ENGLISH -> "Export all records with UTF-8 BOM compatibility"
+    }
+
+    val deleteAllData: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлық деректерді өшіру"
+        AppLanguage.RUSSIAN -> "Удалить все данные"
+        AppLanguage.ENGLISH -> "Delete All Data"
+    }
+
+    val deleteAllDataSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Шоттарды, транзакцияларды және мақсаттарды толық тазалау"
+        AppLanguage.RUSSIAN -> "Безвозвратное удаление всех счетов, транзакций и целей"
+        AppLanguage.ENGLISH -> "Permanently erase all accounts, transactions, and goals"
+    }
+
+    val kazakhstanBanking: String = when (language) {
+        AppLanguage.KAZAKH -> "ҚАЗАҚСТАН БАНКТЕРІ"
+        AppLanguage.RUSSIAN -> "БАНКИ КАЗАХСТАНА"
+        AppLanguage.ENGLISH -> "KAZAKHSTAN BANKING"
+    }
+
+    val pushSimulatorTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Банктік хабарламалар мен көшірмелер"
+        AppLanguage.RUSSIAN -> "Пуш-симулятор и импорт выписок"
+        AppLanguage.ENGLISH -> "Push Simulator & Statement Importer"
+    }
+
+    val pushSimulatorSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Freedom, Kaspi, Halyk, Forte қолдауы"
+        AppLanguage.RUSSIAN -> "Поддержка Kaspi, Halyk, Freedom, Forte"
+        AppLanguage.ENGLISH -> "Supported: Kaspi, Halyk, Freedom, Forte"
+    }
+
+    val offlinePersistence: String = when (language) {
+        AppLanguage.KAZAKH -> "100% ДЕРБЕС ЖҰМЫС (ОФЛАЙН)"
+        AppLanguage.RUSSIAN -> "100% ОФЛАЙН ХРАНЕНИЕ ROOM"
+        AppLanguage.ENGLISH -> "100% OFFLINE PERSISTENCE"
+    }
+
+    val offlinePersistenceSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Бұлттық тәуелділіксіз. Барлық деректер тек осы құрылғыда сақталады."
+        AppLanguage.RUSSIAN -> "Никаких серверов. Все финансы хранятся локально на этом устройстве."
+        AppLanguage.ENGLISH -> "Zero cloud dependencies. All data resides safely on this device."
+    }
+
+    val appVersion: String = "Dapter v1.0.0"
+
+    // Calendar & Dates
+    val calendar: String = when (language) {
+        AppLanguage.KAZAKH -> "Күнтізбе"
+        AppLanguage.RUSSIAN -> "Календарь"
+        AppLanguage.ENGLISH -> "Calendar"
+    }
+
+    val daysOfWeekShort: List<String> = when (language) {
+        AppLanguage.KAZAKH -> listOf("Дс", "Сс", "Ср", "Бс", "Жм", "Сн", "Жс")
+        AppLanguage.RUSSIAN -> listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+        AppLanguage.ENGLISH -> listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    }
+
+    val daysOfWeekFull: List<String> = when (language) {
+        AppLanguage.KAZAKH -> listOf("Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі", "Жексенбі")
+        AppLanguage.RUSSIAN -> listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
+        AppLanguage.ENGLISH -> listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    }
+
+    val monthsFull: List<String> = when (language) {
+        AppLanguage.KAZAKH -> listOf("Қаңтар", "Ақпан", "Наурыз", "Сәуір", "Мамыр", "Маусым", "Шілде", "Тамыз", "Қыркүйек", "Қазан", "Қараша", "Желтоқсан")
+        AppLanguage.RUSSIAN -> listOf("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")
+        AppLanguage.ENGLISH -> listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+    }
+
+    // Goals & Limits (Budgets)
+    val goalsSectionHeader: String = when (language) {
+        AppLanguage.KAZAKH -> "ҚАРЖЫЛЫҚ МАҚСАТТАР МЕН ҚОРЖЫН"
+        AppLanguage.RUSSIAN -> "ФИНАНСОВЫЕ ЦЕЛИ И КОПИЛКА"
+        AppLanguage.ENGLISH -> "FINANCIAL GOALS & PIGGY BANK"
+    }
+
+    val goalsSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Армандар мен қауіпсіздік қорына жинаңыз"
+        AppLanguage.RUSSIAN -> "Копите на мечту и подушку безопасности"
+        AppLanguage.ENGLISH -> "Save for dreams and rainy day fund"
+    }
+
+    val accumulated: String = when (language) {
+        AppLanguage.KAZAKH -> "Жиналды"
+        AppLanguage.RUSSIAN -> "Накоплено"
+        AppLanguage.ENGLISH -> "Accumulated"
+    }
+
+    val ofWord: String = when (language) {
+        AppLanguage.KAZAKH -> "ішінен"
+        AppLanguage.RUSSIAN -> "из"
+        AppLanguage.ENGLISH -> "of"
+    }
+
+    val newGoal: String = when (language) {
+        AppLanguage.KAZAKH -> "Жаңа мақсат"
+        AppLanguage.RUSSIAN -> "Новая цель"
+        AppLanguage.ENGLISH -> "New Goal"
+    }
+
+    val noGoalsTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Әзірге қаржылық мақсаттар жоқ"
+        AppLanguage.RUSSIAN -> "У вас пока нет финансовых целей"
+        AppLanguage.ENGLISH -> "No financial goals yet"
+    }
+
+    val noGoalsDesc: String = when (language) {
+        AppLanguage.KAZAKH -> "Демалысқа, жаңа гаджетке немесе қауіпсіздік қорына мақсат қойып, шоттардан қаражат жинаңыз!"
+        AppLanguage.RUSSIAN -> "Создайте цель — на отпуск, новый гаджет, ремонт или подушку безопасности, и откладывайте средства прямо со счетов!"
+        AppLanguage.ENGLISH -> "Create a goal — for vacation, gadget, or emergency fund, and save directly from your accounts!"
+    }
+
+    val createFirstGoal: String = when (language) {
+        AppLanguage.KAZAKH -> "Алғашқы мақсатты қосу"
+        AppLanguage.RUSSIAN -> "Создать первую цель"
+        AppLanguage.ENGLISH -> "Create First Goal"
+    }
+
+    fun goalsCount(count: Int): String = when (language) {
+        AppLanguage.KAZAKH -> "$count мақсат"
+        AppLanguage.RUSSIAN -> "$count целей"
+        AppLanguage.ENGLISH -> "$count goals"
+    }
+
+    val monthlyBudget: String = when (language) {
+        AppLanguage.KAZAKH -> "АЙЛЫҚ БЮДЖЕТ"
+        AppLanguage.RUSSIAN -> "МЕСЯЧНЫЙ БЮДЖЕТ"
+        AppLanguage.ENGLISH -> "MONTHLY BUDGET"
+    }
+
+    val recentActivity: String = when (language) {
+        AppLanguage.KAZAKH -> "Соңғы операциялар"
+        AppLanguage.RUSSIAN -> "Недавняя активность"
+        AppLanguage.ENGLISH -> "Recent Activity"
+    }
+
+    val seeAll: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлығын көру"
+        AppLanguage.RUSSIAN -> "Все"
+        AppLanguage.ENGLISH -> "See All"
+    }
+
+    val limitsSectionHeader: String = when (language) {
+        AppLanguage.KAZAKH -> "АЙЛЫҚ ЛИМИТТЕР ЖӘНЕ БЮДЖЕТ"
+        AppLanguage.RUSSIAN -> "МЕСЯЧНЫЕ ЛИМИТЫ И БЮДЖЕТ"
+        AppLanguage.ENGLISH -> "MONTHLY LIMITS & BUDGET"
+    }
+
+    val limitsSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Шығындар шегінен аспауды бақылаңыз"
+        AppLanguage.RUSSIAN -> "Контролируйте перерасход средств"
+        AppLanguage.ENGLISH -> "Keep track of spending limits"
+    }
+
+    val newBudget: String = when (language) {
+        AppLanguage.KAZAKH -> "Жаңа бюджет"
+        AppLanguage.RUSSIAN -> "Новый бюджет"
+        AppLanguage.ENGLISH -> "New Budget"
+    }
+
+    val noBudgetsTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Әзірге белгіленген лимиттер жоқ"
+        AppLanguage.RUSSIAN -> "У вас пока нет активных лимитов"
+        AppLanguage.ENGLISH -> "No budget limits set yet"
+    }
+
+    val noBudgetsDesc: String = when (language) {
+        AppLanguage.KAZAKH -> "Санаттар бойынша айлық лимит қойып, шығынды бақылауда ұстаңыз"
+        AppLanguage.RUSSIAN -> "Установите лимит расходов по категориям, чтобы не выйти за рамки"
+        AppLanguage.ENGLISH -> "Set monthly category limits to stay within budget"
+    }
+
+    val createFirstBudget: String = when (language) {
+        AppLanguage.KAZAKH -> "Алғашқы лимитті қосу"
+        AppLanguage.RUSSIAN -> "Создать первый лимит"
+        AppLanguage.ENGLISH -> "Create First Budget"
+    }
+
+    val recurringPayments: String = when (language) {
+        AppLanguage.KAZAKH -> "ТҰРАҚТЫ ТӨЛЕМДЕР МЕН ЖАЗЫЛЫМДАР"
+        AppLanguage.RUSSIAN -> "РЕГУЛЯРНЫЕ ПЛАТЕЖИ И ПОДПИСКИ"
+        AppLanguage.ENGLISH -> "RECURRING BILLS & SUBSCRIPTIONS"
+    }
+
+    val recurringSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Ай сайынғы міндетті төлемдерді авто-есептеу"
+        AppLanguage.RUSSIAN -> "Авто-учет обязательных ежемесячных расходов"
+        AppLanguage.ENGLISH -> "Auto-track monthly recurring commitments"
+    }
+
+    val newRecurring: String = when (language) {
+        AppLanguage.KAZAKH -> "Жаңа төлем"
+        AppLanguage.RUSSIAN -> "Новый платеж"
+        AppLanguage.ENGLISH -> "New Rule"
+    }
+
+    val executeNow: String = when (language) {
+        AppLanguage.KAZAKH -> "Орындау"
+        AppLanguage.RUSSIAN -> "Выполнить"
+        AppLanguage.ENGLISH -> "Execute"
+    }
+
+    val targetWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Мақсат"
+        AppLanguage.RUSSIAN -> "Цель"
+        AppLanguage.ENGLISH -> "Target"
+    }
+
+    val editWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Өңдеу"
+        AppLanguage.RUSSIAN -> "Изменить"
+        AppLanguage.ENGLISH -> "Edit"
+    }
+
+    val deleteWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Өшіру"
+        AppLanguage.RUSSIAN -> "Удалить"
+        AppLanguage.ENGLISH -> "Delete"
+    }
+
+    val spentWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Жұмсалды"
+        AppLanguage.RUSSIAN -> "Потрачено"
+        AppLanguage.ENGLISH -> "Spent"
+    }
+
+    val leftWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Қалды"
+        AppLanguage.RUSSIAN -> "Осталось"
+        AppLanguage.ENGLISH -> "Left"
+    }
+
+    val overspentWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Лимиттен асты"
+        AppLanguage.RUSSIAN -> "Перерасход"
+        AppLanguage.ENGLISH -> "Overspent"
+    }
+
+    // Weekly Rhythm & Analytics
+    val weeklySpendingRhythm: String = when (language) {
+        AppLanguage.KAZAKH -> "Апталық шығындар ырғағы"
+        AppLanguage.RUSSIAN -> "Ритм трат по дням недели"
+        AppLanguage.ENGLISH -> "Weekly Spending Rhythm"
+    }
+
+    val weeklyRhythmDesc: String = when (language) {
+        AppLanguage.KAZAKH -> "Өткен аптаның әр күніндегі шығындардың үлесі"
+        AppLanguage.RUSSIAN -> "Распределение трат по дням недели"
+        AppLanguage.ENGLISH -> "Daily expense breakdown across the week"
+    }
+
+    val weekdayVsWeekend: String = when (language) {
+        AppLanguage.KAZAKH -> "Жұмыс күндері мен демалыс"
+        AppLanguage.RUSSIAN -> "Будни против выходных"
+        AppLanguage.ENGLISH -> "Weekday vs Weekend"
+    }
+
+    val peakDaySpending: String = when (language) {
+        AppLanguage.KAZAKH -> "Ең көп шығыс болған күн"
+        AppLanguage.RUSSIAN -> "Пиковый день трат"
+        AppLanguage.ENGLISH -> "Peak Spending Day"
+    }
+
+    val zeroSpendDays: String = when (language) {
+        AppLanguage.KAZAKH -> "Шығыссыз күндер"
+        AppLanguage.RUSSIAN -> "Дней без трат"
+        AppLanguage.ENGLISH -> "Zero-Spend Days"
+    }
+
+    val totalSpent: String = when (language) {
+        AppLanguage.KAZAKH -> "ЖАЛПЫ ШЫҒЫС"
+        AppLanguage.RUSSIAN -> "ВСЕГО ПОТРАЧЕНО"
+        AppLanguage.ENGLISH -> "TOTAL SPENT"
+    }
+
+    val tapSegment: String = when (language) {
+        AppLanguage.KAZAKH -> "Сегментті басыңыз"
+        AppLanguage.RUSSIAN -> "Нажмите на сегмент"
+        AppLanguage.ENGLISH -> "Tap segment"
+    }
+
+    val categoriesLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "санат"
+        AppLanguage.RUSSIAN -> "категорий"
+        AppLanguage.ENGLISH -> "categories"
+    }
+
+    val showChart: String = when (language) {
+        AppLanguage.KAZAKH -> "Графикті көрсету"
+        AppLanguage.RUSSIAN -> "Показать график"
+        AppLanguage.ENGLISH -> "Show chart"
+    }
+
+    val hideChart: String = when (language) {
+        AppLanguage.KAZAKH -> "Графикті жасыру"
+        AppLanguage.RUSSIAN -> "Скрыть график"
+        AppLanguage.ENGLISH -> "Hide chart"
+    }
+
+    val columnView: String = when (language) {
+        AppLanguage.KAZAKH -> "Бағандар"
+        AppLanguage.RUSSIAN -> "Столбцы"
+        AppLanguage.ENGLISH -> "Columns"
+    }
+
+    val donutView: String = when (language) {
+        AppLanguage.KAZAKH -> "Дөңгелек"
+        AppLanguage.RUSSIAN -> "Круговой"
+        AppLanguage.ENGLISH -> "Donut"
+    }
+
+    val areaView: String = when (language) {
+        AppLanguage.KAZAKH -> "Сызықтық"
+        AppLanguage.RUSSIAN -> "График"
+        AppLanguage.ENGLISH -> "Area"
+    }
+
+    val topExpense: String = when (language) {
+        AppLanguage.KAZAKH -> "НЕГІЗГІ ШЫҒЫС"
+        AppLanguage.RUSSIAN -> "ГЛАВНЫЙ РАСХОД"
+        AppLanguage.ENGLISH -> "TOP EXPENSE"
+    }
+
+    val distribution: String = when (language) {
+        AppLanguage.KAZAKH -> "БӨЛІНІС"
+        AppLanguage.RUSSIAN -> "РАСПРЕДЕЛЕНИЕ"
+        AppLanguage.ENGLISH -> "DISTRIBUTION"
+    }
+
+    val categoryBreakdown: String = when (language) {
+        AppLanguage.KAZAKH -> "САНАТТАР БОЙЫНША ТАЛДАУ"
+        AppLanguage.RUSSIAN -> "РАЗБИВКА ПО КАТЕГОРИЯМ"
+        AppLanguage.ENGLISH -> "CATEGORY BREAKDOWN"
+    }
+
+    val resetFilter: String = when (language) {
+        AppLanguage.KAZAKH -> "Сүзгіні тазарту"
+        AppLanguage.RUSSIAN -> "Сбросить фильтр"
+        AppLanguage.ENGLISH -> "Reset Filter"
+    }
+
+    val resetFilters: String = when (language) {
+        AppLanguage.KAZAKH -> "Сүзгілерді тазарту"
+        AppLanguage.RUSSIAN -> "Сбросить фильтры"
+        AppLanguage.ENGLISH -> "Reset filters"
+    }
+
+    val addWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Қосу"
+        AppLanguage.RUSSIAN -> "Добавить"
+        AppLanguage.ENGLISH -> "Add"
+    }
+
+    val allWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлығы"
+        AppLanguage.RUSSIAN -> "Все"
+        AppLanguage.ENGLISH -> "All"
+    }
+
+    val tapToAddTx: String = when (language) {
+        AppLanguage.KAZAKH -> "Операция қосу үшін + түймесін басыңыз"
+        AppLanguage.RUSSIAN -> "Нажмите +, чтобы добавить операцию"
+        AppLanguage.ENGLISH -> "Tap + to add or import a statement"
+    }
+
+    val transactionsLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "ТРАНЗАКЦИЯЛАР"
+        AppLanguage.RUSSIAN -> "ТРАНЗАКЦИИ"
+        AppLanguage.ENGLISH -> "TRANSACTIONS"
+    }
+
+    val balanceLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "БАЛАНС"
+        AppLanguage.RUSSIAN -> "БАЛАНС"
+        AppLanguage.ENGLISH -> "BALANCE"
+    }
+
+    fun foundEntries(found: Int, total: Int): String = when (language) {
+        AppLanguage.KAZAKH -> "$total жазбаның $found табылды"
+        AppLanguage.RUSSIAN -> "Найдено $found из $total записей"
+        AppLanguage.ENGLISH -> "Found $found of $total entries"
+    }
+
+    fun dayOfMonthElapsed(day: Int): String = when (language) {
+        AppLanguage.KAZAKH -> "Айдың $day-күні"
+        AppLanguage.RUSSIAN -> "$day-й день месяца"
+        AppLanguage.ENGLISH -> "Day $day of month"
+    }
+
+    fun percentOfTotal(percent: Int): String = when (language) {
+        AppLanguage.KAZAKH -> "Жалпының $percent%"
+        AppLanguage.RUSSIAN -> "$percent% от общего"
+        AppLanguage.ENGLISH -> "$percent% of total"
+    }
+
+    fun noExpenseDataForPeriod(periodName: String): String = when (language) {
+        AppLanguage.KAZAKH -> "$periodName бойынша шығыстар табылмады."
+        AppLanguage.RUSSIAN -> "Нет данных о расходах за $periodName."
+        AppLanguage.ENGLISH -> "No recorded expense data for $periodName."
+    }
+
+
+    val cashFlowHeatmap: String = when (language) {
+        AppLanguage.KAZAKH -> "АҚША ҚОЗҒАЛЫСЫ КАРТАСЫ"
+        AppLanguage.RUSSIAN -> "ТЕПЛОВАЯ КАРТА ДЕНЕЖНОГО ПОТОКА"
+        AppLanguage.ENGLISH -> "CASH FLOW HEATMAP"
+    }
+
+    val cashFlowSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Соңғы 28 күннің қаржылық қарқыны"
+        AppLanguage.RUSSIAN -> "Интенсивность потока за 28 дней"
+        AppLanguage.ENGLISH -> "Past 28 Days Flow Intensity"
+    }
+
+    val gainWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Кіріс"
+        AppLanguage.RUSSIAN -> "Доход"
+        AppLanguage.ENGLISH -> "Gain"
+    }
+
+    val spendWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Шығыс"
+        AppLanguage.RUSSIAN -> "Расход"
+        AppLanguage.ENGLISH -> "Spend"
+    }
+
+    // Chart Periods & Labels
+    val avgLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "ОРТА"
+        AppLanguage.RUSSIAN -> "СРЕДН"
+        AppLanguage.ENGLISH -> "AVG"
+    }
+
+    val monthlyComparison: String = when (language) {
+        AppLanguage.KAZAKH -> "АЙЛЫҚ САЛЫСТЫРУ"
+        AppLanguage.RUSSIAN -> "МЕСЯЧНОЕ СРАВНЕНИЕ"
+        AppLanguage.ENGLISH -> "MONTHLY COMPARISON"
+    }
+
+    val totalLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Жалпы"
+        AppLanguage.RUSSIAN -> "Всего"
+        AppLanguage.ENGLISH -> "Total"
+    }
+
+    val currentMonthLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Ағымдағы"
+        AppLanguage.RUSSIAN -> "Текущий"
+        AppLanguage.ENGLISH -> "Current"
+    }
+
+    val activeLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Белсенді"
+        AppLanguage.RUSSIAN -> "Активен"
+        AppLanguage.ENGLISH -> "Active"
+    }
+
+    val entriesLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "жазба"
+        AppLanguage.RUSSIAN -> "записей"
+        AppLanguage.ENGLISH -> "entries"
+    }
+
+    val vsSixMoAvg: String = when (language) {
+        AppLanguage.KAZAKH -> "6 айлық орташа мәнмен"
+        AppLanguage.RUSSIAN -> "к среднему за 6 мес"
+        AppLanguage.ENGLISH -> "vs 6-Mo Avg"
+    }
+
+    val monthlyShare: String = when (language) {
+        AppLanguage.KAZAKH -> "Айлық үлес"
+        AppLanguage.RUSSIAN -> "Доля в месяце"
+        AppLanguage.ENGLISH -> "Monthly Share"
+    }
+
+    val avgPerTx: String = when (language) {
+        AppLanguage.KAZAKH -> "Орташа чек"
+        AppLanguage.RUSSIAN -> "Средний чек"
+        AppLanguage.ENGLISH -> "Avg / Tx"
+    }
+
+    val dailyHabitsTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Күнделікті шығыс әдеттері"
+        AppLanguage.RUSSIAN -> "Привычки ежедневных трат"
+        AppLanguage.ENGLISH -> "Daily Spending Habits"
+    }
+
+    val baselineTarget: String = when (language) {
+        AppLanguage.KAZAKH -> "базалық меже"
+        AppLanguage.RUSSIAN -> "базовый ориентир"
+        AppLanguage.ENGLISH -> "baseline target"
+    }
+
+    val maxSingleDay: String = when (language) {
+        AppLanguage.KAZAKH -> "ең жоғары күн"
+        AppLanguage.RUSSIAN -> "максимум за день"
+        AppLanguage.ENGLISH -> "max single day"
+    }
+
+    val zeroBurnDays: String = when (language) {
+        AppLanguage.KAZAKH -> "нөлдік күндер"
+        AppLanguage.RUSSIAN -> "дни без трат"
+        AppLanguage.ENGLISH -> "zero burn days"
+    }
+
+    val monFriAvg: String = when (language) {
+        AppLanguage.KAZAKH -> "Дс - Жм орташа"
+        AppLanguage.RUSSIAN -> "Пн - Пт среднее"
+        AppLanguage.ENGLISH -> "Mon - Fri Avg"
+    }
+
+    val satSunAvg: String = when (language) {
+        AppLanguage.KAZAKH -> "Сн - Жс орташа"
+        AppLanguage.RUSSIAN -> "Сб - Вс среднее"
+        AppLanguage.ENGLISH -> "Sat - Sun Avg"
+    }
+
+    val filterSpendingInterval: String = when (language) {
+        AppLanguage.KAZAKH -> "Кезеңді таңдау"
+        AppLanguage.RUSSIAN -> "Выбор периода расходов"
+        AppLanguage.ENGLISH -> "Filter Spending Interval"
+    }
+
+    val quickPresets: String = when (language) {
+        AppLanguage.KAZAKH -> "ЖЫЛДАМ ҮЛГІЛЕР"
+        AppLanguage.RUSSIAN -> "БЫСТРЫЕ ШАБЛОНЫ"
+        AppLanguage.ENGLISH -> "QUICK PRESETS"
+    }
+
+    val adjustDates: String = when (language) {
+        AppLanguage.KAZAKH -> "МЕРЗІМДІ НАҚТЫЛАУ"
+        AppLanguage.RUSSIAN -> "УКАЖИТЕ ДАТЫ"
+        AppLanguage.ENGLISH -> "ADJUST START & END DATES"
+    }
+
+    val startDate: String = when (language) {
+        AppLanguage.KAZAKH -> "Басталу күні"
+        AppLanguage.RUSSIAN -> "Дата начала"
+        AppLanguage.ENGLISH -> "Start Date"
+    }
+
+    val endDate: String = when (language) {
+        AppLanguage.KAZAKH -> "Аяқталу күні"
+        AppLanguage.RUSSIAN -> "Дата окончания"
+        AppLanguage.ENGLISH -> "End Date"
+    }
+
+    val days7: String = when (language) {
+        AppLanguage.KAZAKH -> "7 күн"
+        AppLanguage.RUSSIAN -> "7 дней"
+        AppLanguage.ENGLISH -> "7 days"
+    }
+
+    val days14: String = when (language) {
+        AppLanguage.KAZAKH -> "14 күн"
+        AppLanguage.RUSSIAN -> "14 дней"
+        AppLanguage.ENGLISH -> "14 days"
+    }
+
+    val days28: String = when (language) {
+        AppLanguage.KAZAKH -> "28 күн"
+        AppLanguage.RUSSIAN -> "28 дней"
+        AppLanguage.ENGLISH -> "28 days"
+    }
+
+    val applyWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Қолдану"
+        AppLanguage.RUSSIAN -> "Применить"
+        AppLanguage.ENGLISH -> "Apply"
+    }
+
+    val cancelWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Бас тарту"
+        AppLanguage.RUSSIAN -> "Отмена"
+        AppLanguage.ENGLISH -> "Cancel"
+    }
+    val cancel: String get() = cancelWord
+
+    val noTransactionsYet: String = when (language) {
+        AppLanguage.KAZAKH -> "Әзірге операциялар жоқ"
+        AppLanguage.RUSSIAN -> "Операций пока нет"
+        AppLanguage.ENGLISH -> "No transactions yet"
+    }
+
+    val newBadge: String = when (language) {
+        AppLanguage.KAZAKH -> "ЖАҢА"
+        AppLanguage.RUSSIAN -> "НОВАЯ"
+        AppLanguage.ENGLISH -> "NEW"
+    }
+
+    val dataManagement: String = when (language) {
+        AppLanguage.KAZAKH -> "ДЕРЕКТЕРДІ БАСҚАРУ"
+        AppLanguage.RUSSIAN -> "УПРАВЛЕНИЕ ДАННЫМИ"
+        AppLanguage.ENGLISH -> "DATA MANAGEMENT"
+    }
+
+    val aboutApp: String = when (language) {
+        AppLanguage.KAZAKH -> "ҚОЛДАНБА ТУРАЛЫ"
+        AppLanguage.RUSSIAN -> "О ПРИЛОЖЕНИИ"
+        AppLanguage.ENGLISH -> "ABOUT APP"
+    }
+
+    val customPhotoActive: String = when (language) {
+        AppLanguage.KAZAKH -> "Жеке сурет белсенді"
+        AppLanguage.RUSSIAN -> "Пользовательское фото активно"
+        AppLanguage.ENGLISH -> "Custom photo active"
+    }
+
+    val presetAvatar: String = when (language) {
+        AppLanguage.KAZAKH -> "Аватар үлгісі"
+        AppLanguage.RUSSIAN -> "Готовый аватар"
+        AppLanguage.ENGLISH -> "Preset avatar"
+    }
+
+    // Helper for category names
+    fun localizeCategory(name: String): String {
+        val trimmed = name.trim()
+        return when (language) {
+            AppLanguage.KAZAKH -> when (trimmed.lowercase()) {
+                "продукты" -> "Азық-түлік"
+                "кафе и рестораны" -> "Дәмханалар"
+                "транспорт" -> "Көлік"
+                "шопинг" -> "Сауда-саттық"
+                "коммуналка", "коммунальные услуги" -> "Коммуналдық қызмет"
+                "здоровье" -> "Денсаулық"
+                "развлечения", "развлечения и подписки" -> "Көңіл көтеру"
+                "спорт и фитнес", "спорт" -> "Спорт"
+                "связь и интернет", "связь" -> "Байланыс"
+                "образование" -> "Білім"
+                "красота и уход", "красота" -> "Сұлулық"
+                "инвестиции" -> "Инвестициялар"
+                "кэшбэк и бонусы", "кэшбэк" -> "Кэшбэк және бонустар"
+                "зарплата и доход", "зарплата", "доход" -> "Жалақы және кіріс"
+                "переводы", "переводы и финансы" -> "Аударымдар"
+                "другое" -> "Басқа"
+                else -> trimmed
+            }
+            AppLanguage.RUSSIAN -> when (trimmed.lowercase()) {
+                "продукты", "азық-түлік" -> "Продукты"
+                "кафе и рестораны", "дәмханалар" -> "Кафе и рестораны"
+                "транспорт", "көлік" -> "Транспорт"
+                "шопинг", "сауда-саттық" -> "Шопинг"
+                "коммуналка", "коммунальные услуги", "коммуналдық қызмет" -> "Коммуналка"
+                "здоровье", "денсаулық" -> "Здоровье"
+                "развлечения", "развлечения и подписки", "көңіл көтеру" -> "Развлечения"
+                "спорт и фитнес", "спорт" -> "Спорт и Фитнес"
+                "связь и интернет", "связь", "байланыс" -> "Связь и Интернет"
+                "образование", "білім" -> "Образование"
+                "красота и уход", "красота", "сұлулық" -> "Красота и Уход"
+                "инвестиции" -> "Инвестиции"
+                "кэшбэк и бонусы", "кэшбэк" -> "Кэшбэк и бонусы"
+                "зарплата и доход", "зарплата", "доход", "жалақы" -> "Зарплата и Доход"
+                "переводы", "аударымдар" -> "Переводы"
+                "другое", "басқа" -> "Другое"
+                else -> trimmed
+            }
+            AppLanguage.ENGLISH -> when (trimmed.lowercase()) {
+                "продукты", "азық-түлік" -> "Groceries"
+                "кафе и рестораны", "дәмханалар" -> "Dining Out"
+                "транспорт", "көлік" -> "Transport"
+                "шопинг", "сауда-саттық" -> "Shopping"
+                "коммуналка", "коммунальные услуги", "коммуналдық қызмет" -> "Utilities"
+                "здоровье", "денсаулық" -> "Health"
+                "развлечения", "развлечения и подписки", "көңіл көтеру" -> "Entertainment"
+                "спорт и фитнес", "спорт" -> "Sport & Fitness"
+                "связь и интернет", "связь", "байланыс" -> "Mobile & Internet"
+                "образование", "білім" -> "Education"
+                "красота и уход", "красота", "сұлулық" -> "Beauty & Care"
+                "инвестиции" -> "Investments"
+                "кэшбэк и бонусы", "кэшбэк" -> "Cashback & Bonuses"
+                "зарплата и доход", "зарплата", "доход", "жалақы" -> "Salary & Income"
+                "переводы", "аударымдар" -> "Transfers"
+                "другое", "басқа" -> "Other"
+                else -> trimmed
+            }
+        }
+    }
+}
+
+val LocalAppStrings = compositionLocalOf { AppStrings(AppLanguage.KAZAKH) }

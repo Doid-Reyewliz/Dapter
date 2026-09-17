@@ -12,6 +12,7 @@ import com.example.domain.model.BankBrand
 import com.example.domain.model.Budget
 import com.example.domain.model.CashFlowDay
 import com.example.domain.model.Category
+import com.example.domain.model.Goal
 import com.example.domain.model.CategoryDistributionItem
 import com.example.domain.model.MonthlyComparisonData
 import com.example.domain.model.RecurringFrequency
@@ -40,6 +41,11 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import android.content.Context
+import android.net.Uri
+import com.example.data.local.FinDatabase
+import com.example.domain.backup.BackupManager
+import com.example.domain.backup.BackupRestoreSummary
 
 enum class NavTab(val title: String, val icon: String) {
     DASHBOARD("Overview", "dashboard"),
@@ -69,10 +75,11 @@ data class MainUiState(
     val subcategories: List<Subcategory> = emptyList(),
     val budgets: List<Budget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
+    val goals: List<Goal> = emptyList(),
     val selectedAccountId: Long? = null,
     val selectedCategoryId: Long? = null,
     val selectedSubcategoryId: Long? = null,
-    val selectedDateRange: DateRangeFilter = DateRangeFilter.ALL_TIME,
+    val selectedDateRange: DateRangeFilter = DateRangeFilter.THIS_MONTH,
     val customDateRangeStart: Long? = null,
     val customDateRangeEnd: Long? = null,
     val searchQuery: String = "",
@@ -93,6 +100,11 @@ data class MainUiState(
     val showAddAccountDialog: Boolean = false,
     val showAddBudgetDialog: Boolean = false,
     val showAddRecurringDialog: Boolean = false,
+    val showAddGoalDialog: Boolean = false,
+    val goalToEdit: Goal? = null,
+    val showContributeGoalDialog: Boolean = false,
+    val goalToContribute: Goal? = null,
+    val isExportingCsv: Boolean = false,
     val showEditProfileDialog: Boolean = false,
     val showHeaderTypographyDialog: Boolean = false,
     val showCategoryCustomizerDialog: Boolean = false,
@@ -105,6 +117,9 @@ data class MainUiState(
     val analyticsSelectedCategoryId: Long? = null,
     val selectedDetailTransaction: Transaction? = null
 ) {
+    val appLanguage: com.example.presentation.localization.AppLanguage
+        get() = com.example.presentation.localization.AppLanguage.fromCode(userProfile.appLanguage)
+
     fun convertToKzt(amount: Double, currency: String): Double {
         val curr = currency.uppercase().trim()
         if (curr == "KZT" || curr.isEmpty()) return amount
@@ -222,6 +237,36 @@ data class MainUiState(
 
     val savingsRate: Double
         get() = if (monthlyIncome > 0) ((monthlyIncome - monthlyExpense) / monthlyIncome * 100.0).coerceIn(-100.0, 100.0) else 0.0
+
+    // Smart Financial Insights & Forecast
+    val dailyAverageSpending: Double
+        get() {
+            val cal = Calendar.getInstance()
+            val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+            return monthlyExpense / dayOfMonth
+        }
+
+    val projectedMonthlyExpense: Double
+        get() {
+            val cal = Calendar.getInstance()
+            val totalDays = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+            return dailyAverageSpending * totalDays
+        }
+
+    val monthlyExpenseDeltaPercent: Double?
+        get() {
+            val comparison = sixMonthComparison
+            val lastMonthData = comparison.getOrNull(comparison.size - 2)
+            val lastMonthExpense = lastMonthData?.expense ?: 0.0
+            if (lastMonthExpense <= 0.0) return null
+            return ((monthlyExpense - lastMonthExpense) / lastMonthExpense) * 100.0
+        }
+
+    val largestMonthlyExpense: Transaction?
+        get() = monthlyTransactions
+            .filter { it.type == TransactionType.EXPENSE }
+            .maxByOrNull { txAmountInKzt(it) }
+
 
     val categorySpendingMap: Map<Long, Double>
         get() = monthlyTransactions.filter { it.type == TransactionType.EXPENSE }
@@ -382,7 +427,8 @@ private data class RepoData(
     val categories: List<Category> = emptyList(),
     val subcategories: List<Subcategory> = emptyList(),
     val budgets: List<Budget> = emptyList(),
-    val recurringRules: List<RecurringRule> = emptyList()
+    val recurringRules: List<RecurringRule> = emptyList(),
+    val goals: List<Goal> = emptyList()
 )
 
 class MainViewModel(
@@ -422,9 +468,10 @@ class MainViewModel(
         },
         repository.allSubcategories,
         repository.allBudgets,
-        repository.allRecurringRules
-    ) { (accs, txs, cats), subs, buds, recurs ->
-        RepoData(accs, txs, cats, subs, buds, recurs)
+        repository.allRecurringRules,
+        repository.allGoals
+    ) { (accs, txs, cats), subs, buds, recurs, goals ->
+        RepoData(accs, txs, cats, subs, buds, recurs, goals)
     }
 
     val uiState: StateFlow<MainUiState> = combine(
@@ -441,6 +488,7 @@ class MainViewModel(
             subcategories = repoData.subcategories,
             budgets = repoData.budgets,
             recurringRules = repoData.recurringRules,
+            goals = repoData.goals,
             isNotificationListenerEnabled = isConnected,
             recentCapturedNotifications = recents,
             userProfile = profile
@@ -528,6 +576,31 @@ class MainViewModel(
         userProfileManager.resetHeaderConfig()
     }
 
+    fun createBackup(context: Context, onResult: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val db = FinDatabase.getInstance(context)
+            val result = BackupManager.createBackup(context, db, _uiState.value.userProfile)
+            onResult(result)
+        }
+    }
+
+    fun restoreBackup(context: Context, uri: Uri, onResult: (Result<BackupRestoreSummary>) -> Unit) {
+        viewModelScope.launch {
+            val db = FinDatabase.getInstance(context)
+            try {
+                val stream = context.contentResolver.openInputStream(uri)
+                if (stream == null) {
+                    onResult(Result.failure(Exception("Не удалось открыть файл")))
+                    return@launch
+                }
+                val result = BackupManager.restoreBackup(context, db, userProfileManager, stream)
+                onResult(result)
+            } catch (e: Exception) {
+                onResult(Result.failure(e))
+            }
+        }
+    }
+
     fun toggleAddTransactionDialog(show: Boolean) {
         _uiState.update { it.copy(showAddTransactionDialog = show) }
     }
@@ -578,6 +651,65 @@ class MainViewModel(
 
     fun toggleAddRecurringDialog(show: Boolean) {
         _uiState.update { it.copy(showAddRecurringDialog = show) }
+    }
+
+    fun toggleAddGoalDialog(show: Boolean, goal: Goal? = null) {
+        _uiState.update { it.copy(showAddGoalDialog = show, goalToEdit = goal) }
+    }
+
+    fun toggleContributeGoalDialog(show: Boolean, goal: Goal? = null) {
+        _uiState.update { it.copy(showContributeGoalDialog = show, goalToContribute = goal) }
+    }
+
+    fun saveGoal(goal: Goal) {
+        viewModelScope.launch {
+            if (goal.id == 0L) {
+                repository.insertGoal(goal)
+                showNotificationMessage("Создана цель: ${goal.title}")
+            } else {
+                repository.updateGoal(goal)
+                showNotificationMessage("Обновлена цель: ${goal.title}")
+            }
+            toggleAddGoalDialog(false)
+        }
+    }
+
+    fun deleteGoal(goalId: Long) {
+        viewModelScope.launch {
+            repository.deleteGoal(goalId)
+            showNotificationMessage("Цель удалена")
+        }
+    }
+
+    fun contributeToGoal(goalId: Long, amount: Double, sourceAccountId: Long?, note: String = "") {
+        viewModelScope.launch {
+            repository.contributeToGoal(goalId, amount, sourceAccountId, note)
+            toggleContributeGoalDialog(false)
+            showNotificationMessage("Внесено ${amount.toInt()} ₸ в копилку")
+        }
+    }
+
+    fun exportTransactionsToCsv(context: android.content.Context) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExportingCsv = true) }
+            val state = uiState.value
+            val accountsMap = state.accounts.associateBy { it.id }
+            val categoriesMap = state.categories.associateBy { it.id }
+            val subcategoriesMap = state.subcategories.associateBy { it.id }
+            val success = com.example.domain.export.CsvExporter.exportAndShare(
+                context = context,
+                transactions = state.transactions,
+                accounts = accountsMap,
+                categories = categoriesMap,
+                subcategories = subcategoriesMap
+            )
+            _uiState.update {
+                it.copy(
+                    isExportingCsv = false,
+                    userNotificationMessage = if (success) "Экспорт сформирован" else "Ошибка при создании CSV"
+                )
+            }
+        }
     }
 
     fun toggleCategoryCustomizerDialog(show: Boolean, category: Category? = null) {
@@ -922,6 +1054,17 @@ class MainViewModel(
             repository.insertAccount(acc)
             toggleAddAccountDialog(false)
             showNotificationMessage("Account '${acc.name}' added")
+        }
+    }
+
+    fun deleteAccount(accountId: Long) {
+        viewModelScope.launch {
+            val account = repository.getAllAccountsSync().find { it.id == accountId }
+            repository.deleteAccount(accountId)
+            if (_uiState.value.selectedAccountId == accountId) {
+                _uiState.update { it.copy(selectedAccountId = null) }
+            }
+            showNotificationMessage("Account '${account?.name ?: ""}' deleted")
         }
     }
 
@@ -1345,6 +1488,10 @@ class MainViewModel(
 
     fun setThemeMode(mode: String) {
         userProfileManager.setThemeMode(mode)
+    }
+
+    fun setAppLanguage(language: com.example.presentation.localization.AppLanguage) {
+        userProfileManager.setAppLanguage(language.code)
     }
 
     fun toggleDarkMode(currentIsDark: Boolean) {

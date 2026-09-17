@@ -8,6 +8,7 @@ import androidx.room.Update
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.GoalEntity
 import com.example.data.local.entity.RecurringRuleEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
@@ -39,6 +40,9 @@ interface AccountDao {
 
     @Query("UPDATE accounts SET balance = balance + :amount WHERE id = :id")
     suspend fun updateBalance(id: Long, amount: Double)
+
+    @Query("UPDATE accounts SET balance = :newBalance WHERE id = :id")
+    suspend fun setAccountBalance(id: Long, newBalance: Double)
 }
 
 @Dao
@@ -172,8 +176,14 @@ interface BudgetDao {
     @Query("SELECT * FROM budgets")
     fun getAllBudgets(): Flow<List<BudgetEntity>>
 
+    @Query("SELECT * FROM budgets")
+    suspend fun getAllBudgetsSync(): List<BudgetEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBudget(budget: BudgetEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBudgets(budgets: List<BudgetEntity>)
 
     @Update
     suspend fun updateBudget(budget: BudgetEntity)
@@ -217,3 +227,34 @@ interface UserSettingsDao {
     @Query("DELETE FROM user_settings")
     suspend fun clearSettings()
 }
+
+@Dao
+interface GoalDao {
+    @Query("SELECT * FROM goals ORDER BY isCompleted ASC, id DESC")
+    fun getAllGoals(): Flow<List<GoalEntity>>
+
+    @Query("SELECT * FROM goals ORDER BY isCompleted ASC, id DESC")
+    suspend fun getAllGoalsSync(): List<GoalEntity>
+
+    @Query("SELECT * FROM goals WHERE id = :id LIMIT 1")
+    suspend fun getGoalById(id: Long): GoalEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGoal(goal: GoalEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGoals(goals: List<GoalEntity>)
+
+    @Update
+    suspend fun updateGoal(goal: GoalEntity)
+
+    @Query("UPDATE goals SET currentAmount = currentAmount + :amount, isCompleted = CASE WHEN (currentAmount + :amount) >= targetAmount THEN 1 ELSE 0 END WHERE id = :id")
+    suspend fun addContribution(id: Long, amount: Double)
+
+    @Query("DELETE FROM goals WHERE id = :id")
+    suspend fun deleteGoalById(id: Long)
+
+    @Query("DELETE FROM goals")
+    suspend fun deleteAllGoals()
+}
+

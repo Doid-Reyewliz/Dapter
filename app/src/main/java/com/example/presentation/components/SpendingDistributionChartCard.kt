@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.CategoryDistributionItem
+import com.example.presentation.localization.LocalAppStrings
 import com.example.ui.theme.ExpenseRose
 import java.util.Locale
 
@@ -73,6 +74,7 @@ fun SpendingDistributionChartCard(
     modifier: Modifier = Modifier
 ) {
     val tactile = rememberTactileFeedback()
+    val strings = LocalAppStrings.current
     val selectedItem = items.firstOrNull { it.categoryId == selectedCategoryId }
 
     BentoCard(
@@ -95,7 +97,7 @@ fun SpendingDistributionChartCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "SPENDING DISTRIBUTION",
+                            text = strings.distribution,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.2.sp
@@ -111,7 +113,7 @@ fun SpendingDistributionChartCard(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "$monthLabel Breakdown",
+                        text = "$monthLabel • ${strings.categoryBreakdown.lowercase()}",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -164,7 +166,7 @@ fun SpendingDistributionChartCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No recorded expenses in $monthLabel",
+                        text = strings.noExpenseDataForPeriod(monthLabel),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -227,7 +229,7 @@ fun SpendingDistributionChartCard(
                     ) {
                         if (selectedItem != null) {
                             Text(
-                                text = selectedItem.categoryName.take(16),
+                                text = strings.localizeCategory(selectedItem.categoryName).take(18),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
@@ -248,7 +250,7 @@ fun SpendingDistributionChartCard(
                             )
                         } else {
                             Text(
-                                text = "TOTAL SPENT",
+                                text = strings.totalSpent,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp,
@@ -263,7 +265,7 @@ fun SpendingDistributionChartCard(
                                 color = ExpenseRose
                             )
                             Text(
-                                text = "Tap segment",
+                                text = strings.tapSegment,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -355,7 +357,7 @@ fun SpendingDistributionChartCard(
                                             )
                                         }
                                         Text(
-                                            text = item.categoryName,
+                                            text = strings.localizeCategory(item.categoryName),
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -381,7 +383,7 @@ fun SpendingDistributionChartCard(
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
                                             Text(
-                                                text = "Monthly Share",
+                                                text = strings.monthlyShare,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -400,12 +402,12 @@ fun SpendingDistributionChartCard(
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
                                             Text(
-                                                text = "Transactions",
+                                                text = strings.transactionsLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Text(
-                                                text = "${item.transactionCount} entries",
+                                                text = "${item.transactionCount} ${strings.entriesLabel}",
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
@@ -419,7 +421,7 @@ fun SpendingDistributionChartCard(
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
                                             Text(
-                                                text = "Avg / Tx",
+                                                text = strings.avgPerTx,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -495,14 +497,14 @@ fun SpendingDistributionChartCard(
                                     }
                                     Column {
                                         Text(
-                                            text = item.categoryName,
+                                            text = strings.localizeCategory(item.categoryName),
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "${item.transactionCount} txs • avg ${formatKzt(item.averageAmount)}",
+                                            text = "${item.transactionCount} ${strings.entriesLabel} • ${strings.avgLabel.lowercase()} ${formatKzt(item.averageAmount)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

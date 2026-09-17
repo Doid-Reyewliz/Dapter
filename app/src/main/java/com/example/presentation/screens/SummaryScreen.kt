@@ -78,12 +78,20 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.text.style.TextOverflow
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 import com.example.presentation.components.CategoryVisualRegistry
+import com.example.presentation.components.M3ExpressiveColumnBarChart
+import com.example.presentation.components.M3ExpressiveWeeklyRhythmChart
+import com.example.presentation.components.DapterPageHeader
+import com.example.presentation.components.UqypPageHeader
+import com.example.presentation.localization.AppStrings
+import com.example.presentation.localization.LocalAppStrings
 
 // Palette for Recharts/D3 Donut slices fallback
 private val ChartSliceColors = listOf(
@@ -101,13 +109,22 @@ private val ChartSliceColors = listOf(
     Color(0xFF8D6E63)  // Brown
 )
 
-enum class SummaryDistributionPeriod(val label: String) {
-    THIS_MONTH("Этот месяц"),
-    LAST_MONTH("Прошлый месяц"),
-    LAST_30_DAYS("30 дней"),
-    LAST_90_DAYS("90 дней"),
-    THIS_YEAR("Этот год"),
-    ALL_TIME("Все время")
+enum class SummaryDistributionPeriod {
+    THIS_MONTH,
+    LAST_MONTH,
+    LAST_30_DAYS,
+    LAST_90_DAYS,
+    THIS_YEAR,
+    ALL_TIME;
+
+    fun localized(strings: AppStrings): String = when (this) {
+        THIS_MONTH -> strings.thisMonth
+        LAST_MONTH -> strings.lastMonth
+        LAST_30_DAYS -> strings.last30Days
+        LAST_90_DAYS -> strings.last90Days
+        THIS_YEAR -> strings.thisYear
+        ALL_TIME -> strings.allTime
+    }
 }
 
 data class CategorySpendingSlice(
@@ -128,21 +145,29 @@ fun SummaryScreen(
     onOpenCategoryCustomizer: ((Category?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
+    var selectedAccountId by remember { mutableStateOf<Long?>(null) }
     var chartMode by remember { mutableStateOf(0) } // 0: Donut / Circular, 1: Bar Chart
     var selectedPeriod by remember { mutableStateOf(SummaryDistributionPeriod.THIS_MONTH) }
 
-    // Filtered expenses for the current month
-    val currentMonthKey = remember {
-        SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
+    // Filter all transactions by selected account
+    val filteredAllTransactions = remember(state.transactions, selectedAccountId) {
+        if (selectedAccountId == null) state.transactions
+        else state.transactions.filter { it.accountId == selectedAccountId }
     }
-    val currentMonthFormatted = remember {
-        SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date())
+
+    // Filtered expenses for the current month
+    val currentMonthFormatted = remember(strings.language) {
+        val cal = Calendar.getInstance()
+        val monthName = strings.monthsFull.getOrElse(cal.get(Calendar.MONTH)) { "" }
+        val year = cal.get(Calendar.YEAR)
+        "$monthName $year"
     }
 
     val totalCategories = remember(state.categories) { state.categories.associateBy { it.id } }
 
-    val periodExpenses = remember(state.transactions, selectedPeriod) {
+    val periodExpenses = remember(filteredAllTransactions, selectedPeriod) {
         val (startTime, endTime) = when (selectedPeriod) {
             SummaryDistributionPeriod.THIS_MONTH -> {
                 val cal = Calendar.getInstance().apply {
@@ -185,9 +210,41 @@ fun SummaryScreen(
             }
             SummaryDistributionPeriod.ALL_TIME -> Pair(0L, Long.MAX_VALUE)
         }
-        state.transactions.filter { tx ->
+        filteredAllTransactions.filter { tx ->
             tx.type == TransactionType.EXPENSE && tx.timestamp in startTime..endTime
         }
+    }
+
+    // Dynamic cash flow days calculated for filtered transactions
+    val activeCashFlowDays = remember(filteredAllTransactions, state.exchangeRates) {
+        val days = mutableListOf<com.example.domain.model.CashFlowDay>()
+        val dateFormat = SimpleDateFormat("dd.MM", Locale.getDefault())
+        for (i in 27 downTo 0) {
+            val targetCal = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, -i)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val startMs = targetCal.timeInMillis
+            val endMs = startMs + 86400000L
+
+            val dayTxs = filteredAllTransactions.filter { it.timestamp in startMs until endMs }
+            val inc = dayTxs.filter { it.type == TransactionType.INCOME }.sumOf { state.txAmountInKzt(it) }
+            val exp = dayTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { state.txAmountInKzt(it) }
+
+            days.add(
+                com.example.domain.model.CashFlowDay(
+                    dateString = dateFormat.format(targetCal.time),
+                    dayOfMonth = targetCal.get(Calendar.DAY_OF_MONTH),
+                    income = inc,
+                    expense = exp,
+                    netFlow = inc - exp
+                )
+            )
+        }
+        days
     }
 
     val totalExpense = remember(periodExpenses, state.exchangeRates) {
@@ -205,7 +262,7 @@ fun SummaryScreen(
     }
 
     // Calculate slices with angles for D3/Recharts-like radial rendering
-    val slices = remember(spendingByCategory, totalExpense, totalCategories) {
+    val slices = remember(spendingByCategory, totalExpense, totalCategories, strings.language) {
         if (totalExpense <= 0.0) emptyList()
         else {
             var accumulatedAngle = -90f // Start from top
@@ -216,9 +273,10 @@ fun SummaryScreen(
                     val sweep = ratio * 360f
                     val category = totalCategories[entry.key]
                     val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
+                    val rawName = category?.name ?: "Category #${entry.key}"
                     val slice = CategorySpendingSlice(
                         categoryId = entry.key,
-                        name = category?.name ?: "Category #${entry.key}",
+                        name = strings.localizeCategory(rawName),
                         amount = entry.value,
                         ratio = ratio,
                         sweepAngle = sweep,
@@ -257,35 +315,10 @@ fun SummaryScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Spacer(modifier = Modifier.height(4.dp))
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            DapterPageHeader(
+                title = strings.navAnalytics,
+                subtitle = currentMonthFormatted
             ) {
-                Column {
-                    Text(
-                        text = "MONTHLY ANALYTICS",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 2.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Spending Summary",
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.5).sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
                 // Month Chip
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -313,6 +346,69 @@ fun SummaryScreen(
             }
         }
 
+        // Account Filter Chips (View by specific account or all)
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = selectedAccountId == null,
+                    onClick = { selectedAccountId = null },
+                    label = {
+                        Text(
+                            text = when (strings.language) {
+                                com.example.presentation.localization.AppLanguage.KAZAKH -> "Барлық шоттар"
+                                com.example.presentation.localization.AppLanguage.RUSSIAN -> "Все счета"
+                                com.example.presentation.localization.AppLanguage.ENGLISH -> "All Accounts"
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selectedAccountId == null) FontWeight.Bold else FontWeight.Medium
+                            )
+                        )
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                )
+
+                state.accounts.forEach { account ->
+                    val isSelected = selectedAccountId == account.id
+                    val accColor = try { Color(android.graphics.Color.parseColor(account.colorHex)) } catch (e: Exception) { MaterialTheme.colorScheme.primary }
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { selectedAccountId = account.id },
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(accColor)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = account.name,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    )
+                }
+            }
+        }
+
         // Key Metrics 3-Card Bento Row
         item {
             Row(
@@ -327,7 +423,7 @@ fun SummaryScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "TOTAL SPENT",
+                            text = strings.totalSpent,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -347,7 +443,7 @@ fun SummaryScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${slices.size} categories",
+                            text = "${slices.size} ${strings.categoriesLabel}",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -362,7 +458,7 @@ fun SummaryScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "DAILY AVERAGE",
+                            text = strings.averageDailyExpense.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -382,7 +478,7 @@ fun SummaryScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Day $daysElapsed of month",
+                            text = strings.dayOfMonthElapsed(daysElapsed),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -397,7 +493,7 @@ fun SummaryScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "TOP EXPENSE",
+                            text = strings.topExpense,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -407,7 +503,7 @@ fun SummaryScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = topSlice?.name?.split(" ")?.firstOrNull() ?: "None",
+                            text = topSlice?.name?.split(" ")?.firstOrNull() ?: "-",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 16.sp
@@ -417,7 +513,7 @@ fun SummaryScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${((topSlice?.ratio ?: 0f) * 100).toInt()}% of total",
+                            text = strings.percentOfTotal(((topSlice?.ratio ?: 0f) * 100).toInt()),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -426,11 +522,27 @@ fun SummaryScreen(
             }
         }
 
+        // Material 3 Expressive Column Bar Chart (Peak Day Highlight & Dashed AVG Reference Line)
+        item {
+            M3ExpressiveColumnBarChart(
+                days = activeCashFlowDays,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // Material 3 Expressive Weekly Rhythm Chart (Image 1 inspired 7-Day Rows & Weekday vs Weekend Ratio)
+        item {
+            M3ExpressiveWeeklyRhythmChart(
+                days = activeCashFlowDays,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         // Recharts-style Summary Chart Visualizing Daily Spending Habits
         item {
             DailySpendingHabitsChartCard(
-                cashFlowDays = state.cashFlowDays,
-                allTransactions = state.transactions,
+                cashFlowDays = activeCashFlowDays,
+                allTransactions = filteredAllTransactions,
                 exchangeRates = state.exchangeRates,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -451,7 +563,7 @@ fun SummaryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "DISTRIBUTION",
+                            text = strings.distribution,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.2.sp
@@ -504,12 +616,12 @@ fun SummaryScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        SummaryDistributionPeriod.values().forEach { period ->
+                        SummaryDistributionPeriod.entries.forEach { period ->
                             val isSelected = selectedPeriod == period
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { selectedPeriod = period },
-                                label = { Text(period.label, fontSize = 12.sp) },
+                                label = { Text(period.localized(strings), fontSize = 12.sp) },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -529,7 +641,7 @@ fun SummaryScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "No recorded expense data for ${selectedPeriod.label.lowercase()}.",
+                                text = strings.noExpenseDataForPeriod(selectedPeriod.localized(strings)),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -567,7 +679,7 @@ fun SummaryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "CATEGORY BREAKDOWN",
+                    text = strings.categoryBreakdown,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp
@@ -591,13 +703,13 @@ fun SummaryScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
-                                    contentDescription = "Add Category",
+                                    contentDescription = strings.addWord,
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = "Add",
+                                    text = strings.addWord,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold
                                     ),
@@ -608,7 +720,7 @@ fun SummaryScreen(
                     }
                     if (selectedCategoryId != null) {
                         Text(
-                            text = "Reset Filter",
+                            text = strings.resetFilter,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
@@ -632,8 +744,13 @@ fun SummaryScreen(
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        val emptyCategoryMsg = when (strings.language) {
+                            com.example.presentation.localization.AppLanguage.KAZAKH -> "Санаттар бойынша бөліністі көру үшін операциялар қосыңыз."
+                            com.example.presentation.localization.AppLanguage.RUSSIAN -> "Добавьте операции, чтобы увидеть распределение по категориям."
+                            com.example.presentation.localization.AppLanguage.ENGLISH -> "Add transactions to see category distribution."
+                        }
                         Text(
-                            text = "Add transactions to see category distribution.",
+                            text = emptyCategoryMsg,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -706,7 +823,7 @@ fun SummaryScreen(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "$txCount transaction${if (txCount != 1) "s" else ""}",
+                                        text = "$txCount ${strings.totalTxCount}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.outline
                                     )
@@ -773,6 +890,7 @@ fun RechartsDonutChart(
     onSliceSelect: (Long?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val selectedSlice = slices.firstOrNull { it.categoryId == selectedCategoryId }
 
     val animationProgress = remember { Animatable(0f) }
@@ -791,49 +909,46 @@ fun RechartsDonutChart(
     ) {
         Canvas(
             modifier = Modifier
-                .size(240.dp)
-                .pointerInput(slices) {
+                .fillMaxSize()
+                .pointerInput(slices, selectedCategoryId) {
                     detectTapGestures { tapOffset ->
+                        val strokeWidthSelected = 38.dp.toPx()
+                        val chartDiameter = min(size.width, size.height) - strokeWidthSelected - 16.dp.toPx()
+                        val radius = chartDiameter / 2f
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val dx = tapOffset.x - center.x
                         val dy = tapOffset.y - center.y
                         val distance = sqrt(dx * dx + dy * dy)
+                        val innerRadius = radius - strokeWidthSelected / 2f - 12.dp.toPx()
+                        val outerRadius = radius + strokeWidthSelected / 2f + 12.dp.toPx()
 
-                        val radius = size.width / 2f
-                        val innerHoleRadius = radius * 0.62f
-
-                        if (distance in innerHoleRadius..radius) {
+                        if (distance in innerRadius..outerRadius) {
                             var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                             if (angle < -90f) angle += 360f
-                            // Adjust to match our start angle at -90deg
-                            val normalizedAngle = (angle + 90f) % 360f
 
-                            var currentAngle = 0f
-                            for (slice in slices) {
-                                if (normalizedAngle in currentAngle..(currentAngle + slice.sweepAngle)) {
-                                    onSliceSelect(if (selectedCategoryId == slice.categoryId) null else slice.categoryId)
-                                    return@detectTapGestures
-                                }
-                                currentAngle += slice.sweepAngle
+                            val clickedSlice = slices.find { slice ->
+                                angle >= slice.startAngle && angle < (slice.startAngle + slice.sweepAngle)
                             }
-                        } else if (distance < innerHoleRadius) {
-                            // Tapped center resets selection
-                            onSliceSelect(null)
+                            if (clickedSlice != null) {
+                                onSliceSelect(if (clickedSlice.categoryId == selectedCategoryId) null else clickedSlice.categoryId)
+                            }
                         }
                     }
                 }
         ) {
-            val strokeWidthNormal = 32.dp.toPx()
-            val strokeWidthSelected = 40.dp.toPx()
-            val arcSize = size.width - strokeWidthSelected
-            val topLeftOffset = strokeWidthSelected / 2f
+            val strokeWidthNormal = 28.dp.toPx()
+            val strokeWidthSelected = 38.dp.toPx()
+            val chartDiameter = min(size.width, size.height) - strokeWidthSelected - 16.dp.toPx()
+            val centerX = size.width / 2f
+            val centerY = size.height / 2f
+            val topLeft = Offset(centerX - chartDiameter / 2f, centerY - chartDiameter / 2f)
 
             slices.forEach { slice ->
                 val isSelected = selectedCategoryId == slice.categoryId
                 val stroke = if (isSelected) strokeWidthSelected else strokeWidthNormal
                 val animatedSweep = (slice.sweepAngle - 2f).coerceAtLeast(0.1f) * animationProgress.value
 
-                // Draw Slice Arc
+                // Draw Slice Arc perfectly concentric and centered
                 drawArc(
                     color = if (selectedCategoryId != null && !isSelected)
                         slice.color.copy(alpha = 0.3f)
@@ -842,8 +957,8 @@ fun RechartsDonutChart(
                     startAngle = slice.startAngle + 1f,
                     sweepAngle = animatedSweep,
                     useCenter = false,
-                    topLeft = Offset(topLeftOffset, topLeftOffset),
-                    size = Size(arcSize, arcSize),
+                    topLeft = topLeft,
+                    size = Size(chartDiameter, chartDiameter),
                     style = Stroke(width = stroke, cap = StrokeCap.Round)
                 )
             }
@@ -853,7 +968,7 @@ fun RechartsDonutChart(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .padding(horizontal = 32.dp)
+                .padding(horizontal = 48.dp)
                 .clickable { onSliceSelect(null) }
         ) {
             if (selectedSlice != null) {
@@ -861,27 +976,29 @@ fun RechartsDonutChart(
                     text = selectedSlice.name,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = selectedSlice.color,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = formatKzt(selectedSlice.amount),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, fontSize = 20.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${(selectedSlice.ratio * 100).toInt()}% of total",
+                    text = strings.percentOfTotal(((selectedSlice.ratio * 100).toInt())),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline
                 )
             } else {
                 Text(
-                    text = "TOTAL EXPENSES",
+                    text = strings.totalSpent,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
-                        fontSize = 10.sp
+                        fontSize = 11.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -892,11 +1009,12 @@ fun RechartsDonutChart(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 20.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Tap a slice to inspect",
+                    text = strings.tapSegment,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.outline
                 )
