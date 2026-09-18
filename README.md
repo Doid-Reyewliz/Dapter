@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="ic_dapter_logo.png" width="128" alt="FinFlow / Dapter Logo" />
+  <img src="ic_dapter_logo.png" width="128" alt="Dapter Logo" />
 </p>
 
-<h1 align="center">FinFlow (Dapter)</h1>
+<h1 align="center">Dapter</h1>
 
 <p align="center">
   <b>100% автономное, приватное приложение для учета личных финансов и бюджетирования на Android</b><br/>
