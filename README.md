@@ -21,16 +21,16 @@
 
 ## 📖 О проекте
 
-**FinFlow** (рабочее название модуля: *Dapter*) — это современное Android-приложение для управления персональными финансами, созданное с фокусом на **абсолютную приватность данных** и удобство пользователей в Казахстане и странах Центральной Азии.
+**Dapter** — это современное Android-приложение для управления персональными финансами, созданное с фокусом на **абсолютную приватность данных** и удобство пользователей в Казахстане и странах Центральной Азии.
 
-В отличие от большинства популярных финансовых приложений, FinFlow **не требует регистрации, не имеет облачного бэкенда и не собирает телеметрию**. Все финансовые операции, балансы счетов и выписки хранятся **исключительно локально на вашем устройстве**.
+В отличие от большинства популярных финансовых приложений, Dapter **не требует регистрации, не имеет облачного бэкенда и не собирает телеметрию**. Все финансовые операции, балансы счетов и выписки хранятся **исключительно локально на вашем устройстве**.
 
 Приложение черпает вдохновение из передового дизайна **Monekin**, объединяя минималистичную эстетику **Material 3 Expressive** и интерактивные **Bento Grid** аналитические карточки.
 
 ---
 
 <p align="center">
-  <img src="tx_captured_live.png" width="380" alt="FinFlow Live Notification Capture" />
+  <img src="tx_captured_live.png" width="380" alt="Dapter Live Notification Capture" />
   <br/>
   <i>Автоматический перехват и мгновенная категоризация транзакции в реальном времени</i>
 </p>
@@ -125,7 +125,7 @@ app/src/main/java/com/example/
 │   ├── notification/
 │   │   ├── BankNotificationExtractor.kt      # Движок парсинга push-уведомлений банков
 │   │   ├── BankNotificationService.kt        # NotificationListenerService реализация
-│   │   ├── FinFlowForegroundService.kt       # Постоянный фоновый сервис мониторинга
+│   │   ├── DapterForegroundService.kt       # Постоянный фоновый сервис мониторинга
 │   │   ├── BootReceiver.kt                   # Автозапуск службы после перезагрузки
 │   │   └── NotificationHelper.kt             # Локальные системные уведомления
 │   └── repository/
@@ -161,8 +161,8 @@ app/src/main/java/com/example/
 
 ```bash
 # Клонирование репозитория
-git clone https://github.com/Doid-Reyewliz/FinFlow.git
-cd FinFlow
+git clone https://github.com/Doid-Reyewliz/Dapter.git
+cd Dapter
 
 # Сборка Debug APK
 ./gradlew assembleDebug
@@ -175,7 +175,7 @@ cd FinFlow
 1. Установите собранный APK на телефон.
 2. При первом открытии перейдите в раздел **«Банки»** или **«Настройки»**.
 3. Нажмите кнопку **«Включить перехват уведомлений»** и предоставьте приложению доступ к уведомлениям в настройках Android (`Notification Listener Access`).
-4. Для предотвращения остановки службы системой энергосбережения отключите оптимизацию батареи для FinFlow (*Настройки -> Приложения -> FinFlow -> Батарея -> Без ограничений*).
+4. Для предотвращения остановки службы системой энергосбережения отключите оптимизацию батареи для Dapter (*Настройки -> Приложения -> Dapter -> Батарея -> Без ограничений*).
 
 ---
 
@@ -189,7 +189,7 @@ cd FinFlow
 
 ## 🌐 English Summary
 
-**FinFlow** is a 100% offline, privacy-focused personal finance and budgeting Android application built with **Jetpack Compose** and **Material 3 Expressive**.
+**Dapter** is a 100% offline, privacy-focused personal finance and budgeting Android application built with **Jetpack Compose** and **Material 3 Expressive**.
 
 ### Highlights:
 - **Zero Cloud & Zero Telemetry**: All data stays on the user's phone in a local SQLite/Room database.
