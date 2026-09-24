@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.formatKzt
 import java.io.InputStream
+import java.io.ByteArrayInputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,6 +68,8 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -111,6 +115,9 @@ import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.KaspiRed
 import com.example.ui.theme.createHeaderTextStyle
 
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Schedule
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -134,6 +141,10 @@ fun SettingsScreen(
     onExportTransactionsToCsv: (android.content.Context) -> Unit = {},
     onCreateBackup: (android.content.Context, (Result<String>) -> Unit) -> Unit = { _, _ -> },
     onRestoreBackup: (android.content.Context, Uri, (Result<com.example.domain.backup.BackupRestoreSummary>) -> Unit) -> Unit = { _, _, _ -> },
+    onUpdateTimeCostSettings: (hourlyRate: Double, monthlyIncome: Double, workingHoursPerWeek: Int, enabled: Boolean) -> Unit = { _, _, _, _ -> },
+    onUpdateSmartRoundUpSettings: (enabled: Boolean, step: Int, targetGoalId: Long?) -> Unit = { _, _, _ -> },
+    onTransferRoundUpToGoal: (targetGoalId: Long, sourceAccountId: Long) -> Unit = { _, _ -> },
+    onAutoRecategorize: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -154,20 +165,20 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             try {
-                val stream = context.contentResolver.openInputStream(uri)
-                if (stream != null) {
-                    var fileName = "statement.pdf"
-                    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                        val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (nameIdx != -1 && cursor.moveToFirst()) {
-                            fileName = cursor.getString(nameIdx) ?: fileName
-                        }
+                var fileName = "statement.pdf"
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx != -1 && cursor.moveToFirst()) {
+                        fileName = cursor.getString(nameIdx) ?: fileName
                     }
-                    tactile.onClick()
-                    onParseStatementFile(stream, fileName)
                 }
-            } catch (e: Exception) {
-                // Ignore or log
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    tactile.onClick()
+                    onParseStatementFile(ByteArrayInputStream(bytes), fileName)
+                }
+            } catch (t: Throwable) {
+                t.printStackTrace()
             }
         }
     }
@@ -345,12 +356,6 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = strings.currentLanguageSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
 
@@ -437,15 +442,6 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (state.userProfile.useDynamicColor)
-                                strings.dynamicColorsSubtitle
-                            else
-                                "Off: Dapter Sky Blue",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
 
                     Switch(
@@ -507,16 +503,6 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = when (state.userProfile.themeMode) {
-                                    "DARK" -> "Dark Obsidian canvas active"
-                                    "LIGHT" -> "Light Sky Blue canvas active"
-                                    else -> "Following system appearance (${if (isSystemInDarkTheme()) "Dark" else "Light"})"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
 
@@ -568,7 +554,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "MANAGE CATEGORIES",
-                        style = MaterialTheme.typography.labelSmall.copy(
+                        style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 2.sp
                         ),
@@ -582,8 +568,6 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("settings_open_categories_btn")
                     ) {
-                        Text("Управление", style = MaterialTheme.typography.labelSmall)
-                        Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = null,
@@ -609,39 +593,9 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Категории и правила выписок",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Редактирование, ключевые слова и массовая замена транзакций",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Открыть страницу категорий",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = "Нажмите на категорию или откройте полную страницу:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -662,13 +616,13 @@ fun SettingsScreen(
                                 modifier = Modifier.testTag("settings_cat_${category.id}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(26.dp)
+                                            .size(24.dp)
                                             .clip(CircleShape)
                                             .background(catColor.copy(alpha = 0.18f)),
                                         contentAlignment = Alignment.Center
@@ -700,10 +654,10 @@ fun SettingsScreen(
         }
 
 
-        // Section: Currency Exchange Rates (Item 13)
+        // Section: Behavioral FinTech (Time-Cost Lens & Smart Round-Up)
         item {
             Text(
-                text = "CURRENCY EXCHANGE RATES",
+                text = "ПОВЕДЕНЧЕСКИЙ ФИНТЕХ",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.2.sp
@@ -716,98 +670,421 @@ fun SettingsScreen(
         item {
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerSize = 26.dp,
+                cornerSize = 24.dp,
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
+                    // Feature 7: Time-Cost Lens
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Exchange Rates to KZT",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            val updateText = if (state.exchangeRatesLastUpdated > 0L) {
-                                val sdf = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
-                                "Updated: ${sdf.format(Date(state.exchangeRatesLastUpdated))}"
-                            } else {
-                                "Offline baseline cache"
-                            }
-                            Text(
-                                text = updateText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                tactile.onClick()
-                                onRefreshCurrencyRates()
-                            },
-                            enabled = !state.isRefreshingRates,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        ) {
-                            if (state.isRefreshingRates) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Refresh currency rates",
+                                    imageVector = Icons.Default.Schedule,
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Линза времени (Time-Cost Lens)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Показывать цену в часах вашей работы",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = state.userProfile.enableTimeCostLens,
+                            onCheckedChange = { isChecked ->
+                                onUpdateTimeCostSettings(
+                                    state.userProfile.hourlyRate,
+                                    state.userProfile.monthlyIncome,
+                                    state.userProfile.workingHoursPerWeek,
+                                    isChecked
+                                )
+                            }
+                        )
+                    }
+
+                    if (state.userProfile.enableTimeCostLens) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            var monthlyIncomeInput by remember(state.userProfile.monthlyIncome) {
+                                mutableStateOf(if (state.userProfile.monthlyIncome > 0) state.userProfile.monthlyIncome.toInt().toString() else "")
+                            }
+                            var hoursInput by remember(state.userProfile.workingHoursPerWeek) {
+                                mutableStateOf(state.userProfile.workingHoursPerWeek.toString())
+                            }
+
+                            OutlinedTextField(
+                                value = monthlyIncomeInput,
+                                onValueChange = {
+                                    monthlyIncomeInput = it
+                                    val income = it.toDoubleOrNull() ?: 0.0
+                                    val hours = hoursInput.toIntOrNull() ?: 40
+                                    onUpdateTimeCostSettings(0.0, income, hours, true)
+                                },
+                                label = { Text("Доход в мес (₸)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.2f)
+                            )
+
+                            OutlinedTextField(
+                                value = hoursInput,
+                                onValueChange = {
+                                    hoursInput = it
+                                    val hours = it.toIntOrNull() ?: 40
+                                    val income = monthlyIncomeInput.toDoubleOrNull() ?: 0.0
+                                    onUpdateTimeCostSettings(0.0, income, hours, true)
+                                },
+                                label = { Text("Часов в нед") },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.8f)
+                            )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
 
-                    // Grid of rates
-                    val mainCurrencies = listOf("USD", "EUR", "RUB", "CNY", "GBP")
-                    FlowRow(
+                    // Feature 10: Smart Round-Up
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        mainCurrencies.forEach { curr ->
-                            val rate = state.exchangeRates[curr] ?: com.example.data.currency.CurrencyRateService.DEFAULT_RATES[curr] ?: 1.0
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                                Icon(
+                                    imageVector = Icons.Default.Savings,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Умное округление (Smart Round-Up)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Автонакопление сдачи со всех банков в цель",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = state.userProfile.enableSmartRoundUp,
+                            onCheckedChange = { isChecked ->
+                                onUpdateSmartRoundUpSettings(
+                                    isChecked,
+                                    state.userProfile.roundUpStep,
+                                    state.userProfile.roundUpTargetGoalId
+                                )
+                            }
+                        )
+                    }
+
+                    if (state.userProfile.enableSmartRoundUp) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Шаг округления:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(100, 500, 1000).forEach { step ->
+                                FilterChip(
+                                    selected = state.userProfile.roundUpStep == step,
+                                    onClick = {
+                                        onUpdateSmartRoundUpSettings(true, step, state.userProfile.roundUpTargetGoalId)
+                                    },
+                                    label = { Text("до $step ₸") }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
                                     Text(
-                                        text = curr,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        text = "Накоплено сдачи:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "${state.userProfile.virtualRoundUpSaved.toInt()} ₸",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                         color = MaterialTheme.colorScheme.primary
                                     )
-                                    Text(
-                                        text = "≈ ${String.format(Locale.US, "%.2f", rate)} ₸",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                }
+                                val primaryGoal = state.goals.firstOrNull { it.id == state.userProfile.roundUpTargetGoalId }
+                                    ?: state.goals.firstOrNull { !it.isCompleted }
+                                val primaryAccount = state.accounts.firstOrNull()
+                                if (primaryGoal != null && primaryAccount != null && state.userProfile.virtualRoundUpSaved > 0) {
+                                    Button(
+                                        onClick = {
+                                            onTransferRoundUpToGoal(primaryGoal.id, primaryAccount.id)
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text(strings.btnTransferToGoal(primaryGoal.title.take(10)))
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+
+//        // Section: Automatic Bank Integrations & Push Simulator
+//        item {
+//            Text(
+//                text = "BANK NOTIFICATIONS & SIMULATOR",
+//                style = MaterialTheme.typography.labelMedium.copy(
+//                    fontWeight = FontWeight.Bold,
+//                    letterSpacing = 1.2.sp
+//                ),
+//                color = MaterialTheme.colorScheme.onSurfaceVariant,
+//                modifier = Modifier.padding(horizontal = 4.dp)
+//            )
+//        }
+//
+//        item {
+//            BentoCard(
+//                modifier = Modifier
+//                    .fillMaxWidth()
+//                    .clickable {
+//                        tactile.onClick()
+//                        onNavigateTab(NavTab.BANKS)
+//                    }
+//                    .testTag("settings_bank_integrations_card"),
+//                cornerSize = 26.dp,
+//                containerColor = MaterialTheme.colorScheme.surfaceContainer
+//            ) {
+//                Column(modifier = Modifier.padding(18.dp)) {
+//                    Row(
+//                        modifier = Modifier.fillMaxWidth(),
+//                        verticalAlignment = Alignment.CenterVertically
+//                    ) {
+//                        Box(
+//                            modifier = Modifier
+//                                .size(42.dp)
+//                                .clip(RoundedCornerShape(14.dp))
+//                                .background(MaterialTheme.colorScheme.primaryContainer),
+//                            contentAlignment = Alignment.Center
+//                        ) {
+//                            Icon(
+//                                imageVector = Icons.Default.Security,
+//                                contentDescription = null,
+//                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+//                                modifier = Modifier.size(22.dp)
+//                            )
+//                        }
+//
+//                        Spacer(modifier = Modifier.width(14.dp))
+//
+//                        Column(modifier = Modifier.weight(1f)) {
+//                            Text(
+//                                text = "Интеграции банков и Пуш-тест",
+//                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+//                                color = MaterialTheme.colorScheme.onSurface
+//                            )
+//                            Text(
+//                                text = "Freedom, Kaspi, Halyk, Forte, BCC, Jusan, Eurasian, HCB, Simply",
+//                                style = MaterialTheme.typography.labelSmall,
+//                                color = MaterialTheme.colorScheme.outline
+//                            )
+//                        }
+//
+//                        Icon(
+//                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+//                            contentDescription = null,
+//                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+//                        )
+//                    }
+//                }
+//            }
+//        }
+
+        // Section: Security & Biometrics
+        item {
+            Text(
+                text = "SECURITY & PRIVACY",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
+        item {
+            val context = LocalContext.current
+            val authManager = remember { com.example.data.security.BiometricAuthManager.getInstance(context) }
+            var isPinSet by remember { mutableStateOf(authManager.isPinSet()) }
+            var isBioEnabled by remember { mutableStateOf(authManager.isBiometricEnabled) }
+            var showPinDialog by remember { mutableStateOf(false) }
+
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerSize = 26.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Защита PIN и биометрией",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (isPinSet) "PIN-код установлен" else "PIN-код не установлен",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isPinSet) IncomeEmerald else MaterialTheme.colorScheme.outline
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                tactile.onClick()
+                                showPinDialog = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = if (isPinSet) ButtonDefaults.outlinedButtonColors() else ButtonDefaults.buttonColors()
+                        ) {
+                            Text(if (isPinSet) strings.btnChange else strings.btnEnable, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    if (isPinSet && authManager.isBiometricAvailable) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Вход по отпечатку / Face ID",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Switch(
+                                checked = isBioEnabled,
+                                onCheckedChange = { checked ->
+                                    tactile.onToggle()
+                                    authManager.setBiometricEnabled(checked)
+                                    isBioEnabled = checked
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showPinDialog) {
+                var pinInput by remember { mutableStateOf("") }
+                AlertDialog(
+                    onDismissRequest = { showPinDialog = false },
+                    title = { Text(if (isPinSet) "Новый PIN-код" else "Установите PIN-код (4 цифры)") },
+                    text = {
+                        OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) pinInput = it },
+                            label = { Text("4 цифры") },
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword)
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                if (pinInput.length == 4) {
+                                    authManager.setPin(pinInput)
+                                    isPinSet = true
+                                    showPinDialog = false
+                                }
+                            },
+                            enabled = pinInput.length == 4
+                        ) {
+                            Text(strings.btnSave)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showPinDialog = false }) {
+                            Text(strings.btnCancel)
+                        }
+                    }
+                )
             }
         }
 
@@ -857,12 +1134,6 @@ fun SettingsScreen(
                                 text = "Bank Statement Import",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "100% offline parser for Kaspi, Freedom, Halyk, Bereke & CSV",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1113,6 +1384,109 @@ fun SettingsScreen(
             )
         }
 
+        // Section: Smart Recategorization Card
+        item {
+            val otherCatIds = remember(state.categories) {
+                state.categories.filter {
+                    it.name.contains("Другое", ignoreCase = true) ||
+                    it.name.contains("Other", ignoreCase = true) ||
+                    it.name.contains("Басқа", ignoreCase = true) ||
+                    it.name.contains("Прочее", ignoreCase = true) ||
+                    it.id == 15L
+                }.map { it.id }.toSet()
+            }
+            val unassignedCount = remember(state.transactions, otherCatIds) {
+                state.transactions.count { tx ->
+                    tx.subcategoryId == null || tx.categoryId in otherCatIds
+                }
+            }
+
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerSize = 26.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoFixHigh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Умная перекатегоризация",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Без категории/подкатегории: $unassignedCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (unassignedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        text = "Автоматически определяет категории и подкатегории для операций из 'Другое' и записей без подкатегории на основе локальной истории и ключевых слов.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            onAutoRecategorize()
+                        },
+                        enabled = !state.isRecategorizing,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_auto_recategorize_btn")
+                    ) {
+                        if (state.isRecategorizing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.btnProcessing)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.AutoFixHigh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (unassignedCount > 0) "${strings.btnRecategorize} ($unassignedCount)" else strings.btnRecategorizeAll
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Section: CSV Export & Data Portability
         item {
             BentoCard(
@@ -1148,12 +1522,6 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Выгрузка всех ${state.transactions.size} операций с поддержкой кириллицы (UTF-8 BOM) для Google Таблиц или Excel.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
 
@@ -1177,7 +1545,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Формирование CSV...")
+                            Text(strings.btnGeneratingCsv)
                         } else {
                             Icon(
                                 imageVector = Icons.Default.FileUpload,
@@ -1186,7 +1554,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Экспортировать транзакции (${state.transactions.size})",
+                                text = "${strings.btnExportCsv} (${state.transactions.size})",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -1230,12 +1598,6 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Экспорт всех данных (счета, транзакции, категории, бюджеты, профиль, фото) в папку Downloads и восстановление из файла.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
 
@@ -1275,7 +1637,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Сохранение бэкапа...")
+                                Text(strings.btnSavingBackup)
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.FileUpload,
@@ -1284,7 +1646,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Создать бэкап в Downloads",
+                                    text = strings.btnCreateBackup,
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
@@ -1308,7 +1670,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Чтение бэкапа...")
+                                Text(strings.btnReadingBackup)
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.AttachFile,
@@ -1317,7 +1679,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Восстановить данные из файла",
+                                    text = strings.btnRestoreBackup,
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
@@ -1348,7 +1710,7 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteForever,
-                                contentDescription = "Delete All Data",
+                                contentDescription = strings.btnDeleteAllData,
                                 tint = ExpenseRose,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -1358,7 +1720,7 @@ fun SettingsScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Delete All Data",
+                                text = strings.btnDeleteAllData,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1394,7 +1756,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Delete All Data",
+                            text = strings.btnDeleteAllData,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                         )
                     }

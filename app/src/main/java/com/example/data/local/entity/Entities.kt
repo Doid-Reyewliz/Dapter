@@ -70,7 +70,11 @@ data class TransactionEntity(
     val note: String,
     val tagsString: String,
     val isAutoCaptured: Boolean,
-    val rawNotificationText: String? = null
+    val rawNotificationText: String? = null,
+    val splitParentId: Long? = null,
+    val isVerifiedFromStatement: Boolean = false,
+    val isExcludedFromAnalytics: Boolean = false,
+    val mccCode: String? = null
 ) {
     fun toDomain(): Transaction = Transaction(
         id = id,
@@ -86,7 +90,11 @@ data class TransactionEntity(
         note = note,
         tags = if (tagsString.isBlank()) emptyList() else tagsString.split(",").map { it.trim() },
         isAutoCaptured = isAutoCaptured,
-        rawNotificationText = rawNotificationText
+        rawNotificationText = rawNotificationText,
+        splitParentId = splitParentId,
+        isVerifiedFromStatement = isVerifiedFromStatement,
+        isExcludedFromAnalytics = isExcludedFromAnalytics,
+        mccCode = mccCode
     )
 
     companion object {
@@ -104,7 +112,11 @@ data class TransactionEntity(
             note = tx.note,
             tagsString = tx.tags.joinToString(","),
             isAutoCaptured = tx.isAutoCaptured,
-            rawNotificationText = tx.rawNotificationText
+            rawNotificationText = tx.rawNotificationText,
+            splitParentId = tx.splitParentId,
+            isVerifiedFromStatement = tx.isVerifiedFromStatement,
+            isExcludedFromAnalytics = tx.isExcludedFromAnalytics,
+            mccCode = tx.mccCode
         )
     }
 }
@@ -261,6 +273,16 @@ data class UserSettingsEntity(
     val currency: String = "KZT",
     val offlineModeEnabled: Boolean = true,
     val enableTactileHaptics: Boolean = true,
+    val hourlyRate: Double = 0.0,
+    val monthlyIncome: Double = 0.0,
+    val workingHoursPerWeek: Int = 40,
+    val enableTimeCostLens: Boolean = true,
+    val enableSmartRoundUp: Boolean = false,
+    val roundUpStep: Int = 500,
+    val roundUpTargetGoalId: Long? = null,
+    val virtualRoundUpSaved: Double = 0.0,
+    val totalImpulseSaved: Double = 0.0,
+    val lastCashReconciledTime: Long = 0L,
     val lastUpdatedTimestamp: Long = System.currentTimeMillis()
 )
 
@@ -299,6 +321,75 @@ data class GoalEntity(
             colorHex = goal.colorHex,
             iconName = goal.iconName,
             isCompleted = goal.isCompleted
+        )
+    }
+}
+
+@Entity(tableName = "p2p_rules")
+data class P2PRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val contactPattern: String,
+    val categoryId: Long,
+    val subcategoryId: Long? = null,
+    val merchantOverride: String = "",
+    val matchCount: Int = 1,
+    val lastUsedTimestamp: Long = System.currentTimeMillis()
+) {
+    fun toDomain(): com.example.domain.model.P2PRule = com.example.domain.model.P2PRule(
+        id = id,
+        contactPattern = contactPattern,
+        categoryId = categoryId,
+        subcategoryId = subcategoryId,
+        merchantOverride = merchantOverride,
+        matchCount = matchCount,
+        lastUsedTimestamp = lastUsedTimestamp
+    )
+
+    companion object {
+        fun fromDomain(rule: com.example.domain.model.P2PRule): P2PRuleEntity = P2PRuleEntity(
+            id = rule.id,
+            contactPattern = rule.contactPattern,
+            categoryId = rule.categoryId,
+            subcategoryId = rule.subcategoryId,
+            merchantOverride = rule.merchantOverride,
+            matchCount = rule.matchCount,
+            lastUsedTimestamp = rule.lastUsedTimestamp
+        )
+    }
+}
+
+@Entity(tableName = "impulse_cooldowns")
+data class ImpulseCooldownEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val targetAmount: Double,
+    val currency: String = "KZT",
+    val createdAt: Long = System.currentTimeMillis(),
+    val durationHours: Int = 48,
+    val status: String = "PENDING",
+    val note: String = ""
+) {
+    fun toDomain(): com.example.domain.model.ImpulseCooldown = com.example.domain.model.ImpulseCooldown(
+        id = id,
+        title = title,
+        targetAmount = targetAmount,
+        currency = currency,
+        createdAt = createdAt,
+        durationHours = durationHours,
+        status = try { com.example.domain.model.ImpulseCooldownStatus.valueOf(status) } catch (e: Exception) { com.example.domain.model.ImpulseCooldownStatus.PENDING },
+        note = note
+    )
+
+    companion object {
+        fun fromDomain(item: com.example.domain.model.ImpulseCooldown): ImpulseCooldownEntity = ImpulseCooldownEntity(
+            id = item.id,
+            title = item.title,
+            targetAmount = item.targetAmount,
+            currency = item.currency,
+            createdAt = item.createdAt,
+            durationHours = item.durationHours,
+            status = item.status.name,
+            note = item.note
         )
     }
 }

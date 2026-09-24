@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.ui.theme.M3ExpressiveShapes
 import java.io.InputStream
+import java.io.ByteArrayInputStream
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
@@ -119,20 +120,20 @@ fun BankIntegrationScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             try {
-                val stream = context.contentResolver.openInputStream(uri)
-                if (stream != null) {
-                    var fileName = "statement.pdf"
-                    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                        val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (nameIdx != -1 && cursor.moveToFirst()) {
-                            fileName = cursor.getString(nameIdx) ?: fileName
-                        }
+                var fileName = "statement.pdf"
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx != -1 && cursor.moveToFirst()) {
+                        fileName = cursor.getString(nameIdx) ?: fileName
                     }
-                    tactile.onClick()
-                    onParseStatementFile(stream, fileName)
                 }
-            } catch (e: Exception) {
-                // Ignore or log
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    tactile.onClick()
+                    onParseStatementFile(ByteArrayInputStream(bytes), fileName)
+                }
+            } catch (t: Throwable) {
+                t.printStackTrace()
             }
         }
     }
@@ -343,7 +344,7 @@ fun BankIntegrationScreen(
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     )
                                 ) {
-                                    Text("Снять лимит", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                    Text(strings.btnSetLimit, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
                                 }
                             }
                         }
@@ -409,7 +410,7 @@ fun BankIntegrationScreen(
                     ) {
                         Icon(imageVector = Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Open Android Notification Access Settings")
+                        Text(strings.btnOpenNotificationSettings)
                     }
                 }
             }
@@ -486,6 +487,46 @@ fun BankIntegrationScreen(
                                 onSimulatePush(BankBrand.FORTE, "Forte: Pokupka 8 890 ₸, Marwin. Karta *3344. Ostatok: 85000 KZT")
                             }
                         )
+
+                        PresetPushRow(
+                            bankName = "BCC",
+                            color = Color(0xFF009688),
+                            sampleText = "BCC.KZ: Покупка 6 200 ₸, INTERFOOD. Карта *8899. Доступно: 85 000 ₸",
+                            onClick = {
+                                tactile.onSuccess()
+                                onSimulatePush(BankBrand.BCC, "BCC.KZ: Покупка 6 200 ₸, INTERFOOD. Карта *8899. Доступно: 85 000 ₸")
+                            }
+                        )
+
+                        PresetPushRow(
+                            bankName = "Jusan",
+                            color = Color(0xFFFE5000),
+                            sampleText = "Jusan: Төлем 3 500 ₸, Qazaq Republic. Карта *1234. Қалдық: 42 000 ₸",
+                            onClick = {
+                                tactile.onSuccess()
+                                onSimulatePush(BankBrand.JUSAN, "Jusan: Төлем 3 500 ₸, Qazaq Republic. Карта *1234. Қалдық: 42 000 ₸")
+                            }
+                        )
+
+                        PresetPushRow(
+                            bankName = "Kaspi P2P",
+                            color = KaspiRed,
+                            sampleText = "Kaspi: Перевод: Дамир С. 12 000 ₸. Доступно: 68 000 ₸",
+                            onClick = {
+                                tactile.onSuccess()
+                                onSimulatePush(BankBrand.KASPI, "Kaspi: Перевод: Дамир С. 12 000 ₸. Доступно: 68 000 ₸")
+                            }
+                        )
+
+                        PresetPushRow(
+                            bankName = "Halyk ATM",
+                            color = HalykGreen,
+                            sampleText = "Снятие наличных 20 000 ₸ в банкомате Halyk. Карта *1092. Доступно: 48 000 ₸",
+                            onClick = {
+                                tactile.onSuccess()
+                                onSimulatePush(BankBrand.HALYK, "Снятие наличных 20 000 ₸ в банкомате Halyk. Карта *1092. Доступно: 48 000 ₸")
+                            }
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -507,11 +548,18 @@ fun BankIntegrationScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
+                        androidx.compose.foundation.lazy.LazyRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(BankBrand.KASPI, BankBrand.HALYK, BankBrand.FREEDOM, BankBrand.FORTE).forEach { b ->
+                            items(listOf(
+                                BankBrand.KASPI, BankBrand.HALYK, BankBrand.FREEDOM, BankBrand.FORTE,
+                                BankBrand.BCC, BankBrand.JUSAN, BankBrand.EUBANK, BankBrand.HCB, BankBrand.SIMPLY
+                            ).size) { idx ->
+                                val b = listOf(
+                                    BankBrand.KASPI, BankBrand.HALYK, BankBrand.FREEDOM, BankBrand.FORTE,
+                                    BankBrand.BCC, BankBrand.JUSAN, BankBrand.EUBANK, BankBrand.HCB, BankBrand.SIMPLY
+                                )[idx]
                                 FilterChip(
                                     selected = selectedSimulatorBank == b,
                                     onClick = { selectedSimulatorBank = b },
@@ -534,7 +582,7 @@ fun BankIntegrationScreen(
                                 .fillMaxWidth()
                                 .testTag("simulate_push_btn")
                         ) {
-                            Text("Симулировать уведомление")
+                            Text(strings.btnSimulatePush)
                         }
                     }
                 }
@@ -579,7 +627,7 @@ fun BankIntegrationScreen(
                     ) {
                         Icon(imageVector = Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Select PDF or CSV File from Device", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                        Text(strings.btnSelectStatementFile, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -608,32 +656,51 @@ fun BankIntegrationScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Quick Load Sample Statement Button
-                    OutlinedButton(
-                        onClick = {
-                            statementText = if (selectedStatementBankKaspi) {
-                                """
-                                Дата;Детали;Сумма
-                                05.09.2026;Списание: Magnum Daily, Карта *4412;-12 400
-                                04.09.2026;Покупка: Wolt Kazakhstan;-4 800
-                                03.09.2026;Списание: Yandex Go;-2 150
-                                02.09.2026;Пополнение: Зарплата АО Kaspi;+380 000
-                                01.09.2026;Списание: Netflix Subscription;-3 200
-                                """.trimIndent()
-                            } else {
-                                """
-                                date,merchant,amount,type
-                                2026-09-05,Galmart Supermarket,9500,EXPENSE
-                                2026-09-04,Dodo Pizza Delivery,5200,EXPENSE
-                                2026-09-03,Qazaq Oil Fuel,11000,EXPENSE
-                                2026-09-01,Freelance Project Income,180000,INCOME
-                                """.trimIndent()
-                            }
-                        },
-                        shape = M3ExpressiveShapes.Medium,
-                        modifier = Modifier.testTag("load_sample_statement_btn")
+                    // Quick Load Sample Statement & Paste Buttons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Load Sample Statement Data")
+                        OutlinedButton(
+                            onClick = {
+                                statementText = if (selectedStatementBankKaspi) {
+                                    """
+                                    Дата;Детали;Сумма
+                                    05.09.2026;Списание: Magnum Daily, Карта *4412;-12 400
+                                    04.09.2026;Покупка: Wolt Kazakhstan;-4 800
+                                    03.09.2026;Списание: Yandex Go;-2 150
+                                    02.09.2026;Пополнение: Зарплата АО Kaspi;+380 000
+                                    01.09.2026;Списание: Netflix Subscription;-3 200
+                                    """.trimIndent()
+                                } else {
+                                    """
+                                    date,merchant,amount,type
+                                    2026-09-05,Galmart Supermarket,9500,EXPENSE
+                                    2026-09-04,Dodo Pizza Delivery,5200,EXPENSE
+                                    2026-09-03,Qazaq Oil Fuel,11000,EXPENSE
+                                    2026-09-01,Freelance Project Income,180000,INCOME
+                                    """.trimIndent()
+                                }
+                            },
+                            shape = M3ExpressiveShapes.Medium,
+                            modifier = Modifier.weight(1f).testTag("load_sample_statement_btn")
+                        ) {
+                            Text(strings.btnLoadSampleStatement)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                val clipText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString()
+                                if (!clipText.isNullOrBlank()) {
+                                    statementText = clipText
+                                }
+                            },
+                            shape = M3ExpressiveShapes.Medium,
+                            modifier = Modifier.testTag("paste_clipboard_btn")
+                        ) {
+                            Text(strings.btnPasteClipboard)
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -662,7 +729,7 @@ fun BankIntegrationScreen(
                     ) {
                         Icon(imageVector = Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Parse Text Statement")
+                        Text(strings.btnParseTextStatement)
                     }
 
                     // Parsed Results Preview & Import
@@ -778,7 +845,7 @@ fun BankIntegrationScreen(
                                         modifier = Modifier.align(Alignment.CenterHorizontally)
                                     ) {
                                         Text(
-                                            text = if (showAllParsed) "Show fewer" else "Show all (${state.statementParseResults.size})",
+                                            text = if (showAllParsed) strings.btnShowFewer else "${strings.btnShowAll} (${state.statementParseResults.size})",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
                                         )
                                     }
@@ -799,7 +866,7 @@ fun BankIntegrationScreen(
                                         letterSpacing = 1.sp
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
 
                                 Row(
@@ -837,7 +904,7 @@ fun BankIntegrationScreen(
                                         },
                                         shape = M3ExpressiveShapes.Medium
                                     ) {
-                                        Text("Clear")
+                                        Text(strings.btnClear)
                                     }
 
                                     Button(
@@ -848,7 +915,7 @@ fun BankIntegrationScreen(
                                         shape = M3ExpressiveShapes.Medium,
                                         modifier = Modifier.testTag("confirm_import_btn")
                                     ) {
-                                        Text("Import ${state.statementParseResults.size} Items")
+                                        Text("${strings.btnImportAll} (${state.statementParseResults.size})")
                                     }
                                 }
                             }
@@ -938,7 +1005,7 @@ fun PresetPushRow(
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             ) {
                 Text(
-                    text = "Test",
+                    text = LocalAppStrings.current.btnRun,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )

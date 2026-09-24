@@ -50,6 +50,7 @@ import com.example.domain.model.CashFlowDay
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.BentoCard
 import com.example.presentation.components.CashFlowHeatmapCard
+import com.example.presentation.components.CashflowForecastCard
 import com.example.presentation.components.M3LinearLoadingIndicator
 import com.example.presentation.components.MonthlyComparisonBarChartCard
 import com.example.presentation.components.SpendingDistributionChartCard
@@ -89,6 +90,10 @@ fun AnalyticsScreen(
 
     val distributionItems = remember(state.transactions, state.categories, state.exchangeRates, activeMonthKey) {
         state.getDistributionForMonth(activeMonthKey)
+    }
+
+    val subcategoryDistributionItems = remember(state.transactions, state.categories, state.subcategories, state.exchangeRates, activeMonthKey, state.analyticsSelectedCategoryId) {
+        state.getSubcategoryDistributionForMonth(activeMonthKey, state.analyticsSelectedCategoryId)
     }
 
     val topMerchants = remember(state.transactions, state.exchangeRates) {
@@ -239,6 +244,13 @@ fun AnalyticsScreen(
             }
         }
 
+        // Cashflow & Burn-Rate Forecast Bento Card
+        item {
+            CashflowForecastCard(
+                forecast = state.cashflowForecast
+            )
+        }
+
         // Monthly Comparison Bar Chart (6-Month Trends with Interactive Bar Tooltip & Cross-Filter)
         item {
             MonthlyComparisonBarChartCard(
@@ -253,6 +265,7 @@ fun AnalyticsScreen(
         item {
             SpendingDistributionChartCard(
                 items = distributionItems,
+                subcategoryItems = subcategoryDistributionItems,
                 monthLabel = activeMonthData?.let { "${it.monthLabel} ${it.year}" } ?: "Selected Month",
                 totalExpense = activeMonthData?.expense ?: distributionItems.sumOf { it.amount },
                 selectedCategoryId = state.analyticsSelectedCategoryId,
@@ -325,6 +338,25 @@ fun AnalyticsScreen(
                     }
                 }
             }
+        }
+
+        // Feature 9: Leak Hunter (Subscriptions & Habit Cost Extrapolations)
+        item {
+            val leakHunterReport = remember(state.transactions, state.categories) {
+                com.example.domain.heuristics.LeakHunterEngine.analyze(state.transactions) { catId ->
+                    state.categories.find { it.id == catId }?.name ?: "Прочее"
+                }
+            }
+            com.example.presentation.components.LeakHunterCard(report = leakHunterReport)
+        }
+
+        // Feature 12: Scenario Sandbox ("What If?" Budget Simulator)
+        item {
+            com.example.presentation.components.ScenarioSandboxCard(
+                transactions = state.transactions,
+                categories = state.categories,
+                goals = state.goals
+            )
         }
 
         item {

@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
@@ -31,6 +32,10 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = OnSurfaceVariantDark,
     outline = OutlineDark,
     outlineVariant = OutlineVariantDark,
+    error = ExpenseRoseDark,
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
     surfaceContainerLowest = SurfaceContainerLowestDark,
     surfaceContainerLow = SurfaceContainerLowDark,
     surfaceContainer = SurfaceContainerDark,
@@ -51,6 +56,10 @@ private val LightColorScheme = lightColorScheme(
     onTertiary = OnTertiaryLight,
     tertiaryContainer = TertiaryContainerLight,
     onTertiaryContainer = OnTertiaryContainerLight,
+    error = ExpenseRose,
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
     background = BackgroundLight,
     surface = SurfaceLight,
     onSurface = OnSurfaceLight,
@@ -85,6 +94,10 @@ private val AdaptiveDynamicDarkColorScheme = darkColorScheme(
     onSurfaceVariant = DynamicOnSurfaceVariantDark,
     outline = DynamicOutlineDark,
     outlineVariant = DynamicOutlineVariantDark,
+    error = ExpenseRoseDark,
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
     surfaceContainerLowest = DynamicSurfaceContainerLowestDark,
     surfaceContainerLow = DynamicSurfaceContainerLowDark,
     surfaceContainer = DynamicSurfaceContainerDark,
@@ -105,6 +118,10 @@ private val AdaptiveDynamicLightColorScheme = lightColorScheme(
     onTertiary = DynamicOnTertiaryLight,
     tertiaryContainer = DynamicTertiaryContainerLight,
     onTertiaryContainer = DynamicOnTertiaryContainerLight,
+    error = ExpenseRose,
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
     background = DynamicBackgroundLight,
     surface = DynamicSurfaceLight,
     onSurface = DynamicOnSurfaceLight,
@@ -118,6 +135,18 @@ private val AdaptiveDynamicLightColorScheme = lightColorScheme(
     surfaceContainerHigh = DynamicSurfaceContainerHighLight,
     surfaceContainerHighest = DynamicSurfaceContainerHighestLight
 )
+
+/**
+ * Material 3 Financial Semantic Color Accessors.
+ * Provide high-contrast, theme-aware colors for financial income, expense, and positive/negative flow.
+ */
+val MaterialTheme.incomeColor: androidx.compose.ui.graphics.Color
+    @Composable
+    get() = if (androidx.compose.foundation.isSystemInDarkTheme()) IncomeEmeraldDark else IncomeEmerald
+
+val MaterialTheme.expenseColor: androidx.compose.ui.graphics.Color
+    @Composable
+    get() = if (androidx.compose.foundation.isSystemInDarkTheme()) ExpenseRoseDark else ExpenseRose
 
 @Composable
 fun FinOfflineTheme(

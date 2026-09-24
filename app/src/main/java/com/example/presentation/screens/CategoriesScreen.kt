@@ -3,7 +3,9 @@ package com.example.presentation.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -42,8 +46,10 @@ import androidx.compose.material.icons.filled.SyncAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -117,12 +123,30 @@ fun CategoriesScreen(
         onRemoveSubcategoryKeyword(id, oldKw)
         onAddSubcategoryKeyword(id, newKw)
     },
+    onAutoRecategorize: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
     var searchQuery by remember { mutableStateOf("") }
     var globalExpanded by remember { mutableStateOf<Boolean?>(null) }
+    var showRecategorizeDialog by remember { mutableStateOf(false) }
+
+    val otherCatIds = remember(state.categories) {
+        state.categories.filter {
+            it.name.contains("Другое", ignoreCase = true) ||
+            it.name.contains("Other", ignoreCase = true) ||
+            it.name.contains("Басқа", ignoreCase = true) ||
+            it.name.contains("Прочее", ignoreCase = true) ||
+            it.id == 15L
+        }.map { it.id }.toSet()
+    }
+
+    val unassignedTransactionsCount = remember(state.transactions, otherCatIds) {
+        state.transactions.count { tx ->
+            tx.subcategoryId == null || tx.categoryId in otherCatIds
+        }
+    }
 
     // Dialog states
     var categoryToDelete by remember { mutableStateOf<Category?>(null) }
@@ -207,16 +231,7 @@ fun CategoriesScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Image(
-                    painter = painterResource(id = R.drawable.ic_dapter_logo),
-                    contentDescription = "Dapter Logo",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(42.dp)
-                )
-
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -232,22 +247,50 @@ fun CategoriesScreen(
                 }
 
                 // Clean Icon Button for Expand / Collapse All
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Auto-Recategorize Button
                 IconButton(
                     onClick = {
                         tactile.onClick()
-                        globalExpanded = !(globalExpanded ?: false)
+                        showRecategorizeDialog = true
                     },
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(
+                            if (state.isRecategorizing)
+                                MaterialTheme.colorScheme.primaryContainer
+                            else
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                        .testTag("btn_auto_recategorize_categories")
                 ) {
-                    Icon(
-                        imageVector = if (globalExpanded == true) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (globalExpanded == true) "Свернуть все" else "Развернуть все",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    if (state.isRecategorizing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.AutoFixHigh,
+                                contentDescription = strings.recategorizeAction,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            if (unassignedTransactionsCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -278,7 +321,7 @@ fun CategoriesScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Поиск категории или ключевого слова...") },
+            placeholder = { Text("Поиск категории...") },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Default.Search,
@@ -308,6 +351,86 @@ fun CategoriesScreen(
                 .fillMaxWidth()
                 .padding(bottom = 12.dp)
         )
+
+        // Unassigned Transactions Recategorization Banner
+        AnimatedVisibility(visible = unassignedTransactionsCount > 0 || state.isRecategorizing) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .clickable {
+                        tactile.onClick()
+                        showRecategorizeDialog = true
+                    },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoFixHigh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Нераспределенные: $unassignedTransactionsCount",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = if (state.isRecategorizing) "Идет распределение..." else "Назначить категории и подкатегории",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            tactile.onClick()
+                            showRecategorizeDialog = true
+                        },
+                        enabled = !state.isRecategorizing,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("btn_recategorize_categories_banner")
+                    ) {
+                        if (state.isRecategorizing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Text(
+                                text = strings.recategorizeButton,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         // 3. Categories Grid (max 3 columns)
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -375,12 +498,12 @@ fun CategoriesScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Удалить")
+                    Text(strings.btnDelete)
                 }
             },
             dismissButton = {
                 OutlinedButton(onClick = { categoryToDelete = null }) {
-                    Text("Отмена")
+                    Text(strings.btnCancel)
                 }
             }
         )
@@ -422,12 +545,12 @@ fun CategoriesScreen(
                     },
                     enabled = keywordInput.isNotBlank()
                 ) {
-                    Text("Добавить")
+                    Text(strings.btnAdd)
                 }
             },
             dismissButton = {
                 OutlinedButton(onClick = { categoryForAddKeyword = null }) {
-                    Text("Отмена")
+                    Text(strings.btnCancel)
                 }
             }
         )
@@ -468,12 +591,144 @@ fun CategoriesScreen(
                     },
                     enabled = editInput.isNotBlank()
                 ) {
-                    Text("Сохранить")
+                    Text(strings.btnSave)
                 }
             },
             dismissButton = {
                 OutlinedButton(onClick = { keywordToEditState = null }) {
-                    Text("Отмена")
+                    Text(strings.btnCancel)
+                }
+            }
+        )
+    }
+
+    // 7.5 Auto Recategorize Dialog
+    if (showRecategorizeDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!state.isRecategorizing) showRecategorizeDialog = false
+            },
+            icon = {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(52.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.AutoFixHigh,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            },
+            title = {
+                Text(
+                    text = strings.recategorizeDialogTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Category,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = strings.recategorizeCandidatesFound,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "$unassignedTransactionsCount",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = if (unassignedTransactionsCount > 0)
+                            strings.recategorizeDialogDesc
+                        else
+                            strings.recategorizeAllAssigned,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (state.isRecategorizing) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Идет перекатегоризация...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (unassignedTransactionsCount > 0) {
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            onAutoRecategorize()
+                            showRecategorizeDialog = false
+                        },
+                        enabled = !state.isRecategorizing,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(strings.recategorizeButton)
+                    }
+                } else {
+                    Button(
+                        onClick = { showRecategorizeDialog = false },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("OK")
+                    }
+                }
+            },
+            dismissButton = {
+                if (unassignedTransactionsCount > 0) {
+                    TextButton(
+                        onClick = { showRecategorizeDialog = false },
+                        enabled = !state.isRecategorizing
+                    ) {
+                        Text(strings.cancel)
+                    }
                 }
             }
         )

@@ -1,4 +1,4 @@
-﻿package com.example.data.notification
+package com.example.data.notification
 
 import android.app.Service
 import android.content.Context
@@ -21,26 +21,33 @@ class FinFlowForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = NotificationHelper.buildForegroundServiceNotification(this)
+        try {
+            val notification = NotificationHelper.buildForegroundServiceNotification(this)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                }
+                ServiceCompat.startForeground(
+                    this,
+                    NotificationHelper.FOREGROUND_SERVICE_NOTIFICATION_ID,
+                    notification,
+                    fgsType
+                )
             } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                startForeground(NotificationHelper.FOREGROUND_SERVICE_NOTIFICATION_ID, notification)
             }
-            ServiceCompat.startForeground(
-                this,
-                NotificationHelper.FOREGROUND_SERVICE_NOTIFICATION_ID,
-                notification,
-                fgsType
-            )
-        } else {
-            startForeground(NotificationHelper.FOREGROUND_SERVICE_NOTIFICATION_ID, notification)
-        }
 
-        _isServiceRunning.value = true
-        return START_STICKY
+            _isServiceRunning.value = true
+            return START_NOT_STICKY
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            _isServiceRunning.value = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
     }
 
     override fun onDestroy() {

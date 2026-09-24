@@ -93,7 +93,7 @@ class AppStrings(val language: AppLanguage) {
     }
 
     val averageDailyExpense: String = when (language) {
-        AppLanguage.KAZAKH -> "Күнделікті орташа шығын"
+        AppLanguage.KAZAKH -> "Орташа шығын"
         AppLanguage.RUSSIAN -> "Средний расход"
         AppLanguage.ENGLISH -> "Daily Average"
     }
@@ -249,6 +249,42 @@ class AppStrings(val language: AppLanguage) {
         AppLanguage.ENGLISH -> "Add Transaction"
     }
 
+    val recategorizeAction: String = when (language) {
+        AppLanguage.KAZAKH -> "Авто-санаттау"
+        AppLanguage.RUSSIAN -> "Авто-категоризация"
+        AppLanguage.ENGLISH -> "Auto-categorize"
+    }
+
+    val recategorizeDialogTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Санаттарды авто-бөлу"
+        AppLanguage.RUSSIAN -> "Умная перекатегоризация"
+        AppLanguage.ENGLISH -> "Smart Recategorization"
+    }
+
+    val recategorizeDialogDesc: String = when (language) {
+        AppLanguage.KAZAKH -> "Санатсыз немесе «Басқа» санатындағы операцияларды классификатор арқылы талдап, санаттар мен ішкі санаттарды автоматты түрде тағайындау (100% офлайн)."
+        AppLanguage.RUSSIAN -> "Анализ операций без подкатегории или из категории «Другое» с автоматическим назначением подходящих категорий и подкатегорий (100% офлайн)."
+        AppLanguage.ENGLISH -> "Analyze transactions without subcategories or in 'Other' and automatically assign suitable categories and subcategories (100% offline)."
+    }
+
+    val recategorizeButton: String = when (language) {
+        AppLanguage.KAZAKH -> "Іске қосу"
+        AppLanguage.RUSSIAN -> "Запустить"
+        AppLanguage.ENGLISH -> "Run"
+    }
+
+    val recategorizeAllAssigned: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлық операциялар санаттар мен ішкі санаттарға бөлінген."
+        AppLanguage.RUSSIAN -> "Все операции уже распределены по категориям и подкатегориям."
+        AppLanguage.ENGLISH -> "All transactions already have categories and subcategories assigned."
+    }
+
+    val recategorizeCandidatesFound: String = when (language) {
+        AppLanguage.KAZAKH -> "Өңделетін операциялар саны:"
+        AppLanguage.RUSSIAN -> "Найдено операций для обработки:"
+        AppLanguage.ENGLISH -> "Transactions to process:"
+    }
+
     // Goals & Budgets
     val tabGoals: String = when (language) {
         AppLanguage.KAZAKH -> "Копилка және Мақсаттар"
@@ -318,9 +354,9 @@ class AppStrings(val language: AppLanguage) {
     }
 
     val dynamicColors: String = when (language) {
-        AppLanguage.KAZAKH -> "Динамикалық түстер (Material You)"
-        AppLanguage.RUSSIAN -> "Динамические цвета (Material You)"
-        AppLanguage.ENGLISH -> "Dynamic Colors (Material You)"
+        AppLanguage.KAZAKH -> "Динамикалық түстер"
+        AppLanguage.RUSSIAN -> "Динамические цвета"
+        AppLanguage.ENGLISH -> "Dynamic Colours"
     }
 
     val dynamicColorsSubtitle: String = when (language) {
@@ -573,6 +609,54 @@ class AppStrings(val language: AppLanguage) {
         AppLanguage.ENGLISH -> "Delete"
     }
 
+    val transactionDeleted: String = when (language) {
+        AppLanguage.KAZAKH -> "Транзакция жойылды"
+        AppLanguage.RUSSIAN -> "Транзакция удалена"
+        AppLanguage.ENGLISH -> "Transaction deleted"
+    }
+
+    val undo: String = when (language) {
+        AppLanguage.KAZAKH -> "Болдырмау"
+        AppLanguage.RUSSIAN -> "Отменить"
+        AppLanguage.ENGLISH -> "Undo"
+    }
+
+    val byCategories: String = when (language) {
+        AppLanguage.KAZAKH -> "Санаттар"
+        AppLanguage.RUSSIAN -> "По категориям"
+        AppLanguage.ENGLISH -> "By Categories"
+    }
+
+    val bySubcategories: String = when (language) {
+        AppLanguage.KAZAKH -> "Ішкі санаттар"
+        AppLanguage.RUSSIAN -> "По подкатегориям"
+        AppLanguage.ENGLISH -> "By Subcategories"
+    }
+
+    val subcategoriesWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Ішкі санаттар"
+        AppLanguage.RUSSIAN -> "Подкатегории"
+        AppLanguage.ENGLISH -> "Subcategories"
+    }
+
+    val noSubcategoryWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Ішкі санатсыз"
+        AppLanguage.RUSSIAN -> "Без подкатегории"
+        AppLanguage.ENGLISH -> "No subcategory"
+    }
+
+    val toggleCalendar: String = when (language) {
+        AppLanguage.KAZAKH -> "Күнтізбе"
+        AppLanguage.RUSSIAN -> "Календарь"
+        AppLanguage.ENGLISH -> "Calendar"
+    }
+
+    val noCategoriesInPeriod: String = when (language) {
+        AppLanguage.KAZAKH -> "Бұл кезеңде транзакциялар жоқ"
+        AppLanguage.RUSSIAN -> "Нет категорий за этот период"
+        AppLanguage.ENGLISH -> "No categories in this period"
+    }
+
     val spentWord: String = when (language) {
         AppLanguage.KAZAKH -> "Жұмсалды"
         AppLanguage.RUSSIAN -> "Потрачено"
@@ -746,6 +830,12 @@ class AppStrings(val language: AppLanguage) {
         AppLanguage.KAZAKH -> "Жалпының $percent%"
         AppLanguage.RUSSIAN -> "$percent% от общего"
         AppLanguage.ENGLISH -> "$percent% of total"
+    }
+
+    fun percentOfTotal(percent: String): String = when (language) {
+        AppLanguage.KAZAKH -> "Жалпының $percent"
+        AppLanguage.RUSSIAN -> "$percent от общего"
+        AppLanguage.ENGLISH -> "$percent of total"
     }
 
     fun noExpenseDataForPeriod(periodName: String): String = when (language) {
@@ -931,6 +1021,65 @@ class AppStrings(val language: AppLanguage) {
     }
     val cancel: String get() = cancelWord
 
+    val dateRangeTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Күндер аралығы"
+        AppLanguage.RUSSIAN -> "Диапазон дат"
+        AppLanguage.ENGLISH -> "Date Range"
+    }
+
+    val filterByDateRange: String = when (language) {
+        AppLanguage.KAZAKH -> "Күндер бойынша сүзгі"
+        AppLanguage.RUSSIAN -> "Фильтр по датам"
+        AppLanguage.ENGLISH -> "Filter by date"
+    }
+
+    val dateCardFrom: String = when (language) {
+        AppLanguage.KAZAKH -> "БАСТАП"
+        AppLanguage.RUSSIAN -> "ОТ"
+        AppLanguage.ENGLISH -> "FROM"
+    }
+
+    val dateCardTo: String = when (language) {
+        AppLanguage.KAZAKH -> "ДЕЙІН"
+        AppLanguage.RUSSIAN -> "ДО"
+        AppLanguage.ENGLISH -> "TO"
+    }
+
+    val days30: String = when (language) {
+        AppLanguage.KAZAKH -> "30 күн"
+        AppLanguage.RUSSIAN -> "30 дней"
+        AppLanguage.ENGLISH -> "30 days"
+    }
+
+    val selectStartDate: String = when (language) {
+        AppLanguage.KAZAKH -> "Басталу күнін таңдаңыз"
+        AppLanguage.RUSSIAN -> "Выберите дату начала"
+        AppLanguage.ENGLISH -> "Select start date"
+    }
+
+    val selectEndDate: String = when (language) {
+        AppLanguage.KAZAKH -> "Аяқталу күнін таңдаңыз"
+        AppLanguage.RUSSIAN -> "Выберите дату окончания"
+        AppLanguage.ENGLISH -> "Select end date"
+    }
+
+    fun formatDaysSelected(count: Int): String = when (language) {
+        AppLanguage.KAZAKH -> "Таңдалды: $count күн"
+        AppLanguage.RUSSIAN -> {
+            val rem100 = count % 100
+            val rem10 = count % 10
+            val word = when {
+                rem100 in 11..19 -> "дней"
+                rem10 == 1 -> "день"
+                rem10 in 2..4 -> "дня"
+                else -> "дней"
+            }
+            "Выбрано: $count $word"
+        }
+        AppLanguage.ENGLISH -> if (count == 1) "Selected: 1 day" else "Selected: $count days"
+    }
+
+
     val noTransactionsYet: String = when (language) {
         AppLanguage.KAZAKH -> "Әзірге операциялар жоқ"
         AppLanguage.RUSSIAN -> "Операций пока нет"
@@ -965,6 +1114,295 @@ class AppStrings(val language: AppLanguage) {
         AppLanguage.KAZAKH -> "Аватар үлгісі"
         AppLanguage.RUSSIAN -> "Готовый аватар"
         AppLanguage.ENGLISH -> "Preset avatar"
+    }
+
+    // Common Button Actions
+    val btnDelete: String = when (language) {
+        AppLanguage.KAZAKH -> "Өшіру"
+        AppLanguage.RUSSIAN -> "Удалить"
+        AppLanguage.ENGLISH -> "Delete"
+    }
+
+    val btnAdd: String = when (language) {
+        AppLanguage.KAZAKH -> "Қосу"
+        AppLanguage.RUSSIAN -> "Добавить"
+        AppLanguage.ENGLISH -> "Add"
+    }
+
+    val btnCancel: String = when (language) {
+        AppLanguage.KAZAKH -> "Бас тарту"
+        AppLanguage.RUSSIAN -> "Отмена"
+        AppLanguage.ENGLISH -> "Cancel"
+    }
+
+    val close: String = when (language) {
+        AppLanguage.KAZAKH -> "Жабу"
+        AppLanguage.RUSSIAN -> "Закрыть"
+        AppLanguage.ENGLISH -> "Close"
+    }
+
+    val btnApply: String = when (language) {
+        AppLanguage.KAZAKH -> "Қолдану"
+        AppLanguage.RUSSIAN -> "Применить"
+        AppLanguage.ENGLISH -> "Apply"
+    }
+
+    val btnSave: String = when (language) {
+        AppLanguage.KAZAKH -> "Сақтау"
+        AppLanguage.RUSSIAN -> "Сохранить"
+        AppLanguage.ENGLISH -> "Save"
+    }
+
+    val btnSaveSettings: String = when (language) {
+        AppLanguage.KAZAKH -> "Баптауларды сақтау"
+        AppLanguage.RUSSIAN -> "Сохранить настройки"
+        AppLanguage.ENGLISH -> "Save Settings"
+    }
+
+    val btnImportAll: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлығын импорттау"
+        AppLanguage.RUSSIAN -> "Импортировать все"
+        AppLanguage.ENGLISH -> "Import All"
+    }
+
+    val btnSelectStatementFile: String = when (language) {
+        AppLanguage.KAZAKH -> "Көшірме файлын таңдау"
+        AppLanguage.RUSSIAN -> "Выбрать файл выписки"
+        AppLanguage.ENGLISH -> "Select Statement File"
+    }
+
+    val btnPasteClipboard: String = when (language) {
+        AppLanguage.KAZAKH -> "Алмасу буферінен қою"
+        AppLanguage.RUSSIAN -> "Вставить из буфера"
+        AppLanguage.ENGLISH -> "Paste from Clipboard"
+    }
+
+    val btnParseTextStatement: String = when (language) {
+        AppLanguage.KAZAKH -> "Мәтіндік көшірмені талдау"
+        AppLanguage.RUSSIAN -> "Распознать текст выписки"
+        AppLanguage.ENGLISH -> "Parse Text Statement"
+    }
+
+    val btnExportCsv: String = when (language) {
+        AppLanguage.KAZAKH -> "CSV-ге экспорттау"
+        AppLanguage.RUSSIAN -> "Экспорт в CSV"
+        AppLanguage.ENGLISH -> "Export CSV"
+    }
+
+    val btnCreateBackup: String = when (language) {
+        AppLanguage.KAZAKH -> "Резервтік көшірме жасау"
+        AppLanguage.RUSSIAN -> "Создать бэкап"
+        AppLanguage.ENGLISH -> "Create Backup"
+    }
+
+    val btnRestoreBackup: String = when (language) {
+        AppLanguage.KAZAKH -> "Деректерді қалпына келтіру"
+        AppLanguage.RUSSIAN -> "Восстановить из файла"
+        AppLanguage.ENGLISH -> "Restore Backup"
+    }
+
+    val btnDeleteAllData: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлық деректерді өшіру"
+        AppLanguage.RUSSIAN -> "Удалить все данные"
+        AppLanguage.ENGLISH -> "Delete All Data"
+    }
+
+    val btnSetLimit: String = when (language) {
+        AppLanguage.KAZAKH -> "Шектеуді алу"
+        AppLanguage.RUSSIAN -> "Снять лимит"
+        AppLanguage.ENGLISH -> "Remove Limit"
+    }
+
+    val btnOpenNotificationSettings: String = when (language) {
+        AppLanguage.KAZAKH -> "Хабарламалар баптауын ашу"
+        AppLanguage.RUSSIAN -> "Настройки доступа к уведомлениям"
+        AppLanguage.ENGLISH -> "Open Notification Settings"
+    }
+
+    val btnRecategorize: String = when (language) {
+        AppLanguage.KAZAKH -> "Қайта санаттау"
+        AppLanguage.RUSSIAN -> "Перекатегоризировать"
+        AppLanguage.ENGLISH -> "Recategorize"
+    }
+
+    val btnRecategorizeAll: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлығын қайта санаттау"
+        AppLanguage.RUSSIAN -> "Перекатегоризировать все"
+        AppLanguage.ENGLISH -> "Recategorize All"
+    }
+
+    val btnShowAll: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлығын көрсету"
+        AppLanguage.RUSSIAN -> "Показать все"
+        AppLanguage.ENGLISH -> "Show All"
+    }
+
+    val btnShowFewer: String = when (language) {
+        AppLanguage.KAZAKH -> "Жасыру"
+        AppLanguage.RUSSIAN -> "Свернуть"
+        AppLanguage.ENGLISH -> "Show Fewer"
+    }
+
+    val filterTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Сүзгілер"
+        AppLanguage.RUSSIAN -> "Фильтры"
+        AppLanguage.ENGLISH -> "Filters"
+    }
+
+    val accountsFilterTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Шоттар"
+        AppLanguage.RUSSIAN -> "Счета"
+        AppLanguage.ENGLISH -> "Accounts"
+    }
+
+    val categoriesFilterTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Санаттар"
+        AppLanguage.RUSSIAN -> "Категории"
+        AppLanguage.ENGLISH -> "Categories"
+    }
+
+    val subcategoriesFilterTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Ішкі санаттар"
+        AppLanguage.RUSSIAN -> "Подкатегории"
+        AppLanguage.ENGLISH -> "Subcategories"
+    }
+
+    val btnResetFilters: String = when (language) {
+        AppLanguage.KAZAKH -> "Сүзгілерді тазарту"
+        AppLanguage.RUSSIAN -> "Сбросить фильтры"
+        AppLanguage.ENGLISH -> "Reset Filters"
+    }
+
+    val btnGalleryPhoto: String = when (language) {
+        AppLanguage.KAZAKH -> "Галерея фотосы"
+        AppLanguage.RUSSIAN -> "Фото из галереи"
+        AppLanguage.ENGLISH -> "Gallery Photo"
+    }
+
+    val btnRemovePhoto: String = when (language) {
+        AppLanguage.KAZAKH -> "Фотоны өшіру"
+        AppLanguage.RUSSIAN -> "Удалить фото"
+        AppLanguage.ENGLISH -> "Remove Photo"
+    }
+
+    val btnCustomRange: String = when (language) {
+        AppLanguage.KAZAKH -> "Таңдаулы кезең"
+        AppLanguage.RUSSIAN -> "Свой период"
+        AppLanguage.ENGLISH -> "Custom Range"
+    }
+
+    val btnDone: String = when (language) {
+        AppLanguage.KAZAKH -> "Дайын"
+        AppLanguage.RUSSIAN -> "Готово"
+        AppLanguage.ENGLISH -> "Done"
+    }
+
+    val btnRun: String = when (language) {
+        AppLanguage.KAZAKH -> "Іске қосу"
+        AppLanguage.RUSSIAN -> "Запустить"
+        AppLanguage.ENGLISH -> "Run"
+    }
+
+    val btnConfirm: String = when (language) {
+        AppLanguage.KAZAKH -> "Растау"
+        AppLanguage.RUSSIAN -> "Подтвердить"
+        AppLanguage.ENGLISH -> "Confirm"
+    }
+
+    val btnClear: String = when (language) {
+        AppLanguage.KAZAKH -> "Тазарту"
+        AppLanguage.RUSSIAN -> "Очистить"
+        AppLanguage.ENGLISH -> "Clear"
+    }
+
+    val btnCreate: String = when (language) {
+        AppLanguage.KAZAKH -> "Жасау"
+        AppLanguage.RUSSIAN -> "Создать"
+        AppLanguage.ENGLISH -> "Create"
+    }
+
+    val btnSimulatePush: String = when (language) {
+        AppLanguage.KAZAKH -> "Хабарламаны симуляциялау"
+        AppLanguage.RUSSIAN -> "Симулировать уведомление"
+        AppLanguage.ENGLISH -> "Simulate Notification"
+    }
+
+    val btnLoadSampleStatement: String = when (language) {
+        AppLanguage.KAZAKH -> "Үлгі көшірмені жүктеу"
+        AppLanguage.RUSSIAN -> "Загрузить тестовую выписку"
+        AppLanguage.ENGLISH -> "Load Sample Statement"
+    }
+
+    val btnChange: String = when (language) {
+        AppLanguage.KAZAKH -> "Ауыстыру"
+        AppLanguage.RUSSIAN -> "Сменить"
+        AppLanguage.ENGLISH -> "Change"
+    }
+
+    val btnEnable: String = when (language) {
+        AppLanguage.KAZAKH -> "Қосу"
+        AppLanguage.RUSSIAN -> "Включить"
+        AppLanguage.ENGLISH -> "Enable"
+    }
+
+    val btnBulkRecategorize: String = when (language) {
+        AppLanguage.KAZAKH -> "Жаппай ауыстыру"
+        AppLanguage.RUSSIAN -> "Массовая замена"
+        AppLanguage.ENGLISH -> "Bulk Reassign"
+    }
+
+    val btnProcessing: String = when (language) {
+        AppLanguage.KAZAKH -> "Өңделуде..."
+        AppLanguage.RUSSIAN -> "Идет обработка..."
+        AppLanguage.ENGLISH -> "Processing..."
+    }
+
+    val btnGeneratingCsv: String = when (language) {
+        AppLanguage.KAZAKH -> "CSV жасалуда..."
+        AppLanguage.RUSSIAN -> "Формирование CSV..."
+        AppLanguage.ENGLISH -> "Generating CSV..."
+    }
+
+    val btnSavingBackup: String = when (language) {
+        AppLanguage.KAZAKH -> "Бэкап сақталуда..."
+        AppLanguage.RUSSIAN -> "Сохранение бэкапа..."
+        AppLanguage.ENGLISH -> "Saving backup..."
+    }
+
+    val btnReadingBackup: String = when (language) {
+        AppLanguage.KAZAKH -> "Бэкап оқылуда..."
+        AppLanguage.RUSSIAN -> "Чтение бэкапа..."
+        AppLanguage.ENGLISH -> "Reading backup..."
+    }
+
+    val editProfileTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Профиль мен фотоны өңдеу"
+        AppLanguage.RUSSIAN -> "Редактировать профиль и фото"
+        AppLanguage.ENGLISH -> "Edit Profile & Photo"
+    }
+
+    val chooseAvatarPreset: String = when (language) {
+        AppLanguage.KAZAKH -> "Немесе дайын аватарды таңдаңыз:"
+        AppLanguage.RUSSIAN -> "Или выберите готовый аватар:"
+        AppLanguage.ENGLISH -> "Or choose avatar preset:"
+    }
+
+    val displayNameLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Көрсетілетін есім"
+        AppLanguage.RUSSIAN -> "Отображаемое имя"
+        AppLanguage.ENGLISH -> "Display Name"
+    }
+
+    fun btnTransferToGoal(goalTitle: String): String = when (language) {
+        AppLanguage.KAZAKH -> "Мақсатқа: $goalTitle"
+        AppLanguage.RUSSIAN -> "В цель: $goalTitle"
+        AppLanguage.ENGLISH -> "To goal: $goalTitle"
+    }
+
+    fun btnReassignAll(count: Int): String = when (language) {
+        AppLanguage.KAZAKH -> "Барлығын көшіру ($count)"
+        AppLanguage.RUSSIAN -> "Перенести все ($count)"
+        AppLanguage.ENGLISH -> "Reassign all ($count)"
     }
 
     // Helper for category names
@@ -1033,3 +1471,4 @@ class AppStrings(val language: AppLanguage) {
 }
 
 val LocalAppStrings = compositionLocalOf { AppStrings(AppLanguage.KAZAKH) }
+val LocalStrings = LocalAppStrings

@@ -16,6 +16,7 @@ import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.GoalEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.security.Base64Compat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -24,9 +25,15 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 data class BackupRestoreSummary(
     val accountsRestored: Int,
@@ -40,14 +47,68 @@ data class BackupRestoreSummary(
 
 object BackupManager {
 
+    const val PBKDF2_ITERATIONS = 65536
+    const val KEY_LENGTH_BITS = 256
+    const val GCM_TAG_LENGTH_BITS = 128
+    const val SALT_LENGTH_BYTES = 16
+    const val IV_LENGTH_BYTES = 12
+
+    fun encryptAesGcm(plaintext: ByteArray, password: String, salt: ByteArray, iv: ByteArray): ByteArray {
+        val keySpec = PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS)
+        val keyFactory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val keyBytes = keyFactory.generateSecret(keySpec).encoded
+        val secretKey = SecretKeySpec(keyBytes, "AES")
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val gcmSpec = GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey, gcmSpec)
+        return cipher.doFinal(plaintext)
+    }
+
+    fun decryptAesGcm(ciphertext: ByteArray, password: String, salt: ByteArray, iv: ByteArray): ByteArray {
+        val keySpec = PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS)
+        val keyFactory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val keyBytes = keyFactory.generateSecret(keySpec).encoded
+        val secretKey = SecretKeySpec(keyBytes, "AES")
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val gcmSpec = GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, gcmSpec)
+        return cipher.doFinal(ciphertext)
+    }
+
+    fun createEncryptedPayload(rawJsonString: String, password: String): String {
+        val salt = ByteArray(SALT_LENGTH_BYTES).also { SecureRandom().nextBytes(it) }
+        val iv = ByteArray(IV_LENGTH_BYTES).also { SecureRandom().nextBytes(it) }
+        val ciphertext = encryptAesGcm(rawJsonString.toByteArray(StandardCharsets.UTF_8), password, salt, iv)
+
+        val payload = JSONObject()
+        payload.put("version", 2)
+        payload.put("encrypted", true)
+        payload.put("salt", Base64Compat.encode(salt))
+        payload.put("iv", Base64Compat.encode(iv))
+        payload.put("ciphertext", Base64Compat.encode(ciphertext))
+        return payload.toString(2)
+    }
+
+    fun decryptPayload(encryptedJsonString: String, password: String): String {
+        val json = JSONObject(encryptedJsonString)
+        val salt = Base64Compat.decode(json.getString("salt"))
+        val iv = Base64Compat.decode(json.getString("iv"))
+        val ciphertext = Base64Compat.decode(json.getString("ciphertext"))
+        val decryptedBytes = decryptAesGcm(ciphertext, password, salt, iv)
+        return String(decryptedBytes, StandardCharsets.UTF_8)
+    }
+
     suspend fun createBackup(
         context: Context,
         database: FinDatabase,
-        profile: UserProfile
+        profile: UserProfile,
+        password: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val root = JSONObject()
-            root.put("version", 1)
+            root.put("version", if (!password.isNullOrBlank()) 2 else 1)
             root.put("appName", "Dapter")
             root.put("createdAt", System.currentTimeMillis())
 
@@ -183,8 +244,17 @@ object BackupManager {
             root.put("budgets", budgetsArray)
 
             val jsonString = root.toString(2)
+            val contentToWrite = if (!password.isNullOrBlank()) {
+                createEncryptedPayload(jsonString, password)
+            } else {
+                jsonString
+            }
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val fileName = "Dapter_Backup_$timeStamp.json"
+            val fileName = if (!password.isNullOrBlank()) {
+                "Dapter_Backup_Encrypted_$timeStamp.json"
+            } else {
+                "Dapter_Backup_$timeStamp.json"
+            }
 
             var savedPath = ""
 
@@ -198,7 +268,7 @@ object BackupManager {
                 val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 if (uri != null) {
                     context.contentResolver.openOutputStream(uri)?.use { os ->
-                        os.write(jsonString.toByteArray(StandardCharsets.UTF_8))
+                        os.write(contentToWrite.toByteArray(StandardCharsets.UTF_8))
                         os.flush()
                     }
                     savedPath = "Downloads/$fileName"
@@ -211,7 +281,7 @@ object BackupManager {
                 if (!downloadsDir.exists()) downloadsDir.mkdirs()
                 val targetFile = File(downloadsDir, fileName)
                 FileOutputStream(targetFile).use { fos ->
-                    fos.write(jsonString.toByteArray(StandardCharsets.UTF_8))
+                    fos.write(contentToWrite.toByteArray(StandardCharsets.UTF_8))
                     fos.flush()
                 }
                 savedPath = targetFile.absolutePath
@@ -227,11 +297,27 @@ object BackupManager {
         context: Context,
         database: FinDatabase,
         userProfileManager: UserProfileManager,
-        stream: InputStream
+        stream: InputStream,
+        password: String? = null
     ): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
         try {
-            val jsonString = stream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-            val root = JSONObject(jsonString)
+            val fileContent = stream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            val rawRoot = JSONObject(fileContent)
+
+            val isEncrypted = rawRoot.optBoolean("encrypted", false)
+            val root = if (isEncrypted) {
+                if (password.isNullOrBlank()) {
+                    return@withContext Result.failure(IllegalArgumentException("Бэкап зашифрован. Требуется пароль."))
+                }
+                try {
+                    val decryptedJsonString = decryptPayload(fileContent, password)
+                    JSONObject(decryptedJsonString)
+                } catch (e: Exception) {
+                    return@withContext Result.failure(IllegalArgumentException("Неверный пароль или повреждённые данные бэкапа", e))
+                }
+            } else {
+                rawRoot
+            }
 
             // Validate format
             if (!root.has("version") && !root.has("accounts")) {
@@ -255,9 +341,9 @@ object BackupManager {
                     val base64 = userObj.getString("photoBase64")
                     if (base64.isNotBlank()) {
                         val bytes = Base64.decode(base64, Base64.DEFAULT)
-                        val avatarFile = File(context.filesDir, "restored_avatar_${System.currentTimeMillis()}.jpg")
+                        val avatarFile = File(context.filesDir, "user_avatar.jpg")
                         avatarFile.writeBytes(bytes)
-                        val localUri = Uri.fromFile(avatarFile).toString()
+                        val localUri = Uri.fromFile(avatarFile).toString() + "?t=${System.currentTimeMillis()}"
                         userProfileManager.updatePhotoUri(localUri)
                         photoRestored = true
                     }

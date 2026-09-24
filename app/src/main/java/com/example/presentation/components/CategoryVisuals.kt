@@ -158,9 +158,24 @@ object CategoryVisualRegistry {
                 BankBrand.BEREKE -> Color(0xFF007A3D)
                 BankBrand.BCC -> Color(0xFF009688)
                 BankBrand.JUSAN -> Color(0xFFFE5000)
+                BankBrand.EUBANK -> Color(0xFF1976D2)
+                BankBrand.HCB -> Color(0xFFE51937)
+                BankBrand.SIMPLY -> Color(0xFFFF7A00)
                 BankBrand.CASH -> Color(0xFF3949AB)
                 BankBrand.OTHER -> Color(0xFF546E7A)
             }
+        }
+    }
+
+    fun getCategoryShape(key: String?): androidx.compose.ui.graphics.Shape {
+        return when (key?.lowercase()?.trim()) {
+            "shopping_cart", "local_grocery_store", "restaurant", "local_cafe", "fastfood" -> com.example.ui.theme.M3ExpressiveShapes.Squircle
+            "directions_car", "local_gas_station", "commute", "directions_bus", "flight" -> com.example.ui.theme.M3ExpressiveShapes.AsymmetricLeaf
+            "shopping_bag", "checkroom", "devices", "card_giftcard" -> com.example.ui.theme.M3ExpressiveShapes.CutCornerMedium
+            "home", "bolt", "local_hospital", "receipt", "fitness_center" -> com.example.ui.theme.M3ExpressiveShapes.AsymmetricArch
+            "movie", "sports_esports", "subscriptions", "pets", "spa" -> com.example.ui.theme.M3ExpressiveShapes.Clover
+            "payments", "attach_money", "trending_up", "account_balance", "swap_horiz" -> com.example.ui.theme.M3ExpressiveShapes.Diamond
+            else -> com.example.ui.theme.M3ExpressiveShapes.Card
         }
     }
 }

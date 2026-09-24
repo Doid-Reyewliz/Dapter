@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Dapter</string>
+    <string name="shortcut_add_expense_short">Расход</string>
+    <string name="shortcut_add_expense_long">Добавить расход</string>
+    <string name="shortcut_analytics_short">Аналитика</string>
+    <string name="shortcut_analytics_long">Аналитика и тренды</string>
+    <string name="shortcut_scan_short">Чек</string>
+    <string name="shortcut_scan_long">Сканировать чек</string>
 </resources>

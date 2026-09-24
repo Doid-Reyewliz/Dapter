@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
@@ -37,18 +39,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,17 +67,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import com.example.R
+import com.example.presentation.localization.AppLanguage
 import com.example.presentation.localization.LocalAppStrings
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
@@ -91,6 +109,7 @@ import com.example.presentation.components.BentoCard
 import com.example.presentation.components.CategoryVisualRegistry
 import com.example.presentation.components.M3ExpressiveCalendarStrip
 import com.example.presentation.components.M3LinearLoadingIndicator
+import com.example.presentation.components.M3MiniLoadingIndicator
 import com.example.presentation.components.MaterialMotionTokens
 import com.example.presentation.components.formatCurrencyAmount
 import com.example.presentation.components.formatKzt
@@ -129,20 +148,61 @@ fun TransactionsScreen(
     onSelectDateRange: (DateRangeFilter) -> Unit,
     onSetCustomDateRange: (startMs: Long, endMs: Long) -> Unit,
     onDeleteTransaction: (Transaction) -> Unit,
+    onRestoreTransaction: (Transaction) -> Unit = {},
     onAddTransactionClick: () -> Unit,
     onSelectTransaction: (Transaction?) -> Unit = {},
     onEditTransaction: (Transaction) -> Unit = {},
     onOpenCategoryCustomizer: (Category?) -> Unit = {},
+    onSplitTransaction: (Transaction, com.example.domain.heuristics.SplitPreset) -> Unit = { _, _ -> },
+    onAutoRecategorize: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val dateFormat = remember { SimpleDateFormat("dd MMMM, HH:mm", Locale.getDefault()) }
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val tactile = rememberTactileFeedback()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    var isCalendarExpanded by remember { mutableStateOf(false) }
+    var isSearchExpanded by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
+    var isFiltersExpanded by remember { mutableStateOf(false) }
     var showCustomRangeDialog by remember { mutableStateOf(false) }
+    var showRecategorizeDialog by remember { mutableStateOf(false) }
+
+    val otherCatIds = remember(state.categories) {
+        state.categories.filter {
+            it.name.contains("Другое", ignoreCase = true) ||
+            it.name.contains("Other", ignoreCase = true) ||
+            it.name.contains("Басқа", ignoreCase = true) ||
+            it.name.contains("Прочее", ignoreCase = true) ||
+            it.id == 15L
+        }.map { it.id }.toSet()
+    }
+
+    val unassignedTransactionsCount = remember(state.transactions, otherCatIds) {
+        state.transactions.count { tx ->
+            tx.subcategoryId == null || tx.categoryId in otherCatIds
+        }
+    }
 
     val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
     val accountMap = remember(state.accounts) { state.accounts.associateBy { it.id } }
+
+    val handleDeleteWithUndo = remember(onDeleteTransaction, onRestoreTransaction, strings) {
+        { tx: Transaction ->
+            onDeleteTransaction(tx)
+            coroutineScope.launch {
+                val result = snackbarHostState.showSnackbar(
+                    message = strings.transactionDeleted,
+                    actionLabel = strings.undo,
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    onRestoreTransaction(tx)
+                }
+            }
+        }
+    }
 
     val hasActiveFilters = state.searchQuery.isNotBlank() ||
             state.selectedAccountId != null ||
@@ -152,9 +212,132 @@ fun TransactionsScreen(
 
     if (showCustomRangeDialog) {
         CustomDateRangeDialog(
+            initialStartMs = state.customDateRangeStart,
+            initialEndMs = state.customDateRangeEnd,
             onDismiss = { showCustomRangeDialog = false },
             onConfirmRange = { startMs, endMs ->
                 onSetCustomDateRange(startMs, endMs)
+            }
+        )
+    }
+
+    if (showRecategorizeDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!state.isRecategorizing) showRecategorizeDialog = false
+            },
+            icon = {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(52.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.AutoFixHigh,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            },
+            title = {
+                Text(
+                    text = strings.recategorizeDialogTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Category,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = strings.recategorizeCandidatesFound,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "$unassignedTransactionsCount",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.isRecategorizing) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            M3MiniLoadingIndicator(
+                                dotSize = 5.dp,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            Text(
+                                text = "Идет перекатегоризация...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (unassignedTransactionsCount > 0) {
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            onAutoRecategorize()
+                            showRecategorizeDialog = false
+                        },
+                        enabled = !state.isRecategorizing,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(strings.recategorizeButton)
+                    }
+                } else {
+                    Button(
+                        onClick = { showRecategorizeDialog = false },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("OK")
+                    }
+                }
+            },
+            dismissButton = {
+                if (unassignedTransactionsCount > 0) {
+                    TextButton(
+                        onClick = { showRecategorizeDialog = false },
+                        enabled = !state.isRecategorizing
+                    ) {
+                        Text(strings.cancel)
+                    }
+                }
             }
         )
     }
@@ -184,319 +367,846 @@ fun TransactionsScreen(
                 subcategories = state.subcategories,
                 exchangeRates = state.exchangeRates,
                 onBack = { onSelectTransaction(null) },
-                onDelete = { onDeleteTransaction(it) },
-                onEdit = { onEditTransaction(it) }
+                onDelete = {
+                    handleDeleteWithUndo(it)
+                    onSelectTransaction(null)
+                },
+                onEdit = { onEditTransaction(it) },
+                onSplit = { tx, preset -> onSplitTransaction(tx, preset) }
             )
         } else {
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            windowInsets = WindowInsets(0, 0, 0, 0),
-                            navigationIcon = {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_dapter_logo),
-                                    contentDescription = "Dapter Logo",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .padding(start = 14.dp, end = 6.dp)
-                                        .size(42.dp)
-                                )
-                            },
-                            title = {
-                                Column {
-                                    Text(
-                                        text = strings.navTransactions,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${state.transactions.size} ${strings.totalTxCount}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.background,
-                                titleContentColor = MaterialTheme.colorScheme.onSurface
-                            )
-                        )
-                    },
-                    floatingActionButton = {
-                        FloatingActionButton(
-                            onClick = {
-                                tactile.onClick()
-                                onAddTransactionClick()
-                            },
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier
-                                .padding(bottom = 70.dp)
-                                .testTag("add_transaction_fab")
-                        ) {
-                            Icon(imageVector = Icons.Default.Add, contentDescription = "Add Transaction")
+            val (periodStartMs, periodEndMs) = remember(state.selectedDateRange, state.customDateRangeStart, state.customDateRangeEnd) {
+                when (state.selectedDateRange) {
+                    DateRangeFilter.ALL_TIME -> Pair(0L, Long.MAX_VALUE)
+                    DateRangeFilter.TODAY -> {
+                        val cal = Calendar.getInstance().apply {
+                            set(Calendar.HOUR_OF_DAY, 0)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
                         }
-                    },
-                    containerColor = Color.Transparent,
-                    modifier = Modifier.fillMaxSize()
-                ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp)
-        ) {
-            M3LinearLoadingIndicator(visible = state.isLoading)
-            Spacer(modifier = Modifier.height(2.dp))
-            // 1. Real-Time Search Bar
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text(strings.searchPlaceholder) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear")
+                        Pair(cal.timeInMillis, Long.MAX_VALUE)
+                    }
+                    DateRangeFilter.THIS_WEEK -> {
+                        val cal = Calendar.getInstance().apply {
+                            set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
+                            set(Calendar.HOUR_OF_DAY, 0)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
                         }
+                        Pair(cal.timeInMillis, Long.MAX_VALUE)
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(24.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("transaction_search_input")
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // M3 Expressive Calendar Strip
-            M3ExpressiveCalendarStrip(
-                transactions = state.transactions,
-                selectedDateMillis = if (state.selectedDateRange == DateRangeFilter.CUSTOM) state.customDateRangeStart else null,
-                onDateSelected = { dayStartMs ->
-                    if (dayStartMs != null) {
-                        onSetCustomDateRange(dayStartMs, dayStartMs + 86400000L - 1L)
-                    } else {
-                        onSelectDateRange(DateRangeFilter.ALL_TIME)
+                    DateRangeFilter.THIS_MONTH -> {
+                        val cal = Calendar.getInstance().apply {
+                            set(Calendar.DAY_OF_MONTH, 1)
+                            set(Calendar.HOUR_OF_DAY, 0)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        Pair(cal.timeInMillis, Long.MAX_VALUE)
                     }
-                },
-                onOpenFullCalendar = { showCustomRangeDialog = true }
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 2. Date Range Filter Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.DateRange,
-                    contentDescription = "Date Range",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.size(18.dp)
-                )
-
-                DateRangeFilter.entries.forEach { filter ->
-                    val isSelected = state.selectedDateRange == filter
-                    val filterLabel = when (filter) {
-                        DateRangeFilter.ALL_TIME -> strings.allTime
-                        DateRangeFilter.TODAY -> strings.today
-                        DateRangeFilter.THIS_WEEK -> strings.thisWeek
-                        DateRangeFilter.THIS_MONTH -> strings.thisMonth
-                        DateRangeFilter.LAST_30_DAYS -> strings.last30Days
-                        DateRangeFilter.CUSTOM -> strings.customRange
+                    DateRangeFilter.LAST_30_DAYS -> {
+                        Pair(System.currentTimeMillis() - 30L * 86400000L, Long.MAX_VALUE)
                     }
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            tactile.onToggle()
-                            if (filter == DateRangeFilter.CUSTOM) {
-                                showCustomRangeDialog = true
-                            } else {
-                                onSelectDateRange(filter)
-                            }
-                        },
-                        label = { Text(filterLabel, style = MaterialTheme.typography.labelSmall) },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("date_filter_${filter.name.lowercase()}")
-                    )
+                    DateRangeFilter.CUSTOM -> {
+                        val start = state.customDateRangeStart ?: 0L
+                        val end = state.customDateRangeEnd ?: Long.MAX_VALUE
+                        Pair(start, end)
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 3. Category Filter Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.FilterAlt,
-                    contentDescription = "Categories",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.size(18.dp)
-                )
-
-                FilterChip(
-                    selected = state.selectedCategoryId == null,
-                    onClick = {
-                        tactile.onToggle()
-                        onSelectCategory(null)
-                    },
-                    label = { Text(strings.allCategories, style = MaterialTheme.typography.labelSmall) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.testTag("cat_filter_all")
-                )
-
-                state.categories.forEach { cat ->
-                    val isSelected = state.selectedCategoryId == cat.id
-                    val catColor = CategoryVisualRegistry.getColor(cat.colorHex)
-                    val catIcon = CategoryVisualRegistry.getIcon(cat.iconName)
-
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            tactile.onToggle()
-                            onSelectCategory(if (isSelected) null else cat.id)
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = catIcon,
-                                contentDescription = cat.name,
-                                tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else catColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = { Text(strings.localizeCategory(cat.name), style = MaterialTheme.typography.labelSmall) },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("cat_filter_${cat.id}")
-                    )
+            val periodTransactions = remember(state.transactions, periodStartMs, periodEndMs, state.selectedAccountId) {
+                state.transactions.filter { tx ->
+                    val matchDate = tx.timestamp in periodStartMs..periodEndMs
+                    val matchAccount = state.selectedAccountId == null || tx.accountId == state.selectedAccountId || tx.toAccountId == state.selectedAccountId
+                    matchDate && matchAccount
                 }
             }
 
-            // 3.1. Subcategory Filter Chips (shown when a category is selected and has subcategories)
-            val activeCategorySubs = remember(state.selectedCategoryId, state.subcategories) {
+            val dynamicCategories = remember(state.categories, periodTransactions, state.selectedCategoryId) {
+                val activeCategoryIds = periodTransactions.map { it.categoryId }.toSet()
+                state.categories.filter { it.id in activeCategoryIds || it.id == state.selectedCategoryId }
+            }
+
+            val activeCategorySubs = remember(state.selectedCategoryId, state.subcategories, periodTransactions, state.selectedSubcategoryId) {
                 if (state.selectedCategoryId == null) emptyList()
-                else state.subcategories.filter { it.categoryId == state.selectedCategoryId }
+                else {
+                    val activeSubIds = periodTransactions
+                        .filter { it.categoryId == state.selectedCategoryId && it.subcategoryId != null }
+                        .mapNotNull { it.subcategoryId }
+                        .toSet()
+                    state.subcategories.filter {
+                        it.categoryId == state.selectedCategoryId &&
+                                (it.id in activeSubIds || it.id == state.selectedSubcategoryId)
+                    }
+                }
             }
+
             val activeCat = remember(state.selectedCategoryId, state.categories) {
                 state.categories.find { it.id == state.selectedCategoryId }
             }
             val activeCatColor = CategoryVisualRegistry.getColor(activeCat?.colorHex)
 
-            if (activeCategorySubs.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = state.selectedSubcategoryId == null,
-                        onClick = {
-                            tactile.onToggle()
-                            onSelectSubcategory(null)
-                        },
-                        label = { Text(strings.allWord, style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = activeCatColor.copy(alpha = 0.2f),
-                            selectedLabelColor = activeCatColor
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    activeCategorySubs.forEach { sub ->
-                        val isSubSelected = state.selectedSubcategoryId == sub.id
-                        FilterChip(
-                            selected = isSubSelected,
-                            onClick = {
-                                tactile.onToggle()
-                                onSelectSubcategory(if (isSubSelected) null else sub.id)
-                            },
-                            label = { Text(sub.name, style = MaterialTheme.typography.labelSmall) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = activeCatColor.copy(alpha = 0.2f),
-                                selectedLabelColor = activeCatColor
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                }
-            }
+            val isDateFilterActive = state.selectedDateRange != DateRangeFilter.ALL_TIME &&
+                    state.selectedDateRange != DateRangeFilter.THIS_MONTH
 
-            // 4. Active Filters Status Bar
-            AnimatedVisibility(visible = hasActiveFilters) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.foundEntries(state.filteredTransactions.size, state.transactions.size),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Surface(
-                        onClick = {
-                            tactile.onToggle()
-                            onSearchChange("")
-                            onSelectAccount(null)
-                            onSelectCategory(null)
-                            onSelectSubcategory(null)
-                            onSelectDateRange(DateRangeFilter.THIS_MONTH)
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+            val activeFilterCount = (if (state.selectedCategoryId != null) 1 else 0) +
+                    (if (state.selectedSubcategoryId != null) 1 else 0) +
+                    (if (state.selectedAccountId != null) 1 else 0)
+
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background)
                     ) {
+                        // Header Row: Title + Count Badge + Action Buttons
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = strings.resetFilters,
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = strings.resetFilters,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = strings.navTransactions,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = "${state.filteredTransactions.size}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                // Smart Auto-Recategorization Button
+                                IconButton(
+                                    onClick = {
+                                        tactile.onClick()
+                                        showRecategorizeDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (state.isRecategorizing)
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            else
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                        )
+                                        .testTag("btn_auto_recategorize")
+                                ) {
+                                    if (state.isRecategorizing) {
+                                        M3MiniLoadingIndicator(
+                                            dotSize = 3.5.dp,
+                                            modifier = Modifier.padding(horizontal = 2.dp)
+                                        )
+                                    } else {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoFixHigh,
+                                                contentDescription = strings.recategorizeAction,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            if (unassignedTransactionsCount > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                // Search Toggle Button
+                                IconButton(
+                                    onClick = {
+                                        tactile.onToggle()
+                                        isSearchExpanded = !isSearchExpanded
+                                    },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isSearchExpanded || state.searchQuery.isNotEmpty())
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            else
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                        )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = "Search",
+                                        tint = if (isSearchExpanded || state.searchQuery.isNotEmpty())
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        else
+                                            MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                // Calendar Strip Toggle Button
+                                IconButton(
+                                    onClick = {
+                                        tactile.onToggle()
+                                        isCalendarExpanded = !isCalendarExpanded
+                                    },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isCalendarExpanded || isDateFilterActive)
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            else
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                        )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.CalendarMonth,
+                                            contentDescription = strings.toggleCalendar,
+                                            tint = if (isCalendarExpanded || isDateFilterActive)
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            else
+                                                MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        if (isDateFilterActive) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                // Filter Toggle Button (with active filter badge)
+                                IconButton(
+                                    onClick = {
+                                        tactile.onToggle()
+                                        isFiltersExpanded = !isFiltersExpanded
+                                    },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isFiltersExpanded || activeFilterCount > 0)
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            else
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                        )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.FilterAlt,
+                                            contentDescription = "Filters",
+                                            tint = if (isFiltersExpanded || activeFilterCount > 0)
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            else
+                                                MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        if (activeFilterCount > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 1. Expandable Search Bar in Header
+                        AnimatedVisibility(visible = isSearchExpanded) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = state.searchQuery,
+                                    onValueChange = onSearchChange,
+                                    placeholder = { Text(strings.searchPlaceholder, style = MaterialTheme.typography.bodyMedium) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = "Search",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (state.searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { onSearchChange("") }) {
+                                                Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear")
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("transaction_search_input")
+                                )
+                            }
+                        }
+
+                        // 2. Expandable Calendar Strip in Header
+                        AnimatedVisibility(visible = isCalendarExpanded) {
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                M3ExpressiveCalendarStrip(
+                                    transactions = state.transactions,
+                                    selectedDateMillis = if (state.selectedDateRange == DateRangeFilter.CUSTOM) state.customDateRangeStart else null,
+                                    onDateSelected = { dayStartMs ->
+                                        if (dayStartMs != null) {
+                                            onSetCustomDateRange(dayStartMs, dayStartMs + 86400000L - 1L)
+                                        } else {
+                                            onSelectDateRange(DateRangeFilter.ALL_TIME)
+                                        }
+                                    },
+                                    onOpenFullCalendar = { showCustomRangeDialog = true }
+                                )
+                            }
+                        }
+
+                        // 3. Expandable Modern Filter Menu in Header
+                        AnimatedVisibility(
+                            visible = isFiltersExpanded,
+                            enter = fadeIn(animationSpec = tween(200)) + expandVertically(animationSpec = tween(250)),
+                            exit = fadeOut(animationSpec = tween(150)) + shrinkVertically(animationSpec = tween(200))
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    // Header: Title + Active Badge + Reset Button + Close Button
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.FilterAlt,
+                                                contentDescription = strings.filterTitle,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = strings.filterTitle,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (activeFilterCount > 0) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.primaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = "$activeFilterCount",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            if (activeFilterCount > 0) {
+                                                TextButton(
+                                                    onClick = {
+                                                        tactile.onSuccess()
+                                                        onSelectCategory(null)
+                                                        onSelectSubcategory(null)
+                                                        onSelectAccount(null)
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    modifier = Modifier.height(32.dp)
+                                                ) {
+                                                    Text(
+                                                        text = strings.btnResetFilters,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    tactile.onClick()
+                                                    isFiltersExpanded = false
+                                                },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = strings.close,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Section: Accounts (if > 1 account)
+                                    if (state.accounts.size > 1) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = strings.accountsFilterTitle,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                FilterChip(
+                                                    selected = state.selectedAccountId == null,
+                                                    onClick = {
+                                                        tactile.onToggle()
+                                                        onSelectAccount(null)
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            text = when (strings.language) {
+                                                                AppLanguage.KAZAKH -> "Барлық шоттар"
+                                                                AppLanguage.RUSSIAN -> "Все счета"
+                                                                AppLanguage.ENGLISH -> "All Accounts"
+                                                            },
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                state.accounts.forEach { acc ->
+                                                    val isAccSelected = state.selectedAccountId == acc.id
+                                                    val bankColor = CategoryVisualRegistry.getBankColor(acc)
+                                                    FilterChip(
+                                                        selected = isAccSelected,
+                                                        onClick = {
+                                                            tactile.onToggle()
+                                                            onSelectAccount(if (isAccSelected) null else acc.id)
+                                                        },
+                                                        leadingIcon = {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(8.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(bankColor)
+                                                            )
+                                                        },
+                                                        label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Section: Categories
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = strings.categoriesFilterTitle,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            FilterChip(
+                                                selected = state.selectedCategoryId == null,
+                                                onClick = {
+                                                    tactile.onToggle()
+                                                    onSelectCategory(null)
+                                                },
+                                                label = { Text(strings.allCategories, style = MaterialTheme.typography.labelSmall) },
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.testTag("cat_filter_all")
+                                            )
+
+                                            dynamicCategories.forEach { cat ->
+                                                val isSelected = state.selectedCategoryId == cat.id
+                                                val catColor = CategoryVisualRegistry.getColor(cat.colorHex)
+                                                val catIcon = CategoryVisualRegistry.getIcon(cat.iconName)
+
+                                                FilterChip(
+                                                    selected = isSelected,
+                                                    onClick = {
+                                                        tactile.onToggle()
+                                                        onSelectCategory(if (isSelected) null else cat.id)
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = catIcon,
+                                                            contentDescription = cat.name,
+                                                            tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else catColor,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                    },
+                                                    label = { Text(strings.localizeCategory(cat.name), style = MaterialTheme.typography.labelSmall) },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.testTag("cat_filter_${cat.id}")
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Section: Subcategories (when active)
+                                    if (activeCategorySubs.isNotEmpty()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = strings.subcategoriesFilterTitle,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                FilterChip(
+                                                    selected = state.selectedSubcategoryId == null,
+                                                    onClick = {
+                                                        tactile.onToggle()
+                                                        onSelectSubcategory(null)
+                                                    },
+                                                    label = { Text(strings.allWord, style = MaterialTheme.typography.labelSmall) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = activeCatColor.copy(alpha = 0.2f),
+                                                        selectedLabelColor = activeCatColor
+                                                    ),
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                activeCategorySubs.forEach { sub ->
+                                                    val isSubSelected = state.selectedSubcategoryId == sub.id
+                                                    FilterChip(
+                                                        selected = isSubSelected,
+                                                        onClick = {
+                                                            tactile.onToggle()
+                                                            onSelectSubcategory(if (isSubSelected) null else sub.id)
+                                                        },
+                                                        label = { Text(sub.name, style = MaterialTheme.typography.labelSmall) },
+                                                        colors = FilterChipDefaults.filterChipColors(
+                                                            selectedContainerColor = activeCatColor.copy(alpha = 0.2f),
+                                                            selectedLabelColor = activeCatColor
+                                                        ),
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4. Compact Active Filter Indicators Row when Filters Panel is collapsed
+                        if (!isFiltersExpanded && hasActiveFilters) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                activeCat?.let { cat ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        onClick = {
+                                            tactile.onToggle()
+                                            onSelectCategory(null)
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = strings.localizeCategory(cat.name),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Clear",
+                                                modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+
+                                state.selectedSubcategoryId?.let { subId ->
+                                    state.subcategories.find { it.id == subId }?.let { sub ->
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            onClick = {
+                                                tactile.onToggle()
+                                                onSelectSubcategory(null)
+                                            }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = sub.name,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Clear",
+                                                    modifier = Modifier.size(12.dp),
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (state.selectedDateRange != DateRangeFilter.ALL_TIME && state.selectedDateRange != DateRangeFilter.THIS_MONTH) {
+                                    val filterLabel = when (state.selectedDateRange) {
+                                        DateRangeFilter.TODAY -> strings.today
+                                        DateRangeFilter.THIS_WEEK -> strings.thisWeek
+                                        DateRangeFilter.LAST_30_DAYS -> strings.last30Days
+                                        DateRangeFilter.CUSTOM -> strings.customRange
+                                        else -> ""
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        onClick = {
+                                            tactile.onToggle()
+                                            onSelectDateRange(DateRangeFilter.THIS_MONTH)
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = filterLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Clear",
+                                                modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = strings.resetFilters,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    modifier = Modifier
+                                        .clickable {
+                                            tactile.onToggle()
+                                            onSearchChange("")
+                                            onSelectAccount(null)
+                                            onSelectCategory(null)
+                                            onSelectSubcategory(null)
+                                            onSelectDateRange(DateRangeFilter.THIS_MONTH)
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
-                }
-            }
+                },
+                floatingActionButton = {
+                    FloatingActionButton(
+                        onClick = {
+                            tactile.onClick()
+                            onAddTransactionClick()
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .padding(bottom = 70.dp)
+                            .testTag("add_transaction_fab")
+                    ) {
+                        Icon(imageVector = Icons.Default.Add, contentDescription = "Add Transaction")
+                    }
+                },
+                containerColor = Color.Transparent,
+                modifier = Modifier.fillMaxSize()
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = 16.dp)
+                ) {
+                    M3LinearLoadingIndicator(visible = state.isLoading)
+                    Spacer(modifier = Modifier.height(4.dp))
 
-            Spacer(modifier = Modifier.height(8.dp))
+                    // Unassigned Transactions Recategorization Banner
+                    AnimatedVisibility(visible = unassignedTransactionsCount > 0 || state.isRecategorizing) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .clickable {
+                                    tactile.onClick()
+                                    showRecategorizeDialog = true
+                                },
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoFixHigh,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "Без подкатегории / категории: $unassignedTransactionsCount",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = if (state.isRecategorizing) "Идет распределение..." else "Нажмите для авто-перекатегоризации",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        tactile.onClick()
+                                        showRecategorizeDialog = true
+                                    },
+                                    enabled = !state.isRecategorizing,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.testTag("btn_recategorize_banner")
+                                ) {
+                                    if (state.isRecategorizing) {
+                                        M3MiniLoadingIndicator(
+                                            dotSize = 3.5.dp,
+                                            modifier = Modifier.padding(horizontal = 4.dp)
+                                        )
+                                    } else {
+                                        Text(
+                                            text = strings.recategorizeButton,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
-            // 5. Filtered Transaction List
-            val transactions = state.filteredTransactions
+                    // 5. Filtered Transaction List
+                    val transactions = state.filteredTransactions
 
             if (transactions.isEmpty()) {
                 Box(
@@ -712,10 +1422,11 @@ fun TransactionsScreen(
                             }
 
                             val dismissState = rememberSwipeToDismissBoxState(
+                                positionalThreshold = { totalDistance -> totalDistance * 0.75f },
                                 confirmValueChange = { value ->
                                     if (value == SwipeToDismissBoxValue.EndToStart) {
                                         tactile.onDelete()
-                                        onDeleteTransaction(tx)
+                                        handleDeleteWithUndo(tx)
                                         true
                                     } else false
                                 }
@@ -781,12 +1492,14 @@ fun TransactionsScreen(
                                         val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
                                         val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
 
+                                        val catShape = CategoryVisualRegistry.getCategoryShape(category?.iconName)
+
                                         Box(
                                             modifier = Modifier
                                                 .size(44.dp)
-                                                .clip(CircleShape)
+                                                .clip(catShape)
                                                 .background(catColor.copy(alpha = 0.16f))
-                                                .border(1.dp, catColor.copy(alpha = 0.35f), CircleShape),
+                                                .border(1.dp, catColor.copy(alpha = 0.35f), catShape),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
@@ -930,13 +1643,31 @@ fun TransactionsScreen(
                                                     fontSize = 11.sp
                                                 )
                                             }
+                                            if (tx.type == TransactionType.EXPENSE && state.userProfile.enableTimeCostLens) {
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                com.example.presentation.components.TimeCostLensBadge(
+                                                    amount = tx.amount,
+                                                    profile = state.userProfile
+                                                )
+                                            }
                                             Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = timeFormat.format(Date(tx.timestamp)),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 11.sp
-                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (tx.isVerifiedFromStatement) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.CheckCircle,
+                                                        contentDescription = "Verified from statement",
+                                                        tint = IncomeEmerald,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(3.dp))
+                                                }
+                                                Text(
+                                                    text = timeFormat.format(Date(tx.timestamp)),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
                                         }
                                     }
                                 }

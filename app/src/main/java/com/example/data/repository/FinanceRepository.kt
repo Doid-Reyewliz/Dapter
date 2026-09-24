@@ -4,6 +4,8 @@ import com.example.data.local.dao.AccountDao
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
 import com.example.data.local.dao.GoalDao
+import com.example.data.local.dao.ImpulseCooldownDao
+import com.example.data.local.dao.P2PRuleDao
 import com.example.data.local.dao.RecurringRuleDao
 import com.example.data.local.dao.SubcategoryDao
 import com.example.data.local.dao.TransactionDao
@@ -12,6 +14,8 @@ import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.GoalEntity
+import com.example.data.local.entity.ImpulseCooldownEntity
+import com.example.data.local.entity.P2PRuleEntity
 import com.example.data.local.entity.RecurringRuleEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
@@ -20,6 +24,8 @@ import com.example.domain.model.Account
 import com.example.domain.model.Budget
 import com.example.domain.model.Category
 import com.example.domain.model.Goal
+import com.example.domain.model.ImpulseCooldown
+import com.example.domain.model.P2PRule
 import com.example.domain.model.RecurringRule
 import com.example.domain.model.Subcategory
 import com.example.domain.model.Transaction
@@ -35,7 +41,9 @@ class FinanceRepository(
     private val budgetDao: BudgetDao,
     private val recurringRuleDao: RecurringRuleDao,
     private val userSettingsDao: UserSettingsDao,
-    private val goalDao: GoalDao
+    private val goalDao: GoalDao,
+    private val p2pRuleDao: P2PRuleDao? = null,
+    private val impulseCooldownDao: ImpulseCooldownDao? = null
 ) {
     // Accounts
     val allAccounts: Flow<List<Account>> = accountDao.getAllAccounts().map { entities ->
@@ -137,6 +145,13 @@ class FinanceRepository(
         }
     }
 
+    suspend fun updateTransaction(tx: Transaction) {
+        transactionDao.updateTransaction(TransactionEntity.fromDomain(tx))
+    }
+
+    suspend fun getTransactionById(id: Long): Transaction? =
+        transactionDao.getTransactionById(id)?.toDomain()
+
     suspend fun deleteTransaction(tx: Transaction) {
         transactionDao.deleteTransactionById(tx.id)
         // Reverse balance adjustment
@@ -149,6 +164,15 @@ class FinanceRepository(
                     accountDao.updateBalance(toId, -tx.amount)
                 }
             }
+        }
+    }
+
+    suspend fun deleteTransaction(id: Long) {
+        val tx = getTransactionById(id)
+        if (tx != null) {
+            deleteTransaction(tx)
+        } else {
+            transactionDao.deleteTransactionById(id)
         }
     }
 
@@ -237,6 +261,10 @@ class FinanceRepository(
         transactionDao.updateTransactionCategoryAndSubcategory(transactionId, categoryId, subcategoryId)
     }
 
+    suspend fun updateTransactionsCategoryAndSubcategoryBatch(updates: List<Triple<Long, Long, Long?>>) {
+        transactionDao.updateTransactionsCategoryAndSubcategoryBatch(updates)
+    }
+
     // Budgets
     fun getBudgetsForMonth(monthKey: String): Flow<List<Budget>> =
         budgetDao.getBudgetsForMonth(monthKey).map { entities ->
@@ -264,6 +292,12 @@ class FinanceRepository(
         recurringRuleDao.updateRule(RecurringRuleEntity.fromDomain(rule))
 
     suspend fun deleteRecurringRule(id: Long) = recurringRuleDao.deleteRuleById(id)
+
+    suspend fun getDueAutoRecurringRules(currentTime: Long): List<RecurringRule> =
+        recurringRuleDao.getDueAutoRecurringRules(currentTime).map { it.toDomain() }
+
+    suspend fun getAllRecurringRulesSync(): List<RecurringRule> =
+        recurringRuleDao.getAllRulesSync().map { it.toDomain() }
 
     // Goals (Savings / Piggy Bank)
     val allGoals: Flow<List<Goal>> = goalDao.getAllGoals().map { entities ->
@@ -365,6 +399,57 @@ class FinanceRepository(
         )
     }
 
+    // P2P Rules
+    val allP2PRules: Flow<List<P2PRule>> = p2pRuleDao?.getAllRules()?.map { list ->
+        list.map { it.toDomain() }
+    } ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    suspend fun getAllP2PRulesSync(): List<P2PRule> =
+        p2pRuleDao?.getAllRulesSync()?.map { it.toDomain() } ?: emptyList()
+
+    suspend fun findP2PRuleForContact(contact: String): P2PRule? =
+        p2pRuleDao?.findRuleByExactPattern(contact)?.toDomain()
+
+    suspend fun insertP2PRule(rule: P2PRule): Long =
+        p2pRuleDao?.insertRule(P2PRuleEntity.fromDomain(rule)) ?: -1L
+
+    suspend fun incrementP2PMatchCount(id: Long) =
+        p2pRuleDao?.incrementMatchCount(id)
+
+    suspend fun deleteP2PRule(id: Long) =
+        p2pRuleDao?.deleteRuleById(id)
+
+    // Impulse Cooldowns
+    val allImpulseCooldowns: Flow<List<ImpulseCooldown>> = impulseCooldownDao?.getAllCooldowns()?.map { list ->
+        list.map { it.toDomain() }
+    } ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    val pendingImpulseCooldowns: Flow<List<ImpulseCooldown>> = impulseCooldownDao?.getPendingCooldowns()?.map { list ->
+        list.map { it.toDomain() }
+    } ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    suspend fun insertImpulseCooldown(item: ImpulseCooldown): Long =
+        impulseCooldownDao?.insertCooldown(ImpulseCooldownEntity.fromDomain(item)) ?: -1L
+
+    suspend fun updateImpulseCooldownStatus(id: Long, status: com.example.domain.model.ImpulseCooldownStatus) =
+        impulseCooldownDao?.updateStatus(id, status.name)
+
+    suspend fun deleteImpulseCooldown(id: Long) =
+        impulseCooldownDao?.deleteCooldownById(id)
+
+    // Transaction Analytics & Split helpers
+    suspend fun updateTransactionExcluded(id: Long, isExcluded: Boolean) =
+        transactionDao.updateTransactionExcluded(id, isExcluded)
+
+    suspend fun markTransactionVerified(id: Long, mccCode: String? = null) =
+        transactionDao.markTransactionVerifiedFromStatement(id, mccCode)
+
+    suspend fun updateSplitParentId(id: Long, splitParentId: Long?) =
+        transactionDao.updateSplitParentId(id, splitParentId)
+
+    suspend fun getSplitChildren(parentId: Long): List<Transaction> =
+        transactionDao.getSplitChildren(parentId).map { it.toDomain() }
+
     // Complete Offline Wipe (Zero telemetry, 100% device local)
     // Categories are preserved as schema and classification rules (do not delete on wipe)
     suspend fun deleteAllData() {
@@ -374,5 +459,7 @@ class FinanceRepository(
         goalDao.deleteAllGoals()
         accountDao.deleteAllAccounts()
         userSettingsDao.clearSettings()
+        p2pRuleDao?.deleteAllRules()
+        impulseCooldownDao?.deleteAllCooldowns()
     }
 }

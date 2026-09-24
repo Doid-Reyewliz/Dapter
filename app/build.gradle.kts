@@ -56,7 +56,12 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions { 
+    unitTests { 
+      isIncludeAndroidResources = true
+      isReturnDefaultValues = true 
+    } 
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -71,6 +76,98 @@ val syncKotlinClasses = tasks.register<Copy>("syncKotlinClasses") {
 tasks.matching { it.name == "compileDebugUnitTestKotlin" }.configureEach {
   dependsOn(syncKotlinClasses)
 }
+
+val syncUnitTestKotlinClasses = tasks.register<Copy>("syncUnitTestKotlinClasses") {
+  dependsOn("compileDebugUnitTestKotlin")
+  from(layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes"))
+  into(layout.buildDirectory.dir("tmp/kotlin-classes/debugUnitTest"))
+}
+
+tasks.withType<Test>().configureEach {
+  jvmArgs("-Dfile.encoding=UTF-8", "-Dsun.jnu.encoding=UTF-8")
+  dependsOn(syncUnitTestKotlinClasses)
+  val unitTestDir = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes")
+  val mainClassesDir = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
+  testClassesDirs = testClassesDirs + files(unitTestDir)
+  classpath = classpath + files(unitTestDir, mainClassesDir)
+}
+
+tasks.register<JavaExec>("runBankTest") {
+  dependsOn("compileDebugUnitTestKotlin", "bundleDebugClassesToRuntimeJar")
+  val unitTestJars = configurations.getByName("debugUnitTestRuntimeClasspath").incoming.artifactView {
+    attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") }
+  }.files
+  val debugJars = configurations.getByName("debugRuntimeClasspath").incoming.artifactView {
+    attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") }
+  }.files
+  classpath = files(
+    layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes"),
+    layout.buildDirectory.file("intermediates/runtime_app_classes_jar/debug/bundleDebugClassesToRuntimeJar/classes.jar"),
+    unitTestJars,
+    debugJars
+  )
+  mainClass.set("org.junit.runner.JUnitCore")
+  args("com.example.BankParserAndNotificationTest")
+}
+
+tasks.register<JavaExec>("runCategoryTest") {
+  dependsOn("compileDebugUnitTestKotlin", "bundleDebugClassesToRuntimeJar")
+  val unitTestJars = configurations.getByName("debugUnitTestRuntimeClasspath").incoming.artifactView {
+    attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") }
+  }.files
+  val debugJars = configurations.getByName("debugRuntimeClasspath").incoming.artifactView {
+    attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") }
+  }.files
+  classpath = files(
+    layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes"),
+    layout.buildDirectory.file("intermediates/runtime_app_classes_jar/debug/bundleDebugClassesToRuntimeJar/classes.jar"),
+    unitTestJars,
+    debugJars
+  )
+  mainClass.set("org.junit.runner.JUnitCore")
+  args("com.example.CategoryClassifierTest")
+}
+
+tasks.register<JavaExec>("runSecurityTest") {
+  dependsOn("compileDebugUnitTestKotlin", "bundleDebugClassesToRuntimeJar")
+  val unitTestJars = configurations.getByName("debugUnitTestRuntimeClasspath").incoming.artifactView {
+    attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") }
+  }.files
+  val debugJars = configurations.getByName("debugRuntimeClasspath").incoming.artifactView {
+    attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") }
+  }.files
+  classpath = files(
+    layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes"),
+    layout.buildDirectory.file("intermediates/runtime_app_classes_jar/debug/bundleDebugClassesToRuntimeJar/classes.jar"),
+    unitTestJars,
+    debugJars
+  )
+  mainClass.set("org.junit.runner.JUnitCore")
+  args("com.example.SecurityAndBackupTest")
+}
+
+tasks.register<JavaExec>("runCoreFeaturesTest") {
+  dependsOn("compileDebugUnitTestKotlin", "bundleDebugClassesToRuntimeJar")
+  val unitTestJars = configurations.getByName("debugUnitTestRuntimeClasspath").incoming.artifactView {
+    attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") }
+  }.files
+  val debugJars = configurations.getByName("debugRuntimeClasspath").incoming.artifactView {
+    attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") }
+  }.files
+  classpath = files(
+    layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes"),
+    layout.buildDirectory.file("intermediates/runtime_app_classes_jar/debug/bundleDebugClassesToRuntimeJar/classes.jar"),
+    unitTestJars,
+    debugJars
+  )
+  mainClass.set("org.junit.runner.JUnitCore")
+  args(
+    "com.example.SecurityAndBackupTest",
+    "com.example.BankParserAndNotificationTest",
+    "com.example.CashflowForecasterTest"
+  )
+}
+
 
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -90,6 +187,8 @@ dependencies {
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.biometric)
+  implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
@@ -135,6 +234,7 @@ dependencies {
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
+  testImplementation("org.json:json:20240303")
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
   testImplementation(libs.roborazzi)

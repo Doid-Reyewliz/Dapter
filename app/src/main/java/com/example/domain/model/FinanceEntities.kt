@@ -73,3 +73,17 @@ data class CategoryDistributionItem(
     val transactionCount: Int,
     val averageAmount: Double
 )
+
+data class SubcategoryDistributionItem(
+    val subcategoryId: Long?,
+    val subcategoryName: String,
+    val categoryId: Long,
+    val categoryName: String,
+    val colorHex: String,
+    val iconName: String,
+    val amount: Double,
+    val percentage: Float,
+    val transactionCount: Int,
+    val averageAmount: Double
+)
+

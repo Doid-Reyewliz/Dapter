@@ -9,6 +9,8 @@ import com.example.data.local.dao.AccountDao
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
 import com.example.data.local.dao.GoalDao
+import com.example.data.local.dao.ImpulseCooldownDao
+import com.example.data.local.dao.P2PRuleDao
 import com.example.data.local.dao.RecurringRuleDao
 import com.example.data.local.dao.SubcategoryDao
 import com.example.data.local.dao.TransactionDao
@@ -17,6 +19,8 @@ import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.GoalEntity
+import com.example.data.local.entity.ImpulseCooldownEntity
+import com.example.data.local.entity.P2PRuleEntity
 import com.example.data.local.entity.RecurringRuleEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
@@ -38,9 +42,11 @@ import com.example.data.notification.BankNotificationExtractor
         BudgetEntity::class,
         RecurringRuleEntity::class,
         UserSettingsEntity::class,
-        GoalEntity::class
+        GoalEntity::class,
+        P2PRuleEntity::class,
+        ImpulseCooldownEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -52,6 +58,8 @@ abstract class FinDatabase : RoomDatabase() {
     abstract fun recurringRuleDao(): RecurringRuleDao
     abstract fun userSettingsDao(): UserSettingsDao
     abstract fun goalDao(): GoalDao
+    abstract fun p2pRuleDao(): P2PRuleDao
+    abstract fun impulseCooldownDao(): ImpulseCooldownDao
 
     companion object {
         @Volatile
@@ -75,6 +83,83 @@ abstract class FinDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. Create p2p_rules table
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS p2p_rules (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        contactPattern TEXT NOT NULL,
+                        categoryId INTEGER NOT NULL,
+                        subcategoryId INTEGER,
+                        merchantOverride TEXT NOT NULL DEFAULT '',
+                        matchCount INTEGER NOT NULL DEFAULT 1,
+                        lastUsedTimestamp INTEGER NOT NULL DEFAULT 0
+                    )
+                """.trimIndent())
+
+                // 2. Create impulse_cooldowns table
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS impulse_cooldowns (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        targetAmount REAL NOT NULL,
+                        currency TEXT NOT NULL DEFAULT 'KZT',
+                        createdAt INTEGER NOT NULL DEFAULT 0,
+                        durationHours INTEGER NOT NULL DEFAULT 48,
+                        status TEXT NOT NULL DEFAULT 'PENDING',
+                        note TEXT NOT NULL DEFAULT ''
+                    )
+                """.trimIndent())
+
+                // 3. Transactions columns
+                try {
+                    db.execSQL("ALTER TABLE transactions ADD COLUMN splitParentId INTEGER DEFAULT NULL")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE transactions ADD COLUMN isVerifiedFromStatement INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE transactions ADD COLUMN isExcludedFromAnalytics INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE transactions ADD COLUMN mccCode TEXT DEFAULT NULL")
+                } catch (_: Exception) {}
+
+                // 4. User Settings columns
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN hourlyRate REAL NOT NULL DEFAULT 0.0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN monthlyIncome REAL NOT NULL DEFAULT 0.0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN workingHoursPerWeek INTEGER NOT NULL DEFAULT 40")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN enableTimeCostLens INTEGER NOT NULL DEFAULT 1")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN enableSmartRoundUp INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN roundUpStep INTEGER NOT NULL DEFAULT 500")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN roundUpTargetGoalId INTEGER DEFAULT NULL")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN virtualRoundUpSaved REAL NOT NULL DEFAULT 0.0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN totalImpulseSaved REAL NOT NULL DEFAULT 0.0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN lastCashReconciledTime INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+            }
+        }
+
         fun getCurrentInstance(): FinDatabase? = INSTANCE
 
         fun getInstance(context: Context): FinDatabase {
@@ -92,7 +177,7 @@ abstract class FinDatabase : RoomDatabase() {
                     FinDatabase::class.java,
                     "finoffline.db"
                 )
-                    .addMigrations(MIGRATION_5_6)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance
@@ -441,12 +526,15 @@ abstract class FinDatabase : RoomDatabase() {
             val validAccountIds = allAccounts.map { it.id }.toSet()
             val defaultAccountId = allAccounts.firstOrNull()?.id ?: 1L
 
+            val allSubs = database.subcategoryDao().getAllSubcategoriesSync()
+            val subsById = allSubs.associateBy { it.id }
+
             val allTxs = transactionDao.getAllTransactionsSync()
             for (tx in allTxs) {
                 val isOrphaned = tx.categoryId !in validCategoryIds
-                val isFallbackBug = tx.categoryId == 4L && !tx.merchant.contains("wildberries", ignoreCase = true) && !tx.merchant.contains("ozon", ignoreCase = true) && !tx.merchant.contains("zara", ignoreCase = true)
+                var currentCatId = tx.categoryId
 
-                if (isOrphaned || isFallbackBug) {
+                if (isOrphaned) {
                     val txType = try {
                         TransactionType.valueOf(tx.type)
                     } catch (e: Exception) {
@@ -460,6 +548,14 @@ abstract class FinDatabase : RoomDatabase() {
                     )
                     val targetCatId = resolvedCatId ?: (allCats.find { it.name.contains("Другое", ignoreCase = true) }?.id ?: allCats.first().id)
                     transactionDao.updateTransactionCategory(tx.id, targetCatId)
+                    currentCatId = targetCatId
+                }
+
+                if (tx.subcategoryId != null) {
+                    val sub = subsById[tx.subcategoryId]
+                    if (sub != null && sub.categoryId != currentCatId) {
+                        transactionDao.updateTransactionCategory(tx.id, sub.categoryId)
+                    }
                 }
 
                 if (tx.accountId !in validAccountIds) {

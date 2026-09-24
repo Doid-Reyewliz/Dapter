@@ -2,10 +2,12 @@ package com.example
 
 import com.example.domain.model.Category
 import com.example.domain.model.Subcategory
+import com.example.domain.model.Transaction
 import com.example.domain.model.TransactionType
 import com.example.domain.parser.BankCodeRegistry
 import com.example.domain.parser.CategoryClassifier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -197,5 +199,187 @@ class CategoryClassifierTest {
         assertEquals(3L, res4.categoryId)
         assertEquals("АЗС / Топливо", res4.subcategoryName)
         assertEquals(32L, res4.subcategoryId)
+    }
+
+    @Test
+    fun testShortKeywordsAvoidFalsePositives() {
+        // "Магазин У Дома" contains "газ" (3 chars), but should NOT be categorized as "Коммунальные услуги"
+        val shopCat = CategoryClassifier.guessCategoryName("Магазин У Дома")
+        assertNotEquals("Коммунальные услуги", shopCat)
+        assertEquals("Шопинг", shopCat)
+
+        // "Стоматология Дент" contains "сто" (3 chars, auto-repair), but should NOT be "Транспорт"
+        val dentalCat = CategoryClassifier.guessCategoryName("Стоматология Дент")
+        assertNotEquals("Транспорт", dentalCat)
+        assertEquals("Здоровье", dentalCat)
+
+        // "Барбершоп" contains "бар" (3 chars), but should NOT be "Кафе и рестораны"
+        val barberCat = CategoryClassifier.guessCategoryName("Барбершоп Борода")
+        assertNotEquals("Кафе и рестораны", barberCat)
+        assertEquals("Красота и Уход", barberCat)
+
+        // "Комедия Театр" contains "мед" (3 chars), but should NOT be "Здоровье"
+        val comedyCat = CategoryClassifier.guessCategoryName("Комедия Театр")
+        assertNotEquals("Здоровье", comedyCat)
+        assertEquals("Развлечения и Подписки", comedyCat)
+
+        // "Доставка Спагетти" contains "спа" (3 chars), but should NOT be "Красота и Уход"
+        val pastaCat = CategoryClassifier.guessCategoryName("Доставка Спагетти")
+        assertNotEquals("Красота и Уход", pastaCat)
+        assertEquals("Кафе и рестораны", pastaCat)
+    }
+
+    @Test
+    fun testShortKeywordsStrictTokenMatches() {
+        // 2-3 letter keywords match when they are standalone tokens
+        assertEquals("Транспорт", CategoryClassifier.guessCategoryName("ТОО АЗС Compass"))
+        assertEquals("Кафе и рестораны", CategoryClassifier.guessCategoryName("KFC Mega"))
+        assertEquals("Красота и Уход", CategoryClassifier.guessCategoryName("SPA Relax Center"))
+        assertEquals("Кафе и рестораны", CategoryClassifier.guessCategoryName("Кафе и Бар Угли"))
+        assertEquals("Транспорт", CategoryClassifier.guessCategoryName("Авто СТО Мастер"))
+        assertEquals("Коммунальные услуги", CategoryClassifier.guessCategoryName("Газ Оплата"))
+    }
+
+    @Test
+    fun testFuzzyMatchingHighConfidence() {
+        // Brand typos with >= 90% similarity
+        assertEquals("Продукты", CategoryClassifier.guessCategoryName("Magnym Cash&Carry"))
+        assertEquals("Кафе и рестораны", CategoryClassifier.guessCategoryName("Starbuks Coffee"))
+        assertEquals("Шопинг", CategoryClassifier.guessCategoryName("Wildberies Almaty"))
+        assertEquals("Кафе и рестораны", CategoryClassifier.guessCategoryName("Mcdonalds"))
+    }
+
+    @Test
+    fun testStringSimilarityEngine() {
+        // Exact
+        assertEquals(1.0, CategoryClassifier.StringSimilarity.similarity("Magnum", "Magnum"), 0.001)
+        assertEquals(1.0, CategoryClassifier.StringSimilarity.similarity("kfc", "KFC"), 0.001)
+
+        // High similarity typos (>= 90%)
+        val magSim = CategoryClassifier.StringSimilarity.similarity("magnym", "magnum")
+        assertTrue("Magnym vs Magnum similarity should be >= 0.90 but was $magSim", magSim >= 0.90)
+
+        val starSim = CategoryClassifier.StringSimilarity.similarity("starbuks", "starbucks")
+        assertTrue("Starbuks vs Starbucks similarity should be >= 0.90 but was $starSim", starSim >= 0.90)
+
+        val wbSim = CategoryClassifier.StringSimilarity.similarity("wildberies", "wildberries")
+        assertTrue("Wildberies vs Wildberries similarity should be >= 0.90 but was $wbSim", wbSim >= 0.90)
+
+        // Distinct strings should NOT have >= 0.90 similarity
+        val diffSim = CategoryClassifier.StringSimilarity.similarity("магазин", "газ")
+        assertTrue("Магазин vs газ should be far below 0.90 but was $diffSim", diffSim < 0.75)
+
+        // isFuzzyMatch checks length bounds, edit distance and high similarity
+        assertTrue(CategoryClassifier.StringSimilarity.isFuzzyMatch("magnym", "magnum"))
+        assertTrue(CategoryClassifier.StringSimilarity.isFuzzyMatch("starbuks", "starbucks"))
+        assertTrue(CategoryClassifier.StringSimilarity.isFuzzyMatch("wildberies", "wildberries"))
+        org.junit.Assert.assertFalse(CategoryClassifier.StringSimilarity.isFuzzyMatch("магазин", "газ"))
+        org.junit.Assert.assertFalse(CategoryClassifier.StringSimilarity.isFuzzyMatch("yandex", "yandex.eda"))
+    }
+
+    @Test
+    fun testUserTransactionHistoryLearning() {
+        val categories = listOf(
+            Category(id = 1L, name = "Продукты", iconName = "shopping_cart", colorHex = "#4CAF50", type = TransactionType.EXPENSE),
+            Category(id = 2L, name = "Кафе и рестораны", iconName = "restaurant", colorHex = "#FF9800", type = TransactionType.EXPENSE),
+            Category(id = 5L, name = "Шопинг", iconName = "shopping_bag", colorHex = "#E91E63", type = TransactionType.EXPENSE)
+        )
+        val subcategories = listOf(
+            Subcategory(id = 51L, categoryId = 5L, name = "Электроника", keywords = listOf("техника"))
+        )
+
+        val userHistory = listOf(
+            Transaction(
+                id = 100L,
+                accountId = 1L,
+                amount = 15000.0,
+                type = TransactionType.EXPENSE,
+                categoryId = 5L,
+                subcategoryId = 51L,
+                merchant = "ТОО Батыр СпецТрейд",
+                timestamp = 1700000000L
+            )
+        )
+
+        // Classify new unknown merchant that exists in user history
+        val resExact = CategoryClassifier.classifyWithSubcategories(
+            merchant = "ТОО Батыр СпецТрейд",
+            availableCategories = categories,
+            availableSubcategories = subcategories,
+            userHistory = userHistory
+        )
+        assertEquals("Шопинг", resExact.categoryName)
+        assertEquals(5L, resExact.categoryId)
+        assertEquals("Электроника", resExact.subcategoryName)
+        assertEquals(51L, resExact.subcategoryId)
+
+        // Normalized match with stop-word / casing differences
+        val resNorm = CategoryClassifier.classifyWithSubcategories(
+            merchant = "Батыр СпецТрейд",
+            availableCategories = categories,
+            availableSubcategories = subcategories,
+            userHistory = userHistory
+        )
+        assertEquals("Шопинг", resNorm.categoryName)
+        assertEquals(5L, resNorm.categoryId)
+    }
+
+    @Test
+    fun testAutoRecategorizeUnassignedTransactions() {
+        val categories = listOf(
+            Category(id = 1L, name = "Продукты", iconName = "shopping_cart", colorHex = "#4CAF50", type = TransactionType.EXPENSE),
+            Category(id = 2L, name = "Кафе и рестораны", iconName = "restaurant", colorHex = "#FF9800", type = TransactionType.EXPENSE),
+            Category(id = 15L, name = "Другое", iconName = "star", colorHex = "#9E9E9E", type = TransactionType.EXPENSE)
+        )
+        val subcategories = listOf(
+            Subcategory(id = 11L, categoryId = 1L, name = "Супермаркеты", keywords = listOf("magnum", "small")),
+            Subcategory(id = 21L, categoryId = 2L, name = "Доставка еды", keywords = listOf("wolt", "glovo"))
+        )
+
+        // Case A: in Category 15 ("Другое") with no subcategory
+        val txOther = Transaction(
+            id = 101L,
+            accountId = 1L,
+            amount = 3500.0,
+            currency = "KZT",
+            type = TransactionType.EXPENSE,
+            categoryId = 15L,
+            subcategoryId = null,
+            merchant = "Magnum Daily",
+            timestamp = System.currentTimeMillis()
+        )
+
+        val resA = CategoryClassifier.classifyWithSubcategories(
+            merchant = txOther.merchant,
+            rawDetails = txOther.note ?: "",
+            type = txOther.type,
+            availableCategories = categories,
+            availableSubcategories = subcategories
+        )
+        assertEquals(1L, resA.categoryId)
+        assertEquals(11L, resA.subcategoryId)
+
+        // Case B: already in Category 2, but subcategoryId == null
+        val txNoSub = Transaction(
+            id = 102L,
+            accountId = 1L,
+            amount = 4500.0,
+            currency = "KZT",
+            type = TransactionType.EXPENSE,
+            categoryId = 2L,
+            subcategoryId = null,
+            merchant = "Wolt Delivery",
+            timestamp = System.currentTimeMillis()
+        )
+
+        val resB = CategoryClassifier.classifyWithSubcategories(
+            merchant = txNoSub.merchant,
+            rawDetails = txNoSub.note ?: "",
+            type = txNoSub.type,
+            availableCategories = categories,
+            availableSubcategories = subcategories
+        )
+        assertEquals(2L, resB.categoryId)
+        assertEquals(21L, resB.subcategoryId)
     }
 }

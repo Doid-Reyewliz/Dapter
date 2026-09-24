@@ -112,6 +112,9 @@ fun DashboardScreen(
     onEditHeaderTypographyClick: () -> Unit = {},
     onTransactionClick: (Transaction) -> Unit = {},
     onDeleteAccount: (Long) -> Unit = {},
+    onApplySplitRefund: (com.example.domain.heuristics.SplitRefundCandidate) -> Unit = {},
+    onDismissSplitRefund: (com.example.domain.heuristics.SplitRefundCandidate) -> Unit = {},
+    onOpenInboxZeroSwipe: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -129,16 +132,6 @@ fun DashboardScreen(
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
-                navigationIcon = {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_dapter_logo),
-                        contentDescription = "Dapter Logo",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .padding(start = 14.dp, end = 6.dp)
-                            .size(42.dp)
-                    )
-                },
                 title = {
                     val greetingPrefix = when (strings.language) {
                         AppLanguage.KAZAKH -> "Қайырлы күн"
@@ -264,7 +257,7 @@ fun DashboardScreen(
                 ),
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(bottom = 72.dp)
+                    .padding(bottom = 60.dp)
                     .testTag("home_quick_add_fab")
             )
         },
@@ -300,6 +293,69 @@ fun DashboardScreen(
                     )
                 }
 
+                // Feature 2: Split & Refund Matching Banner
+                val topSplitCandidate = state.splitRefundCandidates.firstOrNull()
+                if (topSplitCandidate != null) {
+                    item {
+                        com.example.presentation.components.SplitRefundBanner(
+                            candidate = topSplitCandidate,
+                            onAccept = { onApplySplitRefund(topSplitCandidate) },
+                            onDismiss = { onDismissSplitRefund(topSplitCandidate) }
+                        )
+                    }
+                }
+
+                // Feature 3: Tinder-Style Inbox Zero Quick Triage Entry
+                val unreviewedCount = state.transactions.count { !it.isVerifiedFromStatement && !it.isExcludedFromAnalytics }
+                if (unreviewedCount > 0) {
+                    item {
+                        Surface(
+                            shape = M3ExpressiveShapes.BentoCard,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            onClick = onOpenInboxZeroSwipe,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Сортировка расходов (Inbox Zero)",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        text = "$unreviewedCount операций ожидают подтверждения смахиванием",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Savings Goals Bento Card
                 item {
@@ -653,13 +709,13 @@ fun DashboardScreen(
                                     .padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Squircle Category Icon with custom visual
+                                val catShape = CategoryVisualRegistry.getCategoryShape(category?.iconName)
                                 Box(
                                     modifier = Modifier
                                         .size(46.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(catShape)
                                         .background(catColor.copy(alpha = 0.16f))
-                                        .border(1.dp, catColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                                        .border(1.dp, catColor.copy(alpha = 0.35f), catShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(

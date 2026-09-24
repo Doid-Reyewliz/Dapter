@@ -1,125 +1,393 @@
 package com.example.presentation.dialogs
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.presentation.localization.AppLanguage
+import com.example.presentation.localization.LocalStrings
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
+private enum class QuickPreset {
+    DAYS_7,
+    DAYS_30,
+    THIS_MONTH,
+    THIS_YEAR
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomDateRangeDialog(
+    initialStartMs: Long? = null,
+    initialEndMs: Long? = null,
     onDismiss: () -> Unit,
     onConfirmRange: (startMs: Long, endMs: Long) -> Unit
 ) {
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val strings = LocalStrings.current
 
-    var selectedPresetTitle by remember { mutableStateOf("Last 7 Days") }
-    var startTimestamp by remember {
-        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -7) }
-        mutableStateOf(cal.timeInMillis)
-    }
-    var endTimestamp by remember {
-        mutableStateOf(System.currentTimeMillis())
+    val defaultStart = remember {
+        val cal = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, -6)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        cal.timeInMillis
     }
 
-    val presets = listOf(
-        "Last 7 Days" to 7,
-        "Last 14 Days" to 14,
-        "Last 30 Days" to 30,
-        "Last 60 Days" to 60,
-        "Last 90 Days" to 90,
-        "Last 1 Year" to 365
-    )
+    val defaultEnd = remember {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        cal.timeInMillis
+    }
+
+    var startTimestamp by remember(initialStartMs) {
+        mutableLongStateOf(initialStartMs ?: defaultStart)
+    }
+
+    var endTimestamp by remember(initialEndMs) {
+        mutableLongStateOf(initialEndMs ?: defaultEnd)
+    }
+
+    var selectedPreset by remember {
+        mutableStateOf<QuickPreset?>(
+            if (initialStartMs == null && initialEndMs == null) QuickPreset.DAYS_7 else null
+        )
+    }
+
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
+
+    val daysCount = remember(startTimestamp, endTimestamp) {
+        val diff = (endTimestamp - startTimestamp).coerceAtLeast(0)
+        ((diff / (1000 * 60 * 60 * 24)) + 1).toInt().coerceAtLeast(1)
+    }
+
+    // Modal DatePicker for Start Date
+    if (showStartDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = localMillisToUtcMidnight(startTimestamp)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showStartDatePicker = false },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { utcMs ->
+                            val localStart = utcMidnightToLocalDay(utcMs, isEndOfDay = false)
+                            startTimestamp = localStart
+                            if (startTimestamp > endTimestamp) {
+                                endTimestamp = utcMidnightToLocalDay(utcMs, isEndOfDay = true)
+                            }
+                            selectedPreset = null
+                        }
+                        showStartDatePicker = false
+                    }
+                ) {
+                    Text(strings.applyWord)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showStartDatePicker = false }) {
+                    Text(strings.cancelWord)
+                }
+            }
+        ) {
+            DatePicker(
+                state = datePickerState,
+                title = {
+                    Text(
+                        text = strings.selectStartDate,
+                        modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            )
+        }
+    }
+
+    // Modal DatePicker for End Date
+    if (showEndDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = localMillisToUtcMidnight(endTimestamp)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showEndDatePicker = false },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { utcMs ->
+                            val localEnd = utcMidnightToLocalDay(utcMs, isEndOfDay = true)
+                            endTimestamp = localEnd
+                            if (endTimestamp < startTimestamp) {
+                                startTimestamp = utcMidnightToLocalDay(utcMs, isEndOfDay = false)
+                            }
+                            selectedPreset = null
+                        }
+                        showEndDatePicker = false
+                    }
+                ) {
+                    Text(strings.applyWord)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showEndDatePicker = false }) {
+                    Text(strings.cancelWord)
+                }
+            }
+        ) {
+            DatePicker(
+                state = datePickerState,
+                title = {
+                    Text(
+                        text = strings.selectEndDate,
+                        modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            )
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
-            Icon(
-                imageVector = Icons.Default.DateRange,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DateRange,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
         },
         title = {
             Text(
-                text = "Filter by Date Range",
+                text = strings.dateRangeTitle,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
         },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Interactive Date Cards: ОТ and ДО
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Card 1: Start Date (ОТ)
+                    DateSelectionCard(
+                        label = strings.dateCardFrom,
+                        dateText = formatDate(startTimestamp, strings.language),
+                        onClick = { showStartDatePicker = true },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    // Card 2: End Date (ДО)
+                    DateSelectionCard(
+                        label = strings.dateCardTo,
+                        dateText = formatDate(endTimestamp, strings.language),
+                        onClick = { showEndDatePicker = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Summary Badge (e.g. "Выбрано: 23 дня")
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DateRange,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.formatDaysSelected(daysCount),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+
+                // Quick Presets Section
                 Text(
-                    text = "Selected Range:",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = strings.quickPresets,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Text(
-                    text = "${dateFormat.format(startTimestamp)}  —  ${dateFormat.format(endTimestamp)}",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "Quick Presets:",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presets.chunked(2).forEach { rowPresets ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowPresets.forEach { (title, daysAgo) ->
-                                val isSelected = selectedPresetTitle == title
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        selectedPresetTitle = title
-                                        val cal = Calendar.getInstance().apply {
-                                            add(Calendar.DAY_OF_YEAR, -daysAgo)
-                                            set(Calendar.HOUR_OF_DAY, 0)
-                                            set(Calendar.MINUTE, 0)
-                                            set(Calendar.SECOND, 0)
-                                        }
-                                        startTimestamp = cal.timeInMillis
-                                        endTimestamp = System.currentTimeMillis()
-                                    },
-                                    label = { Text(title) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedPreset == QuickPreset.DAYS_7,
+                            onClick = {
+                                val (start, end) = getPresetRange(QuickPreset.DAYS_7)
+                                startTimestamp = start
+                                endTimestamp = end
+                                selectedPreset = QuickPreset.DAYS_7
+                            },
+                            label = {
+                                Text(
+                                    text = strings.days7,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center
                                 )
-                            }
-                        }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        )
+
+                        FilterChip(
+                            selected = selectedPreset == QuickPreset.DAYS_30,
+                            onClick = {
+                                val (start, end) = getPresetRange(QuickPreset.DAYS_30)
+                                startTimestamp = start
+                                endTimestamp = end
+                                selectedPreset = QuickPreset.DAYS_30
+                            },
+                            label = {
+                                Text(
+                                    text = strings.days30,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedPreset == QuickPreset.THIS_MONTH,
+                            onClick = {
+                                val (start, end) = getPresetRange(QuickPreset.THIS_MONTH)
+                                startTimestamp = start
+                                endTimestamp = end
+                                selectedPreset = QuickPreset.THIS_MONTH
+                            },
+                            label = {
+                                Text(
+                                    text = strings.thisMonth,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        )
+
+                        FilterChip(
+                            selected = selectedPreset == QuickPreset.THIS_YEAR,
+                            onClick = {
+                                val (start, end) = getPresetRange(QuickPreset.THIS_YEAR)
+                                startTimestamp = start
+                                endTimestamp = end
+                                selectedPreset = QuickPreset.THIS_YEAR
+                            },
+                            label = {
+                                Text(
+                                    text = strings.thisYear,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        )
                     }
                 }
             }
@@ -132,7 +400,7 @@ fun CustomDateRangeDialog(
                 },
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("Apply Range")
+                Text(strings.applyWord)
             }
         },
         dismissButton = {
@@ -140,9 +408,158 @@ fun CustomDateRangeDialog(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("Cancel")
+                Text(strings.cancelWord)
             }
         },
         shape = RoundedCornerShape(28.dp)
     )
+}
+
+@Composable
+private fun DateSelectionCard(
+    label: String,
+    dateText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Icon(
+                    imageVector = Icons.Default.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = dateText,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun formatDate(ms: Long, language: AppLanguage): String {
+    val locale = when (language) {
+        AppLanguage.KAZAKH -> Locale("kk", "KZ")
+        AppLanguage.RUSSIAN -> Locale("ru", "RU")
+        AppLanguage.ENGLISH -> Locale.ENGLISH
+    }
+    val sdf = SimpleDateFormat("dd MMM yyyy", locale)
+    val formatted = sdf.format(Date(ms))
+    return formatted.replace(".", "").split(" ").joinToString(" ") { word ->
+        word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+    }
+}
+
+private fun localMillisToUtcMidnight(localMs: Long): Long {
+    val localCal = Calendar.getInstance().apply {
+        timeInMillis = localMs
+    }
+    val year = localCal.get(Calendar.YEAR)
+    val month = localCal.get(Calendar.MONTH)
+    val day = localCal.get(Calendar.DAY_OF_MONTH)
+
+    val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        clear()
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, month)
+        set(Calendar.DAY_OF_MONTH, day)
+    }
+    return utcCal.timeInMillis
+}
+
+private fun utcMidnightToLocalDay(utcMs: Long, isEndOfDay: Boolean): Long {
+    val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        timeInMillis = utcMs
+    }
+    val year = utcCal.get(Calendar.YEAR)
+    val month = utcCal.get(Calendar.MONTH)
+    val day = utcCal.get(Calendar.DAY_OF_MONTH)
+
+    val localCal = Calendar.getInstance().apply {
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, month)
+        set(Calendar.DAY_OF_MONTH, day)
+        if (isEndOfDay) {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        } else {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }
+    return localCal.timeInMillis
+}
+
+private fun getPresetRange(preset: QuickPreset): Pair<Long, Long> {
+    val now = System.currentTimeMillis()
+    val endCal = Calendar.getInstance().apply {
+        timeInMillis = now
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }
+    val startCal = Calendar.getInstance().apply {
+        timeInMillis = now
+        when (preset) {
+            QuickPreset.DAYS_7 -> {
+                add(Calendar.DAY_OF_YEAR, -6)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            QuickPreset.DAYS_30 -> {
+                add(Calendar.DAY_OF_YEAR, -29)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            QuickPreset.THIS_MONTH -> {
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            QuickPreset.THIS_YEAR -> {
+                set(Calendar.MONTH, Calendar.JANUARY)
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+        }
+    }
+    return Pair(startCal.timeInMillis, endCal.timeInMillis)
 }

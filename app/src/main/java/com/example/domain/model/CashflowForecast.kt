@@ -1,0 +1,94 @@
+package com.example.domain.model
+
+import java.util.Calendar
+
+enum class BurnStatus {
+    SURPLUS,     // Income exceeds spending, positive accumulation
+    BALANCED,    // Balanced runway > 60 days
+    CAUTION,     // Runway 15-30 days, or moderate deficit
+    CRITICAL     // Runway < 15 days or high burn rate
+}
+
+data class CashflowForecast(
+    val dailyBurnRate: Double,
+    val dailyIncomeRate: Double,
+    val netDailyRate: Double,
+    val currentRunwayDays: Int, // e.g. 90, or 999 if infinite/surplus
+    val projectedEndOfMonthBalance: Double,
+    val pendingRecurringAmount: Double,
+    val burnStatus: BurnStatus,
+    val adviceMessage: String
+)
+
+object CashflowForecaster {
+    fun calculate(
+        totalBalance: Double,
+        transactions: List<Transaction>,
+        recurringRules: List<RecurringRule>,
+        daysWindow: Int = 30
+    ): CashflowForecast {
+        val now = System.currentTimeMillis()
+        val windowStart = now - (daysWindow * 24L * 60L * 60L * 1000L)
+
+        val recentTxs = transactions.filter { it.timestamp in windowStart..now }
+        val recentExpense = recentTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+        val recentIncome = recentTxs.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+
+        val dailyBurn = if (daysWindow > 0) recentExpense / daysWindow else 0.0
+        val dailyIncome = if (daysWindow > 0) recentIncome / daysWindow else 0.0
+        val netDaily = dailyIncome - dailyBurn
+
+        val cal = Calendar.getInstance()
+        val maxDaysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val currentDay = cal.get(Calendar.DAY_OF_MONTH)
+        val remainingDays = (maxDaysInMonth - currentDay).coerceAtLeast(0)
+
+        val endOfMonthCal = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, maxDaysInMonth)
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+        }
+        val endOfMonthMillis = endOfMonthCal.timeInMillis
+        val pendingRecurring = recurringRules
+            .filter { it.nextDueDate in now..endOfMonthMillis }
+            .sumOf { it.amount }
+
+        val projectedEndOfMonth = totalBalance + (netDaily * remainingDays) - pendingRecurring
+
+        val runwayDays = when {
+            dailyBurn <= 0.0 -> 999
+            netDaily >= 0.0 && totalBalance > 0 -> 999
+            totalBalance <= 0.0 -> 0
+            else -> {
+                val effectiveDailyBurn = if (netDaily < 0) -netDaily else dailyBurn
+                (totalBalance / effectiveDailyBurn).toInt().coerceAtLeast(0)
+            }
+        }
+
+        val status = when {
+            runwayDays <= 14 -> BurnStatus.CRITICAL
+            runwayDays <= 30 -> BurnStatus.CAUTION
+            netDaily >= 0 -> BurnStatus.SURPLUS
+            else -> BurnStatus.BALANCED
+        }
+
+        val advice = when (status) {
+            BurnStatus.SURPLUS -> "Доходы превышают расходы (+${netDaily.toInt()} ₸/день). Отличный момент для пополнения копилки!"
+            BurnStatus.BALANCED -> "Баланс стабилен, подушки безопасности хватит примерно на $runwayDays дн."
+            BurnStatus.CAUTION -> "Внимание: при текущем темпе трат средств хватит примерно на $runwayDays дн."
+            BurnStatus.CRITICAL -> "Критический расход! Резервов менее чем на 2 недели."
+        }
+
+        return CashflowForecast(
+            dailyBurnRate = dailyBurn,
+            dailyIncomeRate = dailyIncome,
+            netDailyRate = netDaily,
+            currentRunwayDays = runwayDays,
+            projectedEndOfMonthBalance = projectedEndOfMonth,
+            pendingRecurringAmount = pendingRecurring,
+            burnStatus = status,
+            adviceMessage = advice
+        )
+    }
+}

@@ -1,10 +1,6 @@
 package com.example.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -30,22 +26,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FilterAlt
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PieChart
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,13 +54,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.CategoryDistributionItem
+import com.example.domain.model.SubcategoryDistributionItem
 import com.example.presentation.localization.LocalAppStrings
 import com.example.ui.theme.ExpenseRose
 import java.util.Locale
 
+enum class DistributionMode {
+    CATEGORIES,
+    SUBCATEGORIES
+}
+
+data class DistributionDisplayItem(
+    val id: String,
+    val title: String,
+    val subtitle: String?,
+    val colorHex: String,
+    val iconName: String,
+    val amount: Double,
+    val percentage: Float,
+    val transactionCount: Int,
+    val averageAmount: Double,
+    val categoryId: Long,
+    val subcategoryId: Long? = null
+)
+
 @Composable
 fun SpendingDistributionChartCard(
     items: List<CategoryDistributionItem>,
+    subcategoryItems: List<SubcategoryDistributionItem> = emptyList(),
     monthLabel: String,
     totalExpense: Double,
     selectedCategoryId: Long?,
@@ -75,7 +90,57 @@ fun SpendingDistributionChartCard(
 ) {
     val tactile = rememberTactileFeedback()
     val strings = LocalAppStrings.current
-    val selectedItem = items.firstOrNull { it.categoryId == selectedCategoryId }
+    var distributionMode by remember { mutableStateOf(DistributionMode.CATEGORIES) }
+    var selectedSubcategoryKey by remember { mutableStateOf<String?>(null) }
+
+    val displayItems = remember(items, subcategoryItems, distributionMode, selectedCategoryId) {
+        if (distributionMode == DistributionMode.CATEGORIES) {
+            items.map {
+                DistributionDisplayItem(
+                    id = "cat_${it.categoryId}",
+                    title = it.categoryName,
+                    subtitle = null,
+                    colorHex = it.colorHex,
+                    iconName = it.iconName,
+                    amount = it.amount,
+                    percentage = it.percentage,
+                    transactionCount = it.transactionCount,
+                    averageAmount = it.averageAmount,
+                    categoryId = it.categoryId,
+                    subcategoryId = null
+                )
+            }
+        } else {
+            val source = if (selectedCategoryId != null) {
+                subcategoryItems.filter { it.categoryId == selectedCategoryId }
+            } else {
+                subcategoryItems
+            }
+            source.map {
+                DistributionDisplayItem(
+                    id = "sub_${it.subcategoryId}_${it.categoryId}",
+                    title = it.subcategoryName,
+                    subtitle = it.categoryName,
+                    colorHex = it.colorHex,
+                    iconName = it.iconName,
+                    amount = it.amount,
+                    percentage = it.percentage,
+                    transactionCount = it.transactionCount,
+                    averageAmount = it.averageAmount,
+                    categoryId = it.categoryId,
+                    subcategoryId = it.subcategoryId
+                )
+            }
+        }
+    }
+
+    val selectedDisplayItem = remember(displayItems, distributionMode, selectedCategoryId, selectedSubcategoryKey) {
+        if (distributionMode == DistributionMode.CATEGORIES) {
+            displayItems.firstOrNull { it.categoryId == selectedCategoryId }
+        } else {
+            displayItems.firstOrNull { it.id == selectedSubcategoryKey }
+        }
+    }
 
     BentoCard(
         modifier = modifier
@@ -89,9 +154,9 @@ fun SpendingDistributionChartCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -113,20 +178,87 @@ fun SpendingDistributionChartCard(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "$monthLabel • ${strings.categoryBreakdown.lowercase()}",
+                        text = "$monthLabel • ${if (distributionMode == DistributionMode.CATEGORIES) strings.byCategories.lowercase() else strings.bySubcategories.lowercase()}",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                // Month Indicator Chip with clear cross-filter button if active
-                if (selectedCategoryId != null) {
+
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ){
+                // Mode Toggle: [По категориям | По подкатегориям]
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest
+                ) {
+                    Row(modifier = Modifier.padding(3.dp)) {
+                        val isCat = distributionMode == DistributionMode.CATEGORIES
+                        Surface(
+                            onClick = {
+                                tactile.onToggle()
+                                distributionMode = DistributionMode.CATEGORIES
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isCat) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            contentColor = if (isCat) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        ) {
+                            Text(
+                                text = strings.byCategories,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                ),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
+                        val isSub = distributionMode == DistributionMode.SUBCATEGORIES
+                        Surface(
+                            onClick = {
+                                tactile.onToggle()
+                                distributionMode = DistributionMode.SUBCATEGORIES
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isSub) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            contentColor = if (isSub) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        ) {
+                            Text(
+                                text = strings.bySubcategories,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                ),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (selectedCategoryId != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val activeCatItem = items.firstOrNull { it.categoryId == selectedCategoryId }
+                    Text(
+                        text = "${strings.navCategories}: ${activeCatItem?.let { strings.localizeCategory(it.categoryName) } ?: ""}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
                     AssistChip(
                         onClick = {
                             tactile.onToggle()
                             onCategorySelected(null)
                         },
-                        label = { Text("Reset Filter", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(strings.resetFilters, style = MaterialTheme.typography.labelSmall) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -141,24 +273,12 @@ fun SpendingDistributionChartCard(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.testTag("clear_category_filter_btn")
                     )
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ) {
-                        Text(
-                            text = "${items.size} Categories",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (items.isEmpty()) {
+            if (displayItems.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -179,12 +299,6 @@ fun SpendingDistributionChartCard(
                         .height(200.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    val fallbackColors = listOf(
-                        Color(0xFF4CAF50), Color(0xFFFF9800), Color(0xFF2196F3),
-                        Color(0xFFE91E63), Color(0xFF9C27B0), Color(0xFF00BCD4),
-                        Color(0xFFF44336), Color(0xFF607D8B)
-                    )
-
                     Canvas(modifier = Modifier.size(180.dp)) {
                         val strokeWidth = 26.dp.toPx()
                         val diameter = size.minDimension - strokeWidth
@@ -193,15 +307,22 @@ fun SpendingDistributionChartCard(
 
                         var startAngle = -90f
 
-                        items.forEachIndexed { index, item ->
-                            val isSelected = item.categoryId == selectedCategoryId
-                            val isAnySelected = selectedCategoryId != null
+                        displayItems.forEachIndexed { index, item ->
+                            val isSelected = if (distributionMode == DistributionMode.CATEGORIES) {
+                                item.categoryId == selectedCategoryId
+                            } else {
+                                item.id == selectedSubcategoryKey
+                            }
+                            val isAnySelected = if (distributionMode == DistributionMode.CATEGORIES) {
+                                selectedCategoryId != null
+                            } else {
+                                selectedSubcategoryKey != null
+                            }
 
                             val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
 
                             val sweepAngle = (item.percentage / 100f) * 360f
-                            // Leave a small gap between segments if multiple items
-                            val gap = if (items.size > 1) 3f else 0f
+                            val gap = if (displayItems.size > 1) 3f else 0f
                             val actualSweep = (sweepAngle - gap).coerceAtLeast(1f)
 
                             val colorAlpha = if (isAnySelected && !isSelected) 0.35f else 1.0f
@@ -227,9 +348,9 @@ fun SpendingDistributionChartCard(
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(horizontal = 24.dp)
                     ) {
-                        if (selectedItem != null) {
+                        if (selectedDisplayItem != null) {
                             Text(
-                                text = strings.localizeCategory(selectedItem.categoryName).take(18),
+                                text = strings.localizeCategory(selectedDisplayItem.title).take(18),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
@@ -237,14 +358,21 @@ fun SpendingDistributionChartCard(
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1
                             )
+                            if (!selectedDisplayItem.subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = strings.localizeCategory(selectedDisplayItem.subtitle),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = formatKzt(selectedItem.amount),
+                                text = formatKzt(selectedDisplayItem.amount),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${String.format(Locale.US, "%.1f", selectedItem.percentage)}%",
+                                text = "${String.format(Locale.US, "%.1f", selectedDisplayItem.percentage)}%",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -264,11 +392,6 @@ fun SpendingDistributionChartCard(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = ExpenseRose
                             )
-                            Text(
-                                text = strings.tapSegment,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = MaterialTheme.colorScheme.outline
-                            )
                         }
                     }
                 }
@@ -284,8 +407,12 @@ fun SpendingDistributionChartCard(
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 ) {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        items.forEachIndexed { index, item ->
-                            val isSelected = item.categoryId == selectedCategoryId
+                        displayItems.forEachIndexed { index, item ->
+                            val isSelected = if (distributionMode == DistributionMode.CATEGORIES) {
+                                item.categoryId == selectedCategoryId
+                            } else {
+                                item.id == selectedSubcategoryKey
+                            }
                             val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
 
                             val weight = (item.percentage).coerceAtLeast(0.5f)
@@ -294,7 +421,9 @@ fun SpendingDistributionChartCard(
                                     .weight(weight)
                                     .fillMaxHeight()
                                     .background(
-                                        if (selectedCategoryId == null || isSelected) itemColor
+                                        if ((distributionMode == DistributionMode.CATEGORIES && selectedCategoryId == null) ||
+                                            (distributionMode == DistributionMode.SUBCATEGORIES && selectedSubcategoryKey == null) ||
+                                            isSelected) itemColor
                                         else itemColor.copy(alpha = 0.35f)
                                     )
                                     .clickable(
@@ -303,8 +432,12 @@ fun SpendingDistributionChartCard(
                                         role = Role.Button,
                                         onClick = {
                                             tactile.onToggle()
-                                            if (isSelected) onCategorySelected(null)
-                                            else onCategorySelected(item.categoryId)
+                                            if (distributionMode == DistributionMode.CATEGORIES) {
+                                                if (isSelected) onCategorySelected(null)
+                                                else onCategorySelected(item.categoryId)
+                                            } else {
+                                                selectedSubcategoryKey = if (isSelected) null else item.id
+                                            }
                                         }
                                     )
                             )
@@ -316,11 +449,11 @@ fun SpendingDistributionChartCard(
 
                 // Tooltip / Interactive Details Callout Popup
                 AnimatedVisibility(
-                    visible = selectedItem != null,
+                    visible = selectedDisplayItem != null,
                     enter = fadeIn() + slideInVertically(initialOffsetY = { -20 }),
                     exit = fadeOut() + slideOutVertically(targetOffsetY = { -20 })
                 ) {
-                    selectedItem?.let { item ->
+                    selectedDisplayItem?.let { item ->
                         val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
                         val itemIcon = CategoryVisualRegistry.getIcon(item.iconName)
 
@@ -351,16 +484,25 @@ fun SpendingDistributionChartCard(
                                         ) {
                                             Icon(
                                                 imageVector = itemIcon,
-                                                contentDescription = item.categoryName,
+                                                contentDescription = item.title,
                                                 tint = itemColor,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
-                                        Text(
-                                            text = strings.localizeCategory(item.categoryName),
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                                        Column {
+                                            Text(
+                                                text = strings.localizeCategory(item.title),
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (!item.subtitle.isNullOrBlank()) {
+                                                Text(
+                                                    text = strings.localizeCategory(item.subtitle),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
                                     }
 
                                     Text(
@@ -434,6 +576,69 @@ fun SpendingDistributionChartCard(
                                         }
                                     }
                                 }
+
+                                // Subcategories Breakdown inside Category Callout
+                                val categorySubs = remember(subcategoryItems, selectedCategoryId) {
+                                    if (selectedCategoryId != null) subcategoryItems.filter { it.categoryId == selectedCategoryId }
+                                    else emptyList()
+                                }
+                                if (distributionMode == DistributionMode.CATEGORIES && categorySubs.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                                        thickness = 0.8.dp
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = strings.subcategoriesWord,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.6.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    categorySubs.forEach { subItem ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 2.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(itemColor)
+                                                )
+                                                Text(
+                                                    text = subItem.subcategoryName,
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    text = formatKzt(subItem.amount),
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "${String.format(Locale.US, "%.1f", subItem.percentage)}%",
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -441,10 +646,14 @@ fun SpendingDistributionChartCard(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Category List with interactive tap targets
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items.forEach { item ->
-                        val isSelected = item.categoryId == selectedCategoryId
+                // List of Categories or Subcategories with interactive tap targets
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    displayItems.forEach { item ->
+                        val isSelected = if (distributionMode == DistributionMode.CATEGORIES) {
+                            item.categoryId == selectedCategoryId
+                        } else {
+                            item.id == selectedSubcategoryKey
+                        }
                         val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
                         val itemIcon = CategoryVisualRegistry.getIcon(item.iconName)
 
@@ -462,11 +671,15 @@ fun SpendingDistributionChartCard(
                                     role = Role.Button,
                                     onClick = {
                                         tactile.onToggle()
-                                        if (isSelected) onCategorySelected(null)
-                                        else onCategorySelected(item.categoryId)
+                                        if (distributionMode == DistributionMode.CATEGORIES) {
+                                            if (isSelected) onCategorySelected(null)
+                                            else onCategorySelected(item.categoryId)
+                                        } else {
+                                            selectedSubcategoryKey = if (isSelected) null else item.id
+                                        }
                                     }
                                 )
-                                .testTag("distribution_item_${item.categoryId}")
+                                .testTag("distribution_item_${item.id}")
                         ) {
                             Row(
                                 modifier = Modifier
@@ -490,21 +703,26 @@ fun SpendingDistributionChartCard(
                                     ) {
                                         Icon(
                                             imageVector = itemIcon,
-                                            contentDescription = item.categoryName,
+                                            contentDescription = item.title,
                                             tint = itemColor,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
                                     Column {
                                         Text(
-                                            text = strings.localizeCategory(item.categoryName),
+                                            text = strings.localizeCategory(item.title),
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
+                                        val subtitleText = if (!item.subtitle.isNullOrBlank()) {
+                                            "${item.subtitle} • ${item.transactionCount} ${strings.entriesLabel} • ${strings.avgLabel.lowercase()} ${formatKzt(item.averageAmount)}"
+                                        } else {
+                                            "${item.transactionCount} ${strings.entriesLabel} • ${strings.avgLabel.lowercase()} ${formatKzt(item.averageAmount)}"
+                                        }
                                         Text(
-                                            text = "${item.transactionCount} ${strings.entriesLabel} • ${strings.avgLabel.lowercase()} ${formatKzt(item.averageAmount)}",
+                                            text = subtitleText,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
