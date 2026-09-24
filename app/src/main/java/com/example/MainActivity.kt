@@ -1,11 +1,13 @@
 package com.example
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import com.example.data.security.BiometricAuthManager
+import com.example.presentation.components.LockScreenOverlay
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -84,7 +86,7 @@ import com.example.presentation.viewmodel.MainViewModelFactory
 import com.example.presentation.viewmodel.NavTab
 import com.example.ui.theme.FinOfflineTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModels {
         val app = application as FinOfflineApp
@@ -94,6 +96,8 @@ class MainActivity : ComponentActivity() {
             com.example.data.currency.CurrencyRateService.getInstance(this)
         )
     }
+
+    private val authManager by lazy { BiometricAuthManager.getInstance(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,12 +129,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (intent?.getStringExtra("NAVIGATE_TAB") == "TRANSACTIONS") {
-            viewModel.selectTab(NavTab.TRANSACTIONS)
-        }
+        handleShortcutIntent(intent)
 
         setContent {
             val state by viewModel.uiState.collectAsState()
+            val isLocked by authManager.isLocked.collectAsState()
             val isDark = when (state.userProfile.themeMode) {
                 "DARK" -> true
                 "LIGHT" -> false
@@ -142,8 +145,17 @@ class MainActivity : ComponentActivity() {
                 dynamicColor = state.userProfile.useDynamicColor,
                 headerConfig = state.userProfile.headerConfig
             ) {
-                CompositionLocalProvider(LocalAppStrings provides appStrings) {
-                    MainAppContent(viewModel = viewModel)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalAppStrings provides appStrings) {
+                        MainAppContent(viewModel = viewModel)
+                    }
+
+                    if (isLocked) {
+                        LockScreenOverlay(
+                            authManager = authManager,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }
@@ -151,8 +163,39 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (intent.getStringExtra("NAVIGATE_TAB") == "TRANSACTIONS") {
-            viewModel.selectTab(NavTab.TRANSACTIONS)
+        handleShortcutIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        authManager.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        authManager.onAppBackgrounded()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        authManager.recordUserActivity()
+    }
+
+    private fun handleShortcutIntent(intent: android.content.Intent?) {
+        when (intent?.getStringExtra("shortcut_action")) {
+            "quick_expense" -> {
+                viewModel.selectTab(NavTab.TRANSACTIONS)
+                viewModel.toggleQuickAddSheet(true)
+            }
+            "analytics" -> {
+                viewModel.selectTab(NavTab.ANALYTICS)
+            }
+        }
+        val navTabExtra = intent?.getStringExtra("NAVIGATE_TAB")
+        if (!navTabExtra.isNullOrBlank()) {
+            try {
+                viewModel.selectTab(NavTab.valueOf(navTabExtra.uppercase()))
+            } catch (_: Exception) {}
         }
     }
 }
@@ -302,7 +345,10 @@ fun MainAppContent(viewModel: MainViewModel) {
                             viewModel.selectTab(NavTab.TRANSACTIONS)
                             viewModel.selectDetailTransaction(tx)
                         },
-                        onDeleteAccount = { viewModel.deleteAccount(it) }
+                        onDeleteAccount = { viewModel.deleteAccount(it) },
+                        onApplySplitRefund = { viewModel.applySplitRefund(it) },
+                        onDismissSplitRefund = { viewModel.dismissSplitRefund(it) },
+                        onOpenInboxZeroSwipe = { viewModel.setInboxZeroSwipeVisible(true) }
                     )
 
                     NavTab.TRANSACTIONS -> TransactionsScreen(
@@ -314,10 +360,13 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onSelectDateRange = { viewModel.setDateRangeFilter(it) },
                         onSetCustomDateRange = { start, end -> viewModel.setCustomDateRange(start, end) },
                         onDeleteTransaction = { viewModel.deleteTransaction(it) },
+                        onRestoreTransaction = { viewModel.restoreTransaction(it) },
                         onAddTransactionClick = { viewModel.toggleAddTransactionDialog(true) },
                         onSelectTransaction = { viewModel.selectDetailTransaction(it) },
                         onEditTransaction = { viewModel.toggleEditTransactionDialog(true, it) },
-                        onOpenCategoryCustomizer = { cat -> viewModel.toggleCategoryCustomizerDialog(true, cat) }
+                        onOpenCategoryCustomizer = { cat -> viewModel.toggleCategoryCustomizerDialog(true, cat) },
+                        onSplitTransaction = { tx, preset -> viewModel.splitTransactionByPreset(tx, preset) },
+                        onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() }
                     )
 
                     NavTab.SUMMARY -> SummaryScreen(
@@ -336,7 +385,10 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onAddGoalClick = { viewModel.toggleAddGoalDialog(true) },
                         onContributeGoalClick = { viewModel.toggleContributeGoalDialog(true, it) },
                         onEditGoalClick = { viewModel.toggleAddGoalDialog(true, it) },
-                        onDeleteGoal = { viewModel.deleteGoal(it) }
+                        onDeleteGoal = { viewModel.deleteGoal(it) },
+                        onAddImpulseClick = { viewModel.setAddImpulseCooldownVisible(true) },
+                        onImpulseSaved = { viewModel.resolveImpulseCooldownSaved(it) },
+                        onImpulsePurchased = { viewModel.resolveImpulseCooldownPurchased(it) }
                     )
 
                     NavTab.SETTINGS -> SettingsScreen(
@@ -359,7 +411,11 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onRefreshCurrencyRates = { viewModel.refreshExchangeRates() },
                         onExportTransactionsToCsv = { context -> viewModel.exportTransactionsToCsv(context) },
                         onCreateBackup = { context, callback -> viewModel.createBackup(context, callback) },
-                        onRestoreBackup = { context, uri, callback -> viewModel.restoreBackup(context, uri, callback) }
+                        onRestoreBackup = { context, uri, callback -> viewModel.restoreBackup(context, uri, callback) },
+                        onUpdateTimeCostSettings = { h, m, w, e -> viewModel.updateTimeCostSettings(h, m, w, e) },
+                        onUpdateSmartRoundUpSettings = { e, s, g -> viewModel.updateSmartRoundUpSettings(e, s, g) },
+                        onTransferRoundUpToGoal = { g, s -> viewModel.transferRoundUpToGoal(g, s) },
+                        onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() }
                     )
 
                     else -> Unit
@@ -411,7 +467,8 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onAddSubcategoryKeyword = { subId, kw -> viewModel.addSubcategoryKeyword(subId, kw) },
                         onAddSubcategoryKeywords = { subId, kws -> viewModel.addSubcategoryKeywords(subId, kws) },
                         onEditSubcategoryKeyword = { subId, oldKw, newKw -> viewModel.editSubcategoryKeyword(subId, oldKw, newKw) },
-                        onRemoveSubcategoryKeyword = { subId, kw -> viewModel.removeSubcategoryKeyword(subId, kw) }
+                        onRemoveSubcategoryKeyword = { subId, kw -> viewModel.removeSubcategoryKeyword(subId, kw) },
+                        onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() }
                     )
 
                     else -> Unit
@@ -592,6 +649,27 @@ fun MainAppContent(viewModel: MainViewModel) {
                     note = note,
                     tags = tags
                 )
+            }
+        )
+    }
+
+    if (state.showInboxZeroSwipeScreen) {
+        com.example.presentation.screens.InboxZeroSwipeDialog(
+            unreviewedTransactions = state.transactions.filter { !it.isVerifiedFromStatement && !it.isExcludedFromAnalytics }.take(50),
+            categories = state.categories,
+            onConfirmCategory = { tx -> viewModel.triageConfirmCategory(tx) },
+            onChangeCategory = { tx, cat -> viewModel.triageChangeCategory(tx, cat) },
+            onExcludeTransaction = { tx -> viewModel.triageExcludeTransaction(tx) },
+            onDismiss = { viewModel.setInboxZeroSwipeVisible(false) }
+        )
+    }
+
+    if (state.showAddImpulseCooldownDialog) {
+        com.example.presentation.dialogs.AddImpulseCooldownDialog(
+            currency = "₸",
+            onDismiss = { viewModel.setAddImpulseCooldownVisible(false) },
+            onConfirm = { title, amount, hours, note ->
+                viewModel.addImpulseCooldown(title, amount, hours, note)
             }
         )
     }

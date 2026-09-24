@@ -20,5 +20,9 @@ data class Transaction(
     val note: String = "",
     val tags: List<String> = emptyList(),
     val isAutoCaptured: Boolean = false,
-    val rawNotificationText: String? = null
+    val rawNotificationText: String? = null,
+    val splitParentId: Long? = null,
+    val isVerifiedFromStatement: Boolean = false,
+    val isExcludedFromAnalytics: Boolean = false,
+    val mccCode: String? = null
 )

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.local.UserProfile
+import com.example.presentation.localization.LocalStrings
 
 @Composable
 fun EditProfileDialog(
@@ -63,6 +64,8 @@ fun EditProfileDialog(
     onSavePhotoUri: (String?) -> Unit,
     onSelectAvatarPreset: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val strings = LocalStrings.current
     var nameText by remember { mutableStateOf(currentProfile.name) }
     var currentPhotoUri by remember { mutableStateOf(currentProfile.photoUri) }
     var selectedPreset by remember { mutableStateOf(currentProfile.avatarPreset) }
@@ -71,8 +74,19 @@ fun EditProfileDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            currentPhotoUri = uri.toString()
-            selectedPreset = "custom_photo"
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val avatarFile = java.io.File(context.filesDir, "user_avatar.jpg")
+                    avatarFile.writeBytes(bytes)
+                    val localUri = android.net.Uri.fromFile(avatarFile).toString() + "?t=${System.currentTimeMillis()}"
+                    currentPhotoUri = localUri
+                    selectedPreset = "custom_photo"
+                }
+            } catch (e: Exception) {
+                currentPhotoUri = uri.toString()
+                selectedPreset = "custom_photo"
+            }
         }
     }
 
@@ -89,7 +103,7 @@ fun EditProfileDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Edit Profile & Photo",
+                text = strings.editProfileTitle,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
         },
@@ -165,12 +179,16 @@ fun EditProfileDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Gallery Photo", style = MaterialTheme.typography.labelMedium)
+                        Text(strings.btnGalleryPhoto, style = MaterialTheme.typography.labelMedium)
                     }
 
                     if (currentPhotoUri != null) {
                         OutlinedButton(
                             onClick = {
+                                val avatarFile = java.io.File(context.filesDir, "user_avatar.jpg")
+                                if (avatarFile.exists()) {
+                                    avatarFile.delete()
+                                }
                                 currentPhotoUri = null
                                 selectedPreset = "kz_monogram"
                             },
@@ -190,7 +208,7 @@ fun EditProfileDialog(
 
                 // Avatar Presets Row
                 Text(
-                    text = "Or choose avatar preset:",
+                    text = strings.chooseAvatarPreset,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Start)
@@ -213,6 +231,10 @@ fun EditProfileDialog(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clickable {
+                                    val avatarFile = java.io.File(context.filesDir, "user_avatar.jpg")
+                                    if (avatarFile.exists()) {
+                                        avatarFile.delete()
+                                    }
                                     currentPhotoUri = null
                                     selectedPreset = presetKey
                                 }
@@ -234,7 +256,7 @@ fun EditProfileDialog(
                 OutlinedTextField(
                     value = nameText,
                     onValueChange = { nameText = it },
-                    label = { Text("Display Name") },
+                    label = { Text(strings.displayNameLabel) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
@@ -250,6 +272,7 @@ fun EditProfileDialog(
                     if (currentPhotoUri != null) {
                         onSavePhotoUri(currentPhotoUri)
                     } else {
+                        onSavePhotoUri(null)
                         onSelectAvatarPreset(selectedPreset)
                     }
                     onDismiss()
@@ -257,7 +280,7 @@ fun EditProfileDialog(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.testTag("save_profile_btn")
             ) {
-                Text("Save Changes")
+                Text(strings.btnSave)
             }
         },
         dismissButton = {
@@ -265,7 +288,7 @@ fun EditProfileDialog(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("Cancel")
+                Text(strings.btnCancel)
             }
         },
         shape = RoundedCornerShape(28.dp)

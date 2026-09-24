@@ -207,7 +207,7 @@ fun CategoryCustomizerDialog(
                             },
                             label = {
                                 Text(
-                                    text = "+ New",
+                                    text = "New",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold
                                     )

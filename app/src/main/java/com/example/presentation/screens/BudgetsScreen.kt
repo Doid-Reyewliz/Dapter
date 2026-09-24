@@ -77,9 +77,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import androidx.compose.material.icons.filled.AcUnit
+
 enum class BudgetSectionTab {
     GOALS,
-    BUDGETS
+    BUDGETS,
+    COOLDOWN
 }
 
 private fun getGoalIcon(iconName: String): ImageVector {
@@ -115,6 +118,9 @@ fun BudgetsScreen(
     onContributeGoalClick: (Goal) -> Unit = {},
     onEditGoalClick: (Goal) -> Unit = {},
     onDeleteGoal: (Long) -> Unit = {},
+    onAddImpulseClick: () -> Unit = {},
+    onImpulseSaved: (com.example.domain.model.ImpulseCooldown) -> Unit = {},
+    onImpulsePurchased: (com.example.domain.model.ImpulseCooldown) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -153,6 +159,12 @@ fun BudgetsScreen(
                     label = strings.tabLimits,
                     icon = Icons.Default.Autorenew,
                     testTag = "budgets_tab_budgets"
+                ),
+                M3ButtonGroupItem(
+                    value = BudgetSectionTab.COOLDOWN,
+                    label = "Остывание (${state.impulseCooldowns.count { it.status == com.example.domain.model.ImpulseCooldownStatus.PENDING }})",
+                    icon = Icons.Default.AcUnit,
+                    testTag = "budgets_tab_cooldown"
                 )
             )
             M3ExpressiveConnectedButtonGroup(
@@ -826,6 +838,19 @@ fun BudgetsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (currentSection == BudgetSectionTab.COOLDOWN) {
+            item {
+                com.example.presentation.components.ImpulseCooldownSection(
+                    items = state.impulseCooldowns,
+                    totalSavedMoney = state.userProfile.totalImpulseSaved,
+                    currency = "₸",
+                    onAddItemClick = onAddImpulseClick,
+                    onItemSaved = onImpulseSaved,
+                    onItemPurchased = onImpulsePurchased
+                )
             }
         }
 

@@ -42,7 +42,7 @@ fun DapterPageHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
-    showLogo: Boolean = true,
+    showLogo: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     Row(
@@ -65,16 +65,6 @@ fun DapterPageHeader(
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-        }
-
-        if (showLogo) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_dapter_logo),
-                contentDescription = "Dapter Logo",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(42.dp)
-            )
             Spacer(modifier = Modifier.width(12.dp))
         }
 

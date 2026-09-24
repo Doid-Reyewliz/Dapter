@@ -8,10 +8,16 @@ import com.example.domain.parser.UniversalCsvStatementParser
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class BankParserAndNotificationTest {
+
+    @Before
+    fun setUp() {
+        BankNotificationExtractor.clearDeduplicationCache()
+    }
 
     @Test
     fun testKaspiNotificationParsing() {
@@ -170,6 +176,102 @@ class BankParserAndNotificationTest {
         org.junit.Assert.assertNull(
             BankNotificationExtractor.extractAvailableBalance("Кредитная карта. Доступно: 500 000 ₸")
         )
+    }
+
+    @Test
+    fun testBillIssuanceIgnored() {
+        val title = "Выставлен счет АЛСЕКО"
+        val text = "19 351,87 ₸\nг.Алматы, ул. Кабанбай батыра д.88 41 кв.\nЛицевой счет: 1442104"
+        val result = BankNotificationExtractor.parseNotification("kz.bankffin.mobile", title, text)
+        org.junit.Assert.assertNull("Bill issuance must not be parsed as a financial transaction", result)
+
+        val kaspiBill = BankNotificationExtractor.parseNotificationText(
+            "Вам выставлен счет на оплату: 15 000 ₸ от ТОО Энерго",
+            BankBrand.KASPI
+        )
+        org.junit.Assert.assertNull(kaspiBill)
+    }
+
+    @Test
+    fun testCancellationParsedAsIncome() {
+        val title = "Отмена покупки Wildberries"
+        val text = "+14 500 ₸\nДоступно 285 400 ₸\nКарта *4412"
+        val result = BankNotificationExtractor.parseNotification("kz.bankffin.mobile", title, text)
+        assertNotNull(result)
+        assertEquals(14500.0, result!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, result.type)
+        org.junit.Assert.assertTrue(result.merchant.contains("Wildberries"))
+
+        val kaspiCancellation = BankNotificationExtractor.parseNotificationText(
+            "Отмена покупки: 8 990 ₸, Kaspi Магазин. Карта *1234",
+            BankBrand.KASPI
+        )
+        assertNotNull(kaspiCancellation)
+        assertEquals(8990.0, kaspiCancellation!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, kaspiCancellation.type)
+    }
+
+    @Test
+    fun testBccNotificationParsing() {
+        val title = "BCC.KZ"
+        val text = "Покупка: 7 850 ₸, Galmart. Карта *9012. Доступно: 142 500 ₸"
+        val result = BankNotificationExtractor.parseNotification("kz.bcc.starbanking", title, text)
+        assertNotNull(result)
+        assertEquals(7850.0, result!!.amount, 0.01)
+        assertEquals(BankBrand.BCC, result.bankBrand)
+        assertEquals(TransactionType.EXPENSE, result.type)
+        assertEquals("9012", result.cardLastFour)
+        assertEquals(142500.0, result.accountBalance ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun testJusanNotificationParsing() {
+        val title = "Jusan"
+        val text = "Төлем: 4 200 ₸, Dodo Pizza. Карта *5541. Қалдығы: 89 300 ₸"
+        val result = BankNotificationExtractor.parseNotification("kz.tsb.jysan", title, text)
+        assertNotNull(result)
+        assertEquals(4200.0, result!!.amount, 0.01)
+        assertEquals(BankBrand.JUSAN, result.bankBrand)
+        assertEquals(TransactionType.EXPENSE, result.type)
+        assertEquals("5541", result.cardLastFour)
+        assertEquals(89300.0, result.accountBalance ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun testEurasianNotificationParsing() {
+        val title = "Smartbank"
+        val text = "Покупка: 12 400 ₸ в Sulpak. Karta *3311. Dostupno: 65 000 KZT"
+        val result = BankNotificationExtractor.parseNotification("kz.eubank.smartbank", title, text)
+        assertNotNull(result)
+        assertEquals(12400.0, result!!.amount, 0.01)
+        assertEquals(BankBrand.EUBANK, result.bankBrand)
+        assertEquals(TransactionType.EXPENSE, result.type)
+        assertEquals("3311", result.cardLastFour)
+        assertEquals(65000.0, result.accountBalance ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun testHomeCreditNotificationParsing() {
+        val title = "Home Credit Bank"
+        val text = "Списание 3 500 ₸, Magnum. Карта *7788. Доступно: 41 200 ₸"
+        val result = BankNotificationExtractor.parseNotification("kz.homecredit.mobile", title, text)
+        assertNotNull(result)
+        assertEquals(3500.0, result!!.amount, 0.01)
+        assertEquals(BankBrand.HCB, result.bankBrand)
+        assertEquals(TransactionType.EXPENSE, result.type)
+        assertEquals("7788", result.cardLastFour)
+    }
+
+    @Test
+    fun testSimplyNotificationParsing() {
+        val title = "Simply"
+        val text = "Покупка: 1 850 ₸, Yandex Go. Карта *0012. Доступно: 15 200 ₸"
+        val result = BankNotificationExtractor.parseNotification("kz.simply.app", title, text)
+        assertNotNull(result)
+        assertEquals(1850.0, result!!.amount, 0.01)
+        assertEquals(BankBrand.SIMPLY, result.bankBrand)
+        assertEquals(TransactionType.EXPENSE, result.type)
+        assertEquals("0012", result.cardLastFour)
     }
 }
 

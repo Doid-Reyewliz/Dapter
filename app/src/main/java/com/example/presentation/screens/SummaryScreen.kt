@@ -13,9 +13,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -127,17 +131,27 @@ enum class SummaryDistributionPeriod {
     }
 }
 
+enum class SummaryDistributionMode {
+    CATEGORIES,
+    SUBCATEGORIES
+}
+
 data class CategorySpendingSlice(
+    val id: String,
     val categoryId: Long,
+    val subcategoryId: Long? = null,
     val name: String,
+    val subtitle: String? = null,
     val amount: Double,
     val ratio: Float,
     val sweepAngle: Float,
     val startAngle: Float,
     val color: Color,
-    val iconName: String = "shopping_cart"
+    val iconName: String = "shopping_cart",
+    val txCount: Int = 0
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SummaryScreen(
     state: MainUiState,
@@ -146,7 +160,8 @@ fun SummaryScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
+    var selectedSliceId by remember { mutableStateOf<String?>(null) }
+    var distributionMode by remember { mutableStateOf(SummaryDistributionMode.CATEGORIES) }
     var selectedAccountId by remember { mutableStateOf<Long?>(null) }
     var chartMode by remember { mutableStateOf(0) } // 0: Donut / Circular, 1: Bar Chart
     var selectedPeriod by remember { mutableStateOf(SummaryDistributionPeriod.THIS_MONTH) }
@@ -254,39 +269,93 @@ fun SummaryScreen(
         periodExpenses.groupingBy { it.categoryId }.eachCount()
     }
 
-    // Map each category to total spent in selected period (converted to KZT)
-    val spendingByCategory = remember(periodExpenses, state.exchangeRates) {
-        periodExpenses.groupBy { it.categoryId }.mapValues { entry ->
-            entry.value.sumOf { tx -> state.txAmountInKzt(tx) }
-        }
-    }
+    val totalSubcategories = remember(state.subcategories) { state.subcategories.associateBy { it.id } }
 
     // Calculate slices with angles for D3/Recharts-like radial rendering
-    val slices = remember(spendingByCategory, totalExpense, totalCategories, strings.language) {
+    val slices = remember(
+        periodExpenses,
+        distributionMode,
+        totalExpense,
+        totalCategories,
+        totalSubcategories,
+        strings.language
+    ) {
         if (totalExpense <= 0.0) emptyList()
         else {
-            var accumulatedAngle = -90f // Start from top
-            spendingByCategory.entries
-                .sortedByDescending { it.value }
-                .mapIndexed { index, entry ->
-                    val ratio = (entry.value / totalExpense).toFloat()
-                    val sweep = ratio * 360f
-                    val category = totalCategories[entry.key]
-                    val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
-                    val rawName = category?.name ?: "Category #${entry.key}"
-                    val slice = CategorySpendingSlice(
-                        categoryId = entry.key,
-                        name = strings.localizeCategory(rawName),
-                        amount = entry.value,
-                        ratio = ratio,
-                        sweepAngle = sweep,
-                        startAngle = accumulatedAngle,
-                        color = catColor,
-                        iconName = category?.iconName ?: "shopping_cart"
-                    )
-                    accumulatedAngle += sweep
-                    slice
+            if (distributionMode == SummaryDistributionMode.CATEGORIES) {
+                val spendingByCategory = periodExpenses.groupBy { it.categoryId }.mapValues { entry ->
+                    entry.value.sumOf { tx -> state.txAmountInKzt(tx) }
                 }
+                var accumulatedAngle = -90f // Start from top
+                spendingByCategory.entries
+                    .filter { it.value > 0.0 }
+                    .sortedByDescending { it.value }
+                    .mapIndexed { index, entry ->
+                        val ratio = (entry.value / totalExpense).toFloat()
+                        val sweep = ratio * 360f
+                        val category = totalCategories[entry.key]
+                        val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
+                        val rawName = category?.name ?: "Category #${entry.key}"
+                        val slice = CategorySpendingSlice(
+                            id = "cat_${entry.key}",
+                            categoryId = entry.key,
+                            subcategoryId = null,
+                            name = strings.localizeCategory(rawName),
+                            subtitle = null,
+                            amount = entry.value,
+                            ratio = ratio,
+                            sweepAngle = sweep,
+                            startAngle = accumulatedAngle,
+                            color = catColor,
+                            iconName = category?.iconName ?: "shopping_cart",
+                            txCount = categoryTxCountMap[entry.key] ?: 0
+                        )
+                        accumulatedAngle += sweep
+                        slice
+                    }
+            } else {
+                val spendingBySubcat = periodExpenses.groupBy { Pair(it.categoryId, it.subcategoryId) }
+                    .mapValues { entry -> entry.value.sumOf { tx -> state.txAmountInKzt(tx) } }
+                val countBySubcat = periodExpenses.groupingBy { Pair(it.categoryId, it.subcategoryId) }.eachCount()
+
+                var accumulatedAngle = -90f
+                spendingBySubcat.entries
+                    .filter { it.value > 0.0 }
+                    .sortedByDescending { it.value }
+                    .mapIndexed { index, entry ->
+                        val (catId, subcatId) = entry.key
+                        val ratio = (entry.value / totalExpense).toFloat()
+                        val sweep = ratio * 360f
+                        val category = totalCategories[catId]
+                        val subcategory = subcatId?.let { totalSubcategories[it] }
+                        val baseColor = CategoryVisualRegistry.getColor(category?.colorHex)
+                        val sliceColor = if (subcatId != null) {
+                            ChartSliceColors[index % ChartSliceColors.size]
+                        } else {
+                            baseColor.copy(alpha = 0.8f)
+                        }
+                        val subcatName = subcategory?.name ?: strings.noSubcategoryWord
+                        val parentName = category?.name?.let { strings.localizeCategory(it) } ?: ""
+
+                        val slice = CategorySpendingSlice(
+                            id = "sub_${subcatId ?: "none"}_$catId",
+                            categoryId = catId,
+                            subcategoryId = subcatId,
+                            name = subcatName,
+                            subtitle = parentName,
+                            amount = entry.value,
+                            ratio = ratio,
+                            sweepAngle = sweep,
+                            startAngle = accumulatedAngle,
+                            color = sliceColor,
+                            iconName = subcategory?.iconName?.ifBlank { category?.iconName ?: "shopping_cart" }
+                                ?: (category?.iconName ?: "shopping_cart"),
+                            txCount = countBySubcat[entry.key] ?: 0
+                        )
+                        accumulatedAngle += sweep
+                        slice
+                    }
+            }
         }
     }
 
@@ -443,7 +512,7 @@ fun SummaryScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${slices.size} ${strings.categoriesLabel}",
+                            text = "${slices.size} ${if (distributionMode == SummaryDistributionMode.CATEGORIES) strings.categoriesLabel else strings.subcategoriesWord.lowercase()}",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -493,7 +562,7 @@ fun SummaryScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = strings.topExpense,
+                            text = if (distributionMode == SummaryDistributionMode.CATEGORIES) strings.topExpense else strings.subcategoriesWord,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -571,37 +640,89 @@ fun SummaryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        // Mode Selector (Donut vs Bar)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Mode Toggle: [По категориям | По подкатегориям]
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (chartMode == 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                onClick = { chartMode = 0 },
-                                modifier = Modifier.size(36.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.DonutLarge,
-                                        contentDescription = "Circular Donut Chart",
-                                        tint = if (chartMode == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                Row(modifier = Modifier.padding(2.dp)) {
+                                    val isCat = distributionMode == SummaryDistributionMode.CATEGORIES
+                                    Surface(
+                                        onClick = {
+                                            distributionMode = SummaryDistributionMode.CATEGORIES
+                                            selectedSliceId = null
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isCat) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        contentColor = if (isCat) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    ) {
+                                        Text(
+                                            text = strings.byCategories,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    val isSub = distributionMode == SummaryDistributionMode.SUBCATEGORIES
+                                    Surface(
+                                        onClick = {
+                                            distributionMode = SummaryDistributionMode.SUBCATEGORIES
+                                            selectedSliceId = null
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isSub) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        contentColor = if (isSub) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    ) {
+                                        Text(
+                                            text = strings.bySubcategories,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (chartMode == 1) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                onClick = { chartMode = 1 },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.BarChart,
-                                        contentDescription = "Bar Chart",
-                                        tint = if (chartMode == 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                            // Mode Selector (Donut vs Bar)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (chartMode == 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    onClick = { chartMode = 0 },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.DonutLarge,
+                                            contentDescription = "Circular Donut Chart",
+                                            tint = if (chartMode == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (chartMode == 1) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    onClick = { chartMode = 1 },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.BarChart,
+                                            contentDescription = "Bar Chart",
+                                            tint = if (chartMode == 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -652,17 +773,75 @@ fun SummaryScreen(
                             RechartsDonutChart(
                                 slices = slices,
                                 totalAmount = totalExpense,
-                                selectedCategoryId = selectedCategoryId,
-                                onSliceSelect = { selectedCategoryId = it }
+                                selectedSliceId = selectedSliceId,
+                                onSliceSelect = { selectedSliceId = it }
                             )
                         } else {
                             // Recharts-style Animated Bar Chart
                             RechartsBarChart(
                                 slices = slices,
                                 totalAmount = totalExpense,
-                                selectedCategoryId = selectedCategoryId,
-                                onBarSelect = { selectedCategoryId = it }
+                                selectedSliceId = selectedSliceId,
+                                onBarSelect = { selectedSliceId = it }
                             )
+                        }
+
+                        // Category Spending Percentage Quick Legend
+                        Spacer(modifier = Modifier.height(14.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            slices.forEach { slice ->
+                                val isSelected = selectedSliceId == slice.id
+                                val pctVal = slice.ratio * 100
+                                val pctStr = if (pctVal in 0.01..0.99) {
+                                    String.format(Locale.US, "%.1f%%", pctVal)
+                                } else {
+                                    "${pctVal.toInt()}%"
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) slice.color.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) slice.color else slice.color.copy(alpha = 0.35f)
+                                    ),
+                                    onClick = {
+                                        selectedSliceId = if (isSelected) null else slice.id
+                                    },
+                                    modifier = Modifier.testTag("summary_pct_chip_${slice.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(slice.color)
+                                        )
+                                        Text(
+                                            text = slice.name,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = pctStr,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = slice.color
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -679,7 +858,7 @@ fun SummaryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = strings.categoryBreakdown,
+                    text = if (distributionMode == SummaryDistributionMode.CATEGORIES) strings.categoryBreakdown else strings.subcategoriesWord,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp
@@ -718,14 +897,14 @@ fun SummaryScreen(
                             }
                         }
                     }
-                    if (selectedCategoryId != null) {
+                    if (selectedSliceId != null) {
                         Text(
                             text = strings.resetFilter,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             ),
-                            modifier = Modifier.clickable { selectedCategoryId = null }
+                            modifier = Modifier.clickable { selectedSliceId = null }
                         )
                     }
                 }
@@ -760,11 +939,11 @@ fun SummaryScreen(
         } else {
             items(
                 items = slices,
-                key = { it.categoryId },
+                key = { it.id },
                 contentType = { "category_slice_card" }
             ) { slice ->
-                val isSelected = selectedCategoryId == slice.categoryId
-                val txCount = categoryTxCountMap[slice.categoryId] ?: 0
+                val isSelected = selectedSliceId == slice.id
+                val txCount = slice.txCount
 
                 BentoCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -778,7 +957,7 @@ fun SummaryScreen(
                     else
                         MaterialTheme.colorScheme.outlineVariant,
                     onClick = {
-                        selectedCategoryId = if (isSelected) null else slice.categoryId
+                        selectedSliceId = if (isSelected) null else slice.id
                     }
                 ) {
                     Column(
@@ -821,6 +1000,23 @@ fun SummaryScreen(
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
+                                    if (!slice.subtitle.isNullOrBlank()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = slice.color.copy(alpha = 0.12f)
+                                        ) {
+                                            Text(
+                                                text = slice.subtitle,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                ),
+                                                color = slice.color,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "$txCount ${strings.totalTxCount}",
@@ -842,8 +1038,14 @@ fun SummaryScreen(
                                     color = slice.color.copy(alpha = 0.15f),
                                     contentColor = slice.color
                                 ) {
+                                    val pctVal = slice.ratio * 100
+                                    val pctStr = if (pctVal in 0.01..0.99) {
+                                        String.format(Locale.US, "%.1f%%", pctVal)
+                                    } else {
+                                        "${pctVal.toInt()}%"
+                                    }
                                     Text(
-                                        text = "${(slice.ratio * 100).toInt()}%",
+                                        text = pctStr,
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
@@ -863,9 +1065,124 @@ fun SummaryScreen(
                             color = slice.color,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                         )
+
+                        // If in CATEGORIES mode and expanded, show subcategories drill-down
+                        if (distributionMode == SummaryDistributionMode.CATEGORIES) {
+                            AnimatedVisibility(visible = isSelected) {
+                                val catSubTxs = remember(periodExpenses, slice.categoryId) {
+                                    periodExpenses.filter { it.categoryId == slice.categoryId }
+                                }
+                                val subBreakdown = remember(catSubTxs, totalSubcategories) {
+                                    catSubTxs.groupBy { it.subcategoryId }
+                                        .map { (subId, txs) ->
+                                            val subName = subId?.let { totalSubcategories[it]?.name } ?: strings.noSubcategoryWord
+                                            val sum = txs.sumOf { state.txAmountInKzt(it) }
+                                            val count = txs.size
+                                            Triple(subName, sum, count)
+                                        }
+                                        .filter { it.second > 0.0 }
+                                        .sortedByDescending { it.second }
+                                }
+
+                                if (subBreakdown.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 12.dp)
+                                    ) {
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                            thickness = 1.dp
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = strings.subcategoriesWord,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.8.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        subBreakdown.forEach { (name, sum, count) ->
+                                            val subRatio = if (slice.amount > 0) (sum / slice.amount).toFloat() else 0f
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 3.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(slice.color)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = name,
+                                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = "($count)",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.outline
+                                                    )
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = formatKzt(sum),
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    Text(
+                                                        text = "${(subRatio * 100).toInt()}%",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = slice.color
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+
+        // Feature 9: Leak Hunter (Subscriptions & Habit Cost Extrapolations)
+        item {
+            val leakHunterReport = remember(state.transactions, state.categories) {
+                com.example.domain.heuristics.LeakHunterEngine.analyze(state.transactions) { catId ->
+                    state.categories.find { it.id == catId }?.name ?: "Прочее"
+                }
+            }
+            com.example.presentation.components.LeakHunterCard(report = leakHunterReport)
+        }
+
+        // Feature 12: Scenario Sandbox ("What If?" Budget Simulator)
+        item {
+            com.example.presentation.components.ScenarioSandboxCard(
+                transactions = state.transactions,
+                categories = state.categories,
+                goals = state.goals
+            )
         }
 
         item {
@@ -886,12 +1203,12 @@ fun SummaryScreen(
 fun RechartsDonutChart(
     slices: List<CategorySpendingSlice>,
     totalAmount: Double,
-    selectedCategoryId: Long?,
-    onSliceSelect: (Long?) -> Unit,
+    selectedSliceId: String?,
+    onSliceSelect: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val selectedSlice = slices.firstOrNull { it.categoryId == selectedCategoryId }
+    val selectedSlice = slices.firstOrNull { it.id == selectedSliceId }
 
     val animationProgress = remember { Animatable(0f) }
     LaunchedEffect(slices) {
@@ -910,7 +1227,7 @@ fun RechartsDonutChart(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(slices, selectedCategoryId) {
+                .pointerInput(slices, selectedSliceId) {
                     detectTapGestures { tapOffset ->
                         val strokeWidthSelected = 38.dp.toPx()
                         val chartDiameter = min(size.width, size.height) - strokeWidthSelected - 16.dp.toPx()
@@ -930,7 +1247,7 @@ fun RechartsDonutChart(
                                 angle >= slice.startAngle && angle < (slice.startAngle + slice.sweepAngle)
                             }
                             if (clickedSlice != null) {
-                                onSliceSelect(if (clickedSlice.categoryId == selectedCategoryId) null else clickedSlice.categoryId)
+                                onSliceSelect(if (clickedSlice.id == selectedSliceId) null else clickedSlice.id)
                             }
                         }
                     }
@@ -944,13 +1261,13 @@ fun RechartsDonutChart(
             val topLeft = Offset(centerX - chartDiameter / 2f, centerY - chartDiameter / 2f)
 
             slices.forEach { slice ->
-                val isSelected = selectedCategoryId == slice.categoryId
+                val isSelected = selectedSliceId == slice.id
                 val stroke = if (isSelected) strokeWidthSelected else strokeWidthNormal
                 val animatedSweep = (slice.sweepAngle - 2f).coerceAtLeast(0.1f) * animationProgress.value
 
                 // Draw Slice Arc perfectly concentric and centered
                 drawArc(
-                    color = if (selectedCategoryId != null && !isSelected)
+                    color = if (selectedSliceId != null && !isSelected)
                         slice.color.copy(alpha = 0.3f)
                     else
                         slice.color,
@@ -979,6 +1296,15 @@ fun RechartsDonutChart(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!selectedSlice.subtitle.isNullOrBlank()) {
+                    Text(
+                        text = selectedSlice.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = formatKzt(selectedSlice.amount),
@@ -987,8 +1313,14 @@ fun RechartsDonutChart(
                     maxLines = 1
                 )
                 Spacer(modifier = Modifier.height(2.dp))
+                val pctCenterVal = selectedSlice.ratio * 100
+                val pctCenterStr = if (pctCenterVal in 0.01..0.99) {
+                    String.format(Locale.US, "%.1f%%", pctCenterVal)
+                } else {
+                    "${pctCenterVal.toInt()}%"
+                }
                 Text(
-                    text = strings.percentOfTotal(((selectedSlice.ratio * 100).toInt())),
+                    text = strings.percentOfTotal(pctCenterStr),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline
                 )
@@ -1034,8 +1366,8 @@ fun RechartsDonutChart(
 fun RechartsBarChart(
     slices: List<CategorySpendingSlice>,
     totalAmount: Double,
-    selectedCategoryId: Long?,
-    onBarSelect: (Long?) -> Unit,
+    selectedSliceId: String?,
+    onBarSelect: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val topAmount = slices.maxOfOrNull { it.amount } ?: 1.0
@@ -1047,33 +1379,48 @@ fun RechartsBarChart(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         slices.take(6).forEach { slice ->
-            val isSelected = selectedCategoryId == slice.categoryId
+            val isSelected = selectedSliceId == slice.id
             val normalizedRatio = (slice.amount / topAmount).toFloat()
             val animatedWidth by animateFloatAsState(
                 targetValue = normalizedRatio,
                 animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
-                label = "bar_width_${slice.categoryId}"
+                label = "bar_width_${slice.id}"
             )
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onBarSelect(if (isSelected) null else slice.categoryId) }
+                    .clickable { onBarSelect(if (isSelected) null else slice.id) }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Column {
+                        Text(
+                            text = slice.name,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) slice.color else MaterialTheme.colorScheme.onSurface
+                        )
+                        if (!slice.subtitle.isNullOrBlank()) {
+                            Text(
+                                text = slice.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    }
+                    val pctBarVal = slice.ratio * 100
+                    val pctBarStr = if (pctBarVal in 0.01..0.99) {
+                        String.format(Locale.US, "%.1f%%", pctBarVal)
+                    } else {
+                        "${pctBarVal.toInt()}%"
+                    }
                     Text(
-                        text = slice.name,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (isSelected) slice.color else MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${formatKzt(slice.amount)} (${(slice.ratio * 100).toInt()}%)",
+                        text = "${formatKzt(slice.amount)} ($pctBarStr)",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1094,7 +1441,7 @@ fun RechartsBarChart(
                             .height(14.dp)
                             .clip(RoundedCornerShape(7.dp))
                             .background(
-                                if (selectedCategoryId != null && !isSelected)
+                                if (selectedSliceId != null && !isSelected)
                                     slice.color.copy(alpha = 0.35f)
                                 else
                                     slice.color

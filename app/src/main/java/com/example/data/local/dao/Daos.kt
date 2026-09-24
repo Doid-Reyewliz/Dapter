@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
@@ -74,6 +75,13 @@ interface TransactionDao {
     @Query("UPDATE transactions SET categoryId = :categoryId, subcategoryId = :subcategoryId WHERE id = :id")
     suspend fun updateTransactionCategoryAndSubcategory(id: Long, categoryId: Long, subcategoryId: Long?)
 
+    @Transaction
+    suspend fun updateTransactionsCategoryAndSubcategoryBatch(updates: List<Triple<Long, Long, Long?>>) {
+        for (item in updates) {
+            updateTransactionCategoryAndSubcategory(item.first, item.second, item.third)
+        }
+    }
+
     @Query("UPDATE transactions SET subcategoryId = NULL WHERE subcategoryId = :subcategoryId")
     suspend fun clearSubcategory(subcategoryId: Long): Int
 
@@ -89,11 +97,26 @@ interface TransactionDao {
     @Query("UPDATE transactions SET accountId = :accountId WHERE id = :id")
     suspend fun updateTransactionAccount(id: Long, accountId: Long)
 
+    @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
+    suspend fun getTransactionById(id: Long): TransactionEntity?
+
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteTransactionById(id: Long)
 
     @Query("DELETE FROM transactions WHERE accountId = :accountId")
     suspend fun deleteTransactionsByAccount(accountId: Long)
+
+    @Query("UPDATE transactions SET isExcludedFromAnalytics = :isExcluded WHERE id = :id")
+    suspend fun updateTransactionExcluded(id: Long, isExcluded: Boolean)
+
+    @Query("UPDATE transactions SET isVerifiedFromStatement = 1, mccCode = :mccCode WHERE id = :id")
+    suspend fun markTransactionVerifiedFromStatement(id: Long, mccCode: String?)
+
+    @Query("UPDATE transactions SET splitParentId = :splitParentId WHERE id = :id")
+    suspend fun updateSplitParentId(id: Long, splitParentId: Long?)
+
+    @Query("SELECT * FROM transactions WHERE splitParentId = :parentId")
+    suspend fun getSplitChildren(parentId: Long): List<TransactionEntity>
 
     @Query("DELETE FROM transactions")
     suspend fun deleteAllTransactions()
@@ -200,6 +223,12 @@ interface RecurringRuleDao {
     @Query("SELECT * FROM recurring_rules ORDER BY nextDueDate ASC")
     fun getAllRules(): Flow<List<RecurringRuleEntity>>
 
+    @Query("SELECT * FROM recurring_rules WHERE isAutoRecord = 1 AND nextDueDate <= :currentTime ORDER BY nextDueDate ASC")
+    suspend fun getDueAutoRecurringRules(currentTime: Long): List<RecurringRuleEntity>
+
+    @Query("SELECT * FROM recurring_rules ORDER BY nextDueDate ASC")
+    suspend fun getAllRulesSync(): List<RecurringRuleEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRule(rule: RecurringRuleEntity): Long
 
@@ -256,5 +285,65 @@ interface GoalDao {
 
     @Query("DELETE FROM goals")
     suspend fun deleteAllGoals()
+}
+
+@Dao
+interface P2PRuleDao {
+    @Query("SELECT * FROM p2p_rules ORDER BY matchCount DESC, lastUsedTimestamp DESC")
+    fun getAllRules(): Flow<List<com.example.data.local.entity.P2PRuleEntity>>
+
+    @Query("SELECT * FROM p2p_rules ORDER BY matchCount DESC, lastUsedTimestamp DESC")
+    suspend fun getAllRulesSync(): List<com.example.data.local.entity.P2PRuleEntity>
+
+    @Query("SELECT * FROM p2p_rules WHERE LOWER(contactPattern) = LOWER(:contact) LIMIT 1")
+    suspend fun findRuleByExactPattern(contact: String): com.example.data.local.entity.P2PRuleEntity?
+
+    @Query("SELECT * FROM p2p_rules WHERE id = :id LIMIT 1")
+    suspend fun getRuleById(id: Long): com.example.data.local.entity.P2PRuleEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRule(rule: com.example.data.local.entity.P2PRuleEntity): Long
+
+    @Update
+    suspend fun updateRule(rule: com.example.data.local.entity.P2PRuleEntity)
+
+    @Query("UPDATE p2p_rules SET matchCount = matchCount + 1, lastUsedTimestamp = :timestamp WHERE id = :id")
+    suspend fun incrementMatchCount(id: Long, timestamp: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM p2p_rules WHERE id = :id")
+    suspend fun deleteRuleById(id: Long)
+
+    @Query("DELETE FROM p2p_rules")
+    suspend fun deleteAllRules()
+}
+
+@Dao
+interface ImpulseCooldownDao {
+    @Query("SELECT * FROM impulse_cooldowns ORDER BY createdAt DESC")
+    fun getAllCooldowns(): Flow<List<com.example.data.local.entity.ImpulseCooldownEntity>>
+
+    @Query("SELECT * FROM impulse_cooldowns WHERE status = 'PENDING' ORDER BY createdAt DESC")
+    fun getPendingCooldowns(): Flow<List<com.example.data.local.entity.ImpulseCooldownEntity>>
+
+    @Query("SELECT * FROM impulse_cooldowns ORDER BY createdAt DESC")
+    suspend fun getAllCooldownsSync(): List<com.example.data.local.entity.ImpulseCooldownEntity>
+
+    @Query("SELECT * FROM impulse_cooldowns WHERE id = :id LIMIT 1")
+    suspend fun getCooldownById(id: Long): com.example.data.local.entity.ImpulseCooldownEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCooldown(item: com.example.data.local.entity.ImpulseCooldownEntity): Long
+
+    @Update
+    suspend fun updateCooldown(item: com.example.data.local.entity.ImpulseCooldownEntity)
+
+    @Query("UPDATE impulse_cooldowns SET status = :status WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String)
+
+    @Query("DELETE FROM impulse_cooldowns WHERE id = :id")
+    suspend fun deleteCooldownById(id: Long)
+
+    @Query("DELETE FROM impulse_cooldowns")
+    suspend fun deleteAllCooldowns()
 }
 
