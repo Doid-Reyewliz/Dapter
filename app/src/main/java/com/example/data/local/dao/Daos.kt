@@ -115,6 +115,12 @@ interface TransactionDao {
     @Query("UPDATE transactions SET splitParentId = :splitParentId WHERE id = :id")
     suspend fun updateSplitParentId(id: Long, splitParentId: Long?)
 
+    @Query("UPDATE transactions SET splitParentId = :splitParentId, isExcludedFromAnalytics = :isExcluded WHERE id = :id")
+    suspend fun updateSplitParentAndExcluded(id: Long, splitParentId: Long?, isExcluded: Boolean)
+
+    @Query("UPDATE transactions SET splitParentId = NULL, isExcludedFromAnalytics = 0 WHERE splitParentId = :parentId")
+    suspend fun clearSplitChildren(parentId: Long)
+
     @Query("SELECT * FROM transactions WHERE splitParentId = :parentId")
     suspend fun getSplitChildren(parentId: Long): List<TransactionEntity>
 

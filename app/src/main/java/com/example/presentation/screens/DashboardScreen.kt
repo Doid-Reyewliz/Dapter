@@ -22,11 +22,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.rounded.FlashOn
@@ -78,9 +80,10 @@ import com.example.presentation.components.rememberTactileFeedback
 import com.example.presentation.viewmodel.MainUiState
 import com.example.presentation.viewmodel.NavTab
 import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.expenseColor
 import com.example.ui.theme.IncomeEmerald
+import com.example.ui.theme.incomeColor
 import com.example.ui.theme.M3ExpressiveShapes
-import com.example.ui.theme.createHeaderTextStyle
 import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.painterResource
@@ -109,7 +112,6 @@ fun DashboardScreen(
     onQuickAddClick: () -> Unit,
     onNavigateTab: (NavTab) -> Unit,
     onEditProfileClick: () -> Unit = {},
-    onEditHeaderTypographyClick: () -> Unit = {},
     onTransactionClick: (Transaction) -> Unit = {},
     onDeleteAccount: (Long) -> Unit = {},
     onApplySplitRefund: (com.example.domain.heuristics.SplitRefundCandidate) -> Unit = {},
@@ -127,6 +129,9 @@ fun DashboardScreen(
         state.getDistributionForMonth(state.currentMonthKey)
     }
     var selectedHeatmapDay by remember { mutableStateOf<com.example.domain.model.CashFlowDay?>(null) }
+    val displayList = remember(state.transactions) {
+        state.transactions.filter { it.splitParentId == null }.take(8)
+    }
 
     Scaffold(
         topBar = {
@@ -138,11 +143,10 @@ fun DashboardScreen(
                         AppLanguage.RUSSIAN -> "Добрый день"
                         AppLanguage.ENGLISH -> "Good morning"
                     }
-                    val rawGreeting = "$greetingPrefix, ${state.userProfile.name}"
-                    val greetingText = if (state.userProfile.headerConfig.isUppercase) rawGreeting.uppercase() else rawGreeting
                     Text(
-                        text = greetingText,
-                        style = createHeaderTextStyle(state.userProfile.headerConfig).copy(
+                        text = "$greetingPrefix, ${state.userProfile.name}",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
                             fontSize = 20.sp,
                             lineHeight = 24.sp
                         ),
@@ -154,20 +158,6 @@ fun DashboardScreen(
                 },
                 actions = {
 
-                    IconButton(
-                        onClick = {
-                            tactile.onClick()
-                            onEditHeaderTypographyClick()
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Shape & Typography Studio",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
                     // Profile Avatar Action (tap to edit profile)
                     val avatarBg = MaterialTheme.colorScheme.primaryContainer
                     val avatarTextColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -176,7 +166,7 @@ fun DashboardScreen(
                     Box(
                         modifier = Modifier
                             .padding(end = 12.dp)
-                            .size(38.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
                             .background(avatarBg)
                             .border(1.5.dp, avatarBorder, CircleShape)
@@ -196,7 +186,7 @@ fun DashboardScreen(
                                 contentDescription = "User Avatar",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(42.dp)
                                     .clip(CircleShape)
                             )
                         } else {
@@ -227,40 +217,6 @@ fun DashboardScreen(
                 )
             )
         },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    tactile.onClick()
-                    onQuickAddClick()
-                },
-                icon = {
-                    Icon(
-                        imageVector = Icons.Rounded.FlashOn,
-                        contentDescription = "Quick Add Transaction"
-                    )
-                },
-                text = {
-                    Text(
-                        text = strings.quickAdd,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.3.sp
-                        )
-                    )
-                },
-                shape = M3ExpressiveShapes.Large,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 6.dp,
-                    pressedElevation = 10.dp
-                ),
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(bottom = 60.dp)
-                    .testTag("home_quick_add_fab")
-            )
-        },
         containerColor = Color.Transparent,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
@@ -273,13 +229,12 @@ fun DashboardScreen(
             M3LinearLoadingIndicator(visible = state.isLoading || state.isParsingStatement)
 
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 80.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    // Net Cash Flow Hero Bento ("Current money state" - pristine square with rounded borders)
+                    // Net Cash Flow Hero Bento
                     NetCashFlowHeroBento(
                         totalBalance = state.totalBalance,
                         monthlyIncome = state.monthlyIncome,
@@ -287,9 +242,21 @@ fun DashboardScreen(
                         monthlyNetFlow = state.monthlyNetFlow,
                         savingsRate = state.savingsRate,
                         onQuickAddClick = onQuickAddClick,
-                        heroShape = RoundedCornerShape(24.dp),
+                        heroShape = RoundedCornerShape(18.dp),
                         headerConfig = state.userProfile.headerConfig,
                         expressiveActionShape = M3ExpressiveShapes.Button
+                    )
+                }
+
+                // Accounts Carousel (Right below Hero Balance)
+                item {
+                    AccountsCarousel(
+                        accounts = state.accounts,
+                        selectedAccountId = state.selectedAccountId,
+                        onAccountSelect = onAccountSelect,
+                        onAddAccountClick = onAddAccountClick,
+                        onDeleteAccountClick = { accountPendingDeletion = it },
+                        cardShape = RoundedCornerShape(14.dp)
                     )
                 }
 
@@ -310,13 +277,13 @@ fun DashboardScreen(
                 if (unreviewedCount > 0) {
                     item {
                         Surface(
-                            shape = M3ExpressiveShapes.BentoCard,
+                            shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             onClick = onOpenInboxZeroSwipe,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
@@ -330,7 +297,7 @@ fun DashboardScreen(
                                         imageVector = Icons.Default.AutoAwesome,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSecondary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -350,278 +317,201 @@ fun DashboardScreen(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                // Savings Goals Bento Card
+                // 2-Column Bento Grid Row: Monthly Budget & Savings Goals
                 item {
-                    val activeGoals = state.goals.filter { !it.isCompleted }
-                    val topGoal = activeGoals.firstOrNull() ?: state.goals.firstOrNull()
-
-                    BentoCard(
-                        shape = M3ExpressiveShapes.BentoCard,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        onClick = { onNavigateTab(NavTab.BUDGETS) },
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        // Monthly Budget
+                        val goalCardBg = MaterialTheme.colorScheme.surfaceContainer
+                        val goalCardTextColor = MaterialTheme.colorScheme.onSurface
+
+                        BentoCard(
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = goalCardBg,
+                            onClick = { onNavigateTab(NavTab.BUDGETS) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primaryContainer),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Savings,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = strings.goalsWidgetTitle.uppercase(),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.2.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = if (state.goals.isNotEmpty()) strings.goalsCount(state.goals.size) else strings.addWord,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            if (topGoal != null) {
-                                val topColor = try {
-                                    Color(android.graphics.Color.parseColor(topGoal.colorHex))
-                                } catch (_: Exception) {
-                                    IncomeEmerald
-                                }
-
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = topGoal.title,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${topGoal.percentage}%",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = topColor
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                LinearProgressIndicator(
-                                    progress = { topGoal.progress },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp),
-                                    color = topColor,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    strokeCap = StrokeCap.Round
-                                )
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "${formatKzt(topGoal.currentAmount)} ${strings.ofWord} ${formatKzt(topGoal.targetAmount)}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = strings.monthlyBudget.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp,
+                                            fontSize = 10.sp
+                                        ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Text(
-                                        text = "${strings.leftWord}: ${formatKzt(topGoal.remainingAmount)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.outline
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "View Budgets",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
-                            } else {
-                                Text(
-                                    text = strings.noGoalsDesc,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
 
-                // Monthly Budget Card
-                item {
-                    val goalCardBg = MaterialTheme.colorScheme.surfaceContainer
-                    val goalCardTextColor = MaterialTheme.colorScheme.onSurface
+                                Spacer(modifier = Modifier.height(8.dp))
 
-                    BentoCard(
-                        shape = M3ExpressiveShapes.BentoCard,
-                        containerColor = goalCardBg,
-                        onClick = { onNavigateTab(NavTab.BUDGETS) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = strings.monthlyBudget,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.2.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     Text(
-                                        text = "${state.savingsRate.toInt().coerceAtLeast(12)}%",
+                                        text = "${state.savingsRate.toInt().coerceAtLeast(0)}%",
                                         style = MaterialTheme.typography.headlineMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            letterSpacing = (-0.5).sp
+                                            letterSpacing = (-0.5).sp,
+                                            fontSize = 22.sp
                                         ),
                                         color = goalCardTextColor
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = strings.savingsRate.lowercase(),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(bottom = 3.dp)
+                                        modifier = Modifier.padding(bottom = 2.dp)
                                     )
                                 }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                LinearProgressIndicator(
+                                    progress = { (state.savingsRate.toFloat() / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    strokeCap = StrokeCap.Round
+                                )
                             }
-
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = "View Budgets",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
-                    }
-                }
 
-                // Financial Health Card
-                item {
-                    FinancialHealthCard(
-                        monthlyIncome = state.monthlyIncome,
-                        monthlyExpense = state.monthlyExpense,
-                        totalBalance = state.totalBalance,
-                        savingsRate = state.savingsRate
-                    )
-                }
+                        // Savings Goals
+                        val activeGoals = state.goals.filter { !it.isCompleted }
+                        val topGoal = activeGoals.firstOrNull() ?: state.goals.firstOrNull()
 
-                // Accounts Carousel
-                item {
-                    AccountsCarousel(
-                        accounts = state.accounts,
-                        selectedAccountId = state.selectedAccountId,
-                        onAccountSelect = onAccountSelect,
-                        onAddAccountClick = onAddAccountClick,
-                        onDeleteAccountClick = { accountPendingDeletion = it },
-                        cardShape = M3ExpressiveShapes.Card
-                    )
-                }
-
-                // Cash Flow Heatmap Card
-                item {
-                    CashFlowHeatmapCard(
-                        cashFlowDays = state.cashFlowDays,
-                        onDayClick = { selectedHeatmapDay = it }
-                    )
-                }
-
-                // Selected Heatmap Day Details
-                selectedHeatmapDay?.let { day ->
-                    item {
                         BentoCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            cornerSize = 20.dp,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            onClick = { onNavigateTab(NavTab.BUDGETS) },
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(14.dp)
                             ) {
-                                Column {
-                                    Text(
-                                        text = day.dateString,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Кіріс: +${formatKzt(day.income)} • Шығыс: -${formatKzt(day.expense)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (day.netFlow >= 0) IncomeEmerald.copy(alpha = 0.2f) else ExpenseRose.copy(alpha = 0.2f),
-                                    contentColor = if (day.netFlow >= 0) IncomeEmerald else ExpenseRose
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = (if (day.netFlow >= 0) "+" else "") + formatKzt(day.netFlow),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        text = strings.goalsWidgetTitle.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "View Goals",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                if (topGoal != null) {
+                                    val topColor = try {
+                                        Color(android.graphics.Color.parseColor(topGoal.colorHex))
+                                    } catch (_: Exception) {
+                                        IncomeEmerald
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = topGoal.title,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "${topGoal.percentage}%",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = topColor
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    LinearProgressIndicator(
+                                        progress = { topGoal.progress },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp),
+                                        color = topColor,
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        strokeCap = StrokeCap.Round
+                                    )
+
+                                    Spacer(modifier = Modifier.height(4.dp))
+
+                                    Text(
+                                        text = "${strings.leftWord}: ${formatKzt(topGoal.remainingAmount)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = MaterialTheme.colorScheme.outline,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Row(
+                                        modifier = Modifier.padding(top = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Savings,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = strings.addWord,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-
-                // Spending Breakdown by Category (M3 Donut Chart)
-                item {
-                    SpendingDistributionChartCard(
-                        items = currentMonthDistribution,
-                        monthLabel = strings.thisMonth,
-                        totalExpense = state.monthlyExpense,
-                        selectedCategoryId = state.selectedCategoryId,
-                        onCategorySelected = { onNavigateTab(NavTab.ANALYTICS) }
-                    )
                 }
 
                 // Header for Recent Transactions
@@ -653,28 +543,27 @@ fun DashboardScreen(
                     }
                 }
 
-                // Recent Transactions List
-                val displayList = state.transactions.take(8)
+                // Recent Transactions List (Grouped transactions displayed as 1 combined entry)
                 if (displayList.isEmpty()) {
                     item {
                         BentoCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerSize = 24.dp,
+                            cornerSize = 18.dp,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(32.dp),
+                                    .padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.outline,
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.size(32.dp)
                                 )
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = strings.noTransactionsYet,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -693,9 +582,12 @@ fun DashboardScreen(
                         val account = accountMap[tx.accountId]
                         val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
                         val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
+                        val children = state.groupedChildrenMap[tx.id] ?: emptyList()
+                        val isGroupParent = children.isNotEmpty()
+                        val netAmount = if (isGroupParent) com.example.domain.model.TransactionGroup.calculateNetAmount(tx, children) else tx.amount
 
                         BentoCard(
-                            cornerSize = 20.dp,
+                            cornerSize = 16.dp,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             onClick = { onTransactionClick(tx) },
                             modifier = Modifier
@@ -706,13 +598,13 @@ fun DashboardScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val catShape = CategoryVisualRegistry.getCategoryShape(category?.iconName)
                                 Box(
                                     modifier = Modifier
-                                        .size(46.dp)
+                                        .size(40.dp)
                                         .clip(catShape)
                                         .background(catColor.copy(alpha = 0.16f))
                                         .border(1.dp, catColor.copy(alpha = 0.35f), catShape),
@@ -722,21 +614,54 @@ fun DashboardScreen(
                                         imageVector = catIcon,
                                         contentDescription = category?.name ?: "Category",
                                         tint = catColor,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
 
                                 Spacer(modifier = Modifier.width(12.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = tx.merchant,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    // FlowRow allows bank pill (e.g. Kaspi Gold) to cleanly drop down to next line if width is exceeded
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = tx.merchant,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 15.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isGroupParent) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Layers,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(11.dp),
+                                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                    )
+                                                    Text(
+                                                        text = "${strings.groupedBadge} 1+${children.size}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -756,24 +681,39 @@ fun DashboardScreen(
                                         TransactionType.TRANSFER -> ""
                                     }
                                     val isForeign = tx.currency.isNotBlank() && tx.currency.uppercase().trim() != "KZT"
-                                    val formattedAmount = formatCurrencyAmount(tx.amount, tx.currency)
+                                    val displayAmount = if (isGroupParent) netAmount else tx.amount
+                                    val formattedAmount = formatCurrencyAmount(displayAmount, tx.currency)
 
                                     Text(
                                         text = "$sign$formattedAmount",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp
+                                        ),
                                         color = when (tx.type) {
-                                            TransactionType.INCOME -> IncomeEmerald
+                                            TransactionType.INCOME -> MaterialTheme.incomeColor
                                             TransactionType.EXPENSE -> MaterialTheme.colorScheme.onSurface
-                                            TransactionType.TRANSFER -> Color(0xFF1976D2)
+                                            TransactionType.TRANSFER -> MaterialTheme.colorScheme.primary
                                         }
                                     )
+                                    if (isGroupParent && kotlin.math.abs(netAmount - tx.amount) > 0.001) {
+                                        val origFormatted = formatCurrencyAmount(tx.amount, tx.currency)
+                                        Text(
+                                            text = "$sign$origFormatted",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        )
+                                    }
                                     if (isForeign) {
                                         val kztEquivalent = state.txAmountInKzt(tx)
                                         Text(
                                             text = "≈ ${formatKzt(kztEquivalent)}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = MaterialTheme.colorScheme.primary,
-                                            fontSize = 11.sp
+                                            fontSize = 12.sp
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
@@ -781,7 +721,7 @@ fun DashboardScreen(
                                         text = dateFormat.format(Date(tx.timestamp)),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 10.sp
+                                        fontSize = 11.sp
                                     )
                                 }
                             }
@@ -789,8 +729,77 @@ fun DashboardScreen(
                     }
                 }
 
+                // Spending Breakdown by Category (M3 Donut Chart)
                 item {
-                    Spacer(modifier = Modifier.height(110.dp))
+                    SpendingDistributionChartCard(
+                        items = currentMonthDistribution,
+                        monthLabel = strings.thisMonth,
+                        totalExpense = state.monthlyExpense,
+                        selectedCategoryId = state.selectedCategoryId,
+                        onCategorySelected = { onNavigateTab(NavTab.ANALYTICS) }
+                    )
+                }
+
+                // Cash Flow Heatmap Card
+                item {
+                    CashFlowHeatmapCard(
+                        cashFlowDays = state.cashFlowDays,
+                        onDayClick = { selectedHeatmapDay = it }
+                    )
+                }
+
+                // Selected Heatmap Day Details
+                selectedHeatmapDay?.let { day ->
+                    item {
+                        BentoCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerSize = 18.dp,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = day.dateString,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Кіріс: +${formatKzt(day.income)} • Шығыс: -${formatKzt(day.expense)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (day.netFlow >= 0) MaterialTheme.incomeColor.copy(alpha = 0.16f) else MaterialTheme.expenseColor.copy(alpha = 0.16f),
+                                    contentColor = if (day.netFlow >= 0) MaterialTheme.incomeColor else MaterialTheme.expenseColor
+                                ) {
+                                    Text(
+                                        text = (if (day.netFlow >= 0) "+" else "") + formatKzt(day.netFlow),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Financial Health Card
+                item {
+                    FinancialHealthCard(
+                        monthlyIncome = state.monthlyIncome,
+                        monthlyExpense = state.monthlyExpense,
+                        totalBalance = state.totalBalance,
+                        savingsRate = state.savingsRate
+                    )
                 }
             }
         }

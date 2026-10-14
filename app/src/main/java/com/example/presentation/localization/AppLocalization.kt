@@ -249,6 +249,97 @@ class AppStrings(val language: AppLanguage) {
         AppLanguage.ENGLISH -> "Add Transaction"
     }
 
+    // Transaction Grouping
+    val groupTransactions: String = when (language) {
+        AppLanguage.KAZAKH -> "1-ге топтастыру"
+        AppLanguage.RUSSIAN -> "Сгруппировать в 1"
+        AppLanguage.ENGLISH -> "Group into 1"
+    }
+
+    val groupTransactionsTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Транзакцияларды топтастыру"
+        AppLanguage.RUSSIAN -> "Группировка транзакций"
+        AppLanguage.ENGLISH -> "Group Transactions"
+    }
+
+    val groupedBadge: String = when (language) {
+        AppLanguage.KAZAKH -> "Топтастырылған"
+        AppLanguage.RUSSIAN -> "Сгруппировано"
+        AppLanguage.ENGLISH -> "Grouped"
+    }
+
+    val groupComposition: String = when (language) {
+        AppLanguage.KAZAKH -> "Топ құрамы"
+        AppLanguage.RUSSIAN -> "Состав группы"
+        AppLanguage.ENGLISH -> "Group Breakdown"
+    }
+
+    val groupMainTransaction: String = when (language) {
+        AppLanguage.KAZAKH -> "Негізгі транзакция"
+        AppLanguage.RUSSIAN -> "Основная транзакция"
+        AppLanguage.ENGLISH -> "Primary Transaction"
+    }
+
+    val groupNetTotal: String = when (language) {
+        AppLanguage.KAZAKH -> "Топтың таза сомасы"
+        AppLanguage.RUSSIAN -> "Чистый итог группы"
+        AppLanguage.ENGLISH -> "Net Group Total"
+    }
+
+    val groupDescriptionNote: String = when (language) {
+        AppLanguage.KAZAKH -> "Таңдалған транзакциялар тізімде 1 жазба болып бірігеді (мысалы, кэшбэк немесе әріптестермен ортақ шот). Банк теңгерімдері өзгеріссіз сақталады."
+        AppLanguage.RUSSIAN -> "Выбранные транзакции объединятся в 1 запись в ленте (например, кэшбэк или складчина на обед). Банковские балансы сохраняются точно."
+        AppLanguage.ENGLISH -> "Selected transactions will be merged into 1 entry in the feed (e.g. cashbacks or shared lunch split). Bank account balances remain exact."
+    }
+
+    val ungroupTransaction: String = when (language) {
+        AppLanguage.KAZAKH -> "Топтан шығару"
+        AppLanguage.RUSSIAN -> "Убрать из группы"
+        AppLanguage.ENGLISH -> "Unlink from Group"
+    }
+
+    val ungroupAll: String = when (language) {
+        AppLanguage.KAZAKH -> "Топты тарату"
+        AppLanguage.RUSSIAN -> "Разгруппировать все"
+        AppLanguage.ENGLISH -> "Ungroup All"
+    }
+
+    val addToGroup: String = when (language) {
+        AppLanguage.KAZAKH -> "Басқалармен топтастыру..."
+        AppLanguage.RUSSIAN -> "Сгруппировать с другими..."
+        AppLanguage.ENGLISH -> "Group with other transactions..."
+    }
+
+    val groupSuccessMessage: String = when (language) {
+        AppLanguage.KAZAKH -> "Транзакциялар сәтті 1-ге топтастырылды"
+        AppLanguage.RUSSIAN -> "Транзакции успешно сгруппированы в 1"
+        AppLanguage.ENGLISH -> "Transactions grouped into 1 successfully"
+    }
+
+    val selectionMode: String = when (language) {
+        AppLanguage.KAZAKH -> "Таңдау режимі"
+        AppLanguage.RUSSIAN -> "Выбор транзакций"
+        AppLanguage.ENGLISH -> "Select Transactions"
+    }
+
+    val selectedCount: String = when (language) {
+        AppLanguage.KAZAKH -> "Таңдалды"
+        AppLanguage.RUSSIAN -> "Выбрано"
+        AppLanguage.ENGLISH -> "Selected"
+    }
+
+    val selectAll: String = when (language) {
+        AppLanguage.KAZAKH -> "Барлығын таңдау"
+        AppLanguage.RUSSIAN -> "Выбрать все"
+        AppLanguage.ENGLISH -> "Select All"
+    }
+
+    val deselectAll: String = when (language) {
+        AppLanguage.KAZAKH -> "Таңдауды алып тастау"
+        AppLanguage.RUSSIAN -> "Снять выбор"
+        AppLanguage.ENGLISH -> "Deselect All"
+    }
+
     val recategorizeAction: String = when (language) {
         AppLanguage.KAZAKH -> "Авто-санаттау"
         AppLanguage.RUSSIAN -> "Авто-категоризация"

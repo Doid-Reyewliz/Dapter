@@ -153,6 +153,7 @@ class FinanceRepository(
         transactionDao.getTransactionById(id)?.toDomain()
 
     suspend fun deleteTransaction(tx: Transaction) {
+        transactionDao.clearSplitChildren(tx.id)
         transactionDao.deleteTransactionById(tx.id)
         // Reverse balance adjustment
         when (tx.type) {
@@ -449,6 +450,23 @@ class FinanceRepository(
 
     suspend fun getSplitChildren(parentId: Long): List<Transaction> =
         transactionDao.getSplitChildren(parentId).map { it.toDomain() }
+
+    suspend fun groupTransactions(parentId: Long, childIds: List<Long>) {
+        val parent = transactionDao.getTransactionById(parentId) ?: return
+        for (childId in childIds) {
+            if (childId == parentId) continue
+            val child = transactionDao.getTransactionById(childId) ?: continue
+            transactionDao.updateSplitParentAndExcluded(childId, parentId, true)
+        }
+    }
+
+    suspend fun ungroupTransaction(childId: Long) {
+        transactionDao.updateSplitParentAndExcluded(childId, null, false)
+    }
+
+    suspend fun ungroupAllChildren(parentId: Long) {
+        transactionDao.clearSplitChildren(parentId)
+    }
 
     // Complete Offline Wipe (Zero telemetry, 100% device local)
     // Categories are preserved as schema and classification rules (do not delete on wipe)

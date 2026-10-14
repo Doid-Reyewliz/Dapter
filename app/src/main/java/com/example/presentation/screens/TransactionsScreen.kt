@@ -11,11 +11,15 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,8 +53,16 @@ import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.CircularProgressIndicator
@@ -103,6 +115,7 @@ import androidx.compose.ui.unit.sp
 import com.example.domain.model.Category
 import com.example.domain.model.Subcategory
 import com.example.domain.model.Transaction
+import com.example.domain.model.TransactionGroup
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.BankPill
 import com.example.presentation.components.BentoCard
@@ -115,11 +128,15 @@ import com.example.presentation.components.formatCurrencyAmount
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.materialItemMotion
 import com.example.presentation.components.rememberTactileFeedback
+import com.example.presentation.dialogs.AddToGroupBottomSheet
 import com.example.presentation.dialogs.CustomDateRangeDialog
+import com.example.presentation.dialogs.GroupTransactionsBottomSheet
 import com.example.presentation.viewmodel.DateRangeFilter
 import com.example.presentation.viewmodel.MainUiState
 import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.expenseColor
 import com.example.ui.theme.IncomeEmerald
+import com.example.ui.theme.incomeColor
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -136,7 +153,8 @@ private data class DayTransactionGroup(
 
 @OptIn(
     ExperimentalMaterial3Api::class,
-    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class
 )
 @Composable
 fun TransactionsScreen(
@@ -155,6 +173,17 @@ fun TransactionsScreen(
     onOpenCategoryCustomizer: (Category?) -> Unit = {},
     onSplitTransaction: (Transaction, com.example.domain.heuristics.SplitPreset) -> Unit = { _, _ -> },
     onAutoRecategorize: () -> Unit = {},
+    onToggleTransactionSelection: (Long) -> Unit = {},
+    onSetSelectionMode: (Boolean) -> Unit = {},
+    onSelectAllTransactions: () -> Unit = {},
+    onClearTransactionSelection: () -> Unit = {},
+    onOpenGroupDialog: () -> Unit = {},
+    onCloseGroupDialog: () -> Unit = {},
+    onOpenAddToGroupSheet: (Transaction) -> Unit = {},
+    onCloseAddToGroupSheet: () -> Unit = {},
+    onGroupTransactions: (Long, List<Long>) -> Unit = { _, _ -> },
+    onUngroupTransaction: (Long) -> Unit = {},
+    onUngroupAllChildren: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -168,6 +197,7 @@ fun TransactionsScreen(
     var isFiltersExpanded by remember { mutableStateOf(false) }
     var showCustomRangeDialog by remember { mutableStateOf(false) }
     var showRecategorizeDialog by remember { mutableStateOf(false) }
+    var expandedGroupIds by remember { mutableStateOf(setOf<Long>()) }
 
     val otherCatIds = remember(state.categories) {
         state.categories.filter {
@@ -217,6 +247,34 @@ fun TransactionsScreen(
             onDismiss = { showCustomRangeDialog = false },
             onConfirmRange = { startMs, endMs ->
                 onSetCustomDateRange(startMs, endMs)
+            }
+        )
+    }
+
+    if (state.showGroupTransactionsDialog) {
+        val selectedTransactions = remember(state.selectedTransactionIdsForGrouping, state.transactions) {
+            state.transactions.filter { it.id in state.selectedTransactionIdsForGrouping }
+        }
+        GroupTransactionsBottomSheet(
+            selectedTransactions = selectedTransactions,
+            categories = state.categories,
+            accounts = state.accounts,
+            onDismiss = onCloseGroupDialog,
+            onConfirmGroup = { parent, children ->
+                onGroupTransactions(parent.id, children.map { it.id })
+            }
+        )
+    }
+
+    if (state.showAddToGroupSheet && state.groupTargetParent != null) {
+        AddToGroupBottomSheet(
+            targetParent = state.groupTargetParent!!,
+            allTransactions = state.transactions,
+            categories = state.categories,
+            accounts = state.accounts,
+            onDismiss = onCloseAddToGroupSheet,
+            onConfirmGroup = { parent, additionalChildren ->
+                onGroupTransactions(parent.id, additionalChildren.map { it.id })
             }
         )
     }
@@ -359,6 +417,8 @@ fun TransactionsScreen(
             val txCategory = state.categories.firstOrNull { it.id == currentDetailTx.categoryId }
             val txAccount = state.accounts.firstOrNull { it.id == currentDetailTx.accountId }
             val txToAccount = state.accounts.firstOrNull { it.id == currentDetailTx.toAccountId }
+            val txChildren = state.groupedChildrenMap[currentDetailTx.id] ?: emptyList()
+            val txParent = currentDetailTx.splitParentId?.let { parentId -> state.transactions.firstOrNull { it.id == parentId } }
             TransactionDetailView(
                 transaction = currentDetailTx,
                 category = txCategory,
@@ -366,13 +426,19 @@ fun TransactionsScreen(
                 toAccount = txToAccount,
                 subcategories = state.subcategories,
                 exchangeRates = state.exchangeRates,
+                groupedChildren = txChildren,
+                parentTransaction = txParent,
                 onBack = { onSelectTransaction(null) },
                 onDelete = {
                     handleDeleteWithUndo(it)
                     onSelectTransaction(null)
                 },
                 onEdit = { onEditTransaction(it) },
-                onSplit = { tx, preset -> onSplitTransaction(tx, preset) }
+                onSplit = { tx, preset -> onSplitTransaction(tx, preset) },
+                onOpenTransaction = { onSelectTransaction(it) },
+                onUngroupChild = { onUngroupTransaction(it.id) },
+                onUngroupAll = { onUngroupAllChildren(it.id) },
+                onOpenAddToGroup = { onOpenAddToGroupSheet(it) }
             )
         } else {
             val (periodStartMs, periodEndMs) = remember(state.selectedDateRange, state.customDateRangeStart, state.customDateRangeEnd) {
@@ -459,92 +525,181 @@ fun TransactionsScreen(
 
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
+                floatingActionButton = {
+                    if (!state.isSelectionMode) {
+                        FloatingActionButton(
+                            onClick = {
+                                tactile.onClick()
+                                onAddTransactionClick()
+                            },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.testTag("transactions_bottom_fab")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Add Transaction",
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                },
                 topBar = {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.background)
                     ) {
-                        // Header Row: Title + Count Badge + Action Buttons
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                        if (state.isSelectionMode) {
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = strings.navTransactions,
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            tactile.onToggle()
+                                            onSetSelectionMode(false)
+                                            onClearTransactionSelection()
+                                        },
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = strings.cancel,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "${strings.selectedCount}: ${state.selectedTransactionIdsForGrouping.size}",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = strings.groupTransactionsTitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val allSelected = state.filteredTransactions.isNotEmpty() &&
+                                            state.filteredTransactions.all { it.id in state.selectedTransactionIdsForGrouping }
+                                    TextButton(
+                                        onClick = {
+                                            tactile.onToggle()
+                                            if (allSelected) {
+                                                onClearTransactionSelection()
+                                            } else {
+                                                onSelectAllTransactions()
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (allSelected) strings.deselectAll else strings.selectAll,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+
+                                    if (state.selectedTransactionIdsForGrouping.size >= 2) {
+                                        Button(
+                                            onClick = {
+                                                tactile.onClick()
+                                                onOpenGroupDialog()
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Layers,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = strings.groupTransactions,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // 1. Header Title Row (Clean, spacious, uncrowded)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "${state.filteredTransactions.size}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        text = strings.navTransactions,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                    ) {
+                                        Text(
+                                            text = "${state.filteredTransactions.size}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                // Quick Add Action Button in header
+                                IconButton(
+                                    onClick = {
+                                        tactile.onClick()
+                                        onAddTransactionClick()
+                                    },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .testTag("add_transaction_fab")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "Add Transaction",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
 
+                            // 2. Action Buttons Row (Lowered/moved down below the title for comfortable reach)
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                // Smart Auto-Recategorization Button
-                                IconButton(
-                                    onClick = {
-                                        tactile.onClick()
-                                        showRecategorizeDialog = true
-                                    },
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (state.isRecategorizing)
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            else
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
-                                        )
-                                        .testTag("btn_auto_recategorize")
-                                ) {
-                                    if (state.isRecategorizing) {
-                                        M3MiniLoadingIndicator(
-                                            dotSize = 3.5.dp,
-                                            modifier = Modifier.padding(horizontal = 2.dp)
-                                        )
-                                    } else {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.AutoFixHigh,
-                                                contentDescription = strings.recategorizeAction,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            if (unassignedTransactionsCount > 0) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .size(7.dp)
-                                                        .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.primary)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
                                 // Search Toggle Button
                                 IconButton(
                                     onClick = {
@@ -552,7 +707,8 @@ fun TransactionsScreen(
                                         isSearchExpanded = !isSearchExpanded
                                     },
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .weight(1f)
+                                        .height(42.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(
                                             if (isSearchExpanded || state.searchQuery.isNotEmpty())
@@ -572,8 +728,6 @@ fun TransactionsScreen(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
-
                                 // Calendar Strip Toggle Button
                                 IconButton(
                                     onClick = {
@@ -581,7 +735,8 @@ fun TransactionsScreen(
                                         isCalendarExpanded = !isCalendarExpanded
                                     },
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .weight(1f)
+                                        .height(42.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(
                                             if (isCalendarExpanded || isDateFilterActive)
@@ -604,7 +759,7 @@ fun TransactionsScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
-                                                    .size(8.dp)
+                                                    .size(7.dp)
                                                     .clip(CircleShape)
                                                     .background(MaterialTheme.colorScheme.primary)
                                             )
@@ -612,16 +767,15 @@ fun TransactionsScreen(
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                // Filter Toggle Button (with active filter badge)
+                                // Filter Toggle Button
                                 IconButton(
                                     onClick = {
                                         tactile.onToggle()
                                         isFiltersExpanded = !isFiltersExpanded
                                     },
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .weight(1f)
+                                        .height(42.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(
                                             if (isFiltersExpanded || activeFilterCount > 0)
@@ -644,12 +798,77 @@ fun TransactionsScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
-                                                    .size(8.dp)
+                                                    .size(7.dp)
                                                     .clip(CircleShape)
                                                     .background(MaterialTheme.colorScheme.primary)
                                             )
                                         }
                                     }
+                                }
+
+                                // Smart Auto-Recategorization Button
+                                IconButton(
+                                    onClick = {
+                                        tactile.onClick()
+                                        showRecategorizeDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (state.isRecategorizing)
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            else
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                        )
+                                        .testTag("btn_auto_recategorize")
+                                ) {
+                                    if (state.isRecategorizing) {
+                                        M3MiniLoadingIndicator(
+                                            dotSize = 3.dp,
+                                            modifier = Modifier.padding(horizontal = 2.dp)
+                                        )
+                                    } else {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoFixHigh,
+                                                contentDescription = strings.recategorizeAction,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            if (unassignedTransactionsCount > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Selection Mode Toggle Button (Grouping)
+                                IconButton(
+                                    onClick = {
+                                        tactile.onToggle()
+                                        onSetSelectionMode(true)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .testTag("btn_toggle_selection_mode")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Layers,
+                                        contentDescription = strings.selectionMode,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
                         }
@@ -1098,22 +1317,6 @@ fun TransactionsScreen(
                         }
                     }
                 },
-                floatingActionButton = {
-                    FloatingActionButton(
-                        onClick = {
-                            tactile.onClick()
-                            onAddTransactionClick()
-                        },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .padding(bottom = 70.dp)
-                            .testTag("add_transaction_fab")
-                    ) {
-                        Icon(imageVector = Icons.Default.Add, contentDescription = "Add Transaction")
-                    }
-                },
                 containerColor = Color.Transparent,
                 modifier = Modifier.fillMaxSize()
             ) { innerPadding ->
@@ -1173,7 +1376,7 @@ fun TransactionsScreen(
                                             color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                         Text(
-                                            text = if (state.isRecategorizing) "Идет распределение..." else "Нажмите для авто-перекатегоризации",
+                                            text = if (state.isRecategorizing) "Идет распределение...",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                         )
@@ -1251,7 +1454,7 @@ fun TransactionsScreen(
                             val localizedMonth = strings.monthsFull.getOrElse(cal.get(Calendar.MONTH)) { "" }
                             val localizedMonthYear = "$localizedMonth ${cal.get(Calendar.YEAR)}"
                             val netTotal = dayTxs.sumOf { tx ->
-                                val amt = state.txAmountInKzt(tx)
+                                val amt = state.effectiveTxAmountInKzt(tx)
                                 when (tx.type) {
                                     TransactionType.INCOME -> amt
                                     TransactionType.EXPENSE -> -amt
@@ -1269,15 +1472,17 @@ fun TransactionsScreen(
                         }
                 }
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 80.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                     // 1. Top Summary Card (Transactions count & Net balance)
                     item(key = "transactions_summary_card") {
-                        val totalNetBalance = remember(transactions) {
+                        val totalNetBalance = remember(transactions, state.groupedChildrenMap) {
                             transactions.sumOf { tx ->
-                                val amt = state.txAmountInKzt(tx)
+                                val amt = state.effectiveTxAmountInKzt(tx)
                                 when (tx.type) {
                                     TransactionType.INCOME -> amt
                                     TransactionType.EXPENSE -> -amt
@@ -1331,7 +1536,7 @@ fun TransactionsScreen(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 20.sp
                                         ),
-                                        color = if (totalNetBalance < -0.005) ExpenseRose else if (totalNetBalance > 0.005) IncomeEmerald else MaterialTheme.colorScheme.onSurface
+                                        color = if (totalNetBalance < -0.005) MaterialTheme.expenseColor else if (totalNetBalance > 0.005) MaterialTheme.incomeColor else MaterialTheme.colorScheme.onSurface
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
@@ -1354,7 +1559,7 @@ fun TransactionsScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 14.dp, bottom = 4.dp)
+                                    .padding(top = 16.dp, bottom = 6.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1366,26 +1571,26 @@ fun TransactionsScreen(
                                             text = group.dayOfMonth,
                                             style = MaterialTheme.typography.headlineMedium.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 26.sp
+                                                fontSize = 24.sp
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
                                         Column {
                                             Text(
                                                 text = group.dayOfWeek,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = FontWeight.Bold,
-                                                    fontSize = 10.sp,
-                                                    letterSpacing = 0.6.sp
+                                                    fontSize = 11.sp,
+                                                    letterSpacing = 0.8.sp
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Text(
                                                 text = group.monthYear,
                                                 style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Medium
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Normal
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                             )
@@ -1394,19 +1599,37 @@ fun TransactionsScreen(
 
                                     val absDayNet = kotlin.math.abs(group.netTotal)
                                     val formattedDayNet = String.format(Locale.US, "%,.2f", absDayNet)
-                                    val dayNetText = if (group.netTotal < -0.005) "-₸$formattedDayNet" else if (group.netTotal > 0.005) "₸$formattedDayNet" else "₸0.00"
-                                    Text(
-                                        text = dayNetText,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                    val dayNetText = if (group.netTotal < -0.005) "-₸$formattedDayNet" else if (group.netTotal > 0.005) "+₸$formattedDayNet" else "₸0.00"
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (group.netTotal < -0.005) {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        } else if (group.netTotal > 0.005) {
+                                            MaterialTheme.incomeColor.copy(alpha = 0.14f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        }
+                                    ) {
+                                        Text(
+                                            text = dayNetText,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.sp
+                                            ),
+                                            color = if (group.netTotal < -0.005) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else if (group.netTotal > 0.005) {
+                                                MaterialTheme.incomeColor
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
                                     thickness = 0.8.dp
                                 )
                             }
@@ -1458,145 +1681,307 @@ fun TransactionsScreen(
                             ) {
                                 val category = categoryMap[tx.categoryId]
                                 val account = accountMap[tx.accountId]
+                                val children = state.groupedChildrenMap[tx.id] ?: emptyList()
+                                val isGroupParent = children.isNotEmpty()
+                                val netAmount = if (isGroupParent) TransactionGroup.calculateNetAmount(tx, children) else tx.amount
+                                val isSelected = tx.id in state.selectedTransactionIdsForGrouping
+                                val isExpanded = tx.id in expandedGroupIds
 
-                                val cardBorder = if (isNewlyAdded) {
-                                    val highlightPulse by animateFloatAsState(
-                                        targetValue = 1f,
-                                        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
-                                        label = "new_tx_border_pulse"
-                                    )
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f * highlightPulse)
+                                val cardBorder = when {
+                                    isSelected -> MaterialTheme.colorScheme.primary
+                                    isNewlyAdded -> {
+                                        val highlightPulse by animateFloatAsState(
+                                            targetValue = 1f,
+                                            animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+                                            label = "new_tx_border_pulse"
+                                        )
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f * highlightPulse)
+                                    }
+                                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                }
+
+                                val cardBg = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
                                 } else {
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                    MaterialTheme.colorScheme.surfaceContainer
                                 }
 
                                 val cardModifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        tactile.onClick()
-                                        onSelectTransaction(tx)
-                                    }
+                                    .combinedClickable(
+                                        onClick = {
+                                            tactile.onClick()
+                                            if (state.isSelectionMode) {
+                                                onToggleTransactionSelection(tx.id)
+                                            } else {
+                                                onSelectTransaction(tx)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            tactile.onToggle()
+                                            if (!state.isSelectionMode) {
+                                                onSetSelectionMode(true)
+                                            }
+                                            onToggleTransactionSelection(tx.id)
+                                        }
+                                    )
 
                                 BentoCard(
                                     modifier = cardModifier,
-                                    cornerSize = 18.dp,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    cornerSize = 16.dp,
+                                    containerColor = cardBg,
                                     borderColor = cardBorder
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
-                                        val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
-
-                                        val catShape = CategoryVisualRegistry.getCategoryShape(category?.iconName)
-
-                                        Box(
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
                                             modifier = Modifier
-                                                .size(44.dp)
-                                                .clip(catShape)
-                                                .background(catColor.copy(alpha = 0.16f))
-                                                .border(1.dp, catColor.copy(alpha = 0.35f), catShape),
-                                            contentAlignment = Alignment.Center
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(
-                                                imageVector = catIcon,
-                                                contentDescription = category?.name ?: "Category",
-                                                tint = catColor,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-
-                                        Spacer(modifier = Modifier.width(12.dp))
-
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = tx.merchant.ifBlank { category?.name ?: "Transaction" },
-                                                    style = MaterialTheme.typography.titleMedium.copy(
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        fontSize = 15.sp
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    modifier = Modifier.weight(1f, fill = false)
+                                            if (state.isSelectionMode) {
+                                                Checkbox(
+                                                    checked = isSelected,
+                                                    onCheckedChange = { onToggleTransactionSelection(tx.id) },
+                                                    colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
+                                                    modifier = Modifier.padding(end = 4.dp)
                                                 )
-                                                if (isNewlyAdded) {
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Surface(
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        color = MaterialTheme.colorScheme.primaryContainer
-                                                    ) {
+                                            }
+
+                                            val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
+                                            val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
+                                            val catShape = CategoryVisualRegistry.getCategoryShape(category?.iconName)
+
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(catShape)
+                                                    .background(catColor.copy(alpha = 0.16f))
+                                                    .border(1.dp, catColor.copy(alpha = 0.35f), catShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = catIcon,
+                                                    contentDescription = category?.name ?: "Category",
+                                                    tint = catColor,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+
+                                            Spacer(modifier = Modifier.width(12.dp))
+
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = tx.merchant.ifBlank { category?.name ?: "Transaction" },
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 16.sp
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (isNewlyAdded) {
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = MaterialTheme.colorScheme.primaryContainer
+                                                        ) {
+                                                            Text(
+                                                                text = "NEW",
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontSize = 9.sp,
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    letterSpacing = 0.5.sp
+                                                                ),
+                                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    if (isGroupParent) {
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Layers,
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.size(11.dp),
+                                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                                )
+                                                                Text(
+                                                                    text = "${strings.groupedBadge} 1+${children.size}",
+                                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                                        fontSize = 10.sp,
+                                                                        fontWeight = FontWeight.Bold
+                                                                    ),
+                                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(3.dp))
+
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.padding(top = 1.dp)
+                                                ) {
+                                                    if (account != null) {
+                                                        val bankColor = CategoryVisualRegistry.getBankColor(account)
+                                                        Icon(
+                                                            imageVector = Icons.Default.AccountBalance,
+                                                            contentDescription = null,
+                                                            tint = bankColor,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
                                                         Text(
-                                                            text = "NEW",
+                                                            text = account.name,
                                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                                fontSize = 9.sp,
-                                                                fontWeight = FontWeight.ExtraBold,
-                                                                letterSpacing = 0.5.sp
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                fontSize = 12.sp
                                                             ),
-                                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            color = bankColor,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                    val subcategory = state.subcategories.firstOrNull { it.id == tx.subcategoryId }
+                                                    val detailLabel = when {
+                                                        subcategory != null -> " • ${subcategory.name}"
+                                                        category != null && category.name != tx.merchant -> " • ${category.name}"
+                                                        else -> ""
+                                                    }
+                                                    if (detailLabel.isNotEmpty()) {
+                                                        Text(
+                                                            text = detailLabel,
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                                            maxLines = 1
                                                         )
                                                     }
                                                 }
-                                            }
-                                            Spacer(modifier = Modifier.height(2.dp))
 
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(top = 1.dp)
-                                            ) {
-                                                if (account != null) {
-                                                    val bankColor = CategoryVisualRegistry.getBankColor(account)
-                                                    Icon(
-                                                        imageVector = Icons.Default.AccountBalance,
-                                                        contentDescription = null,
-                                                        tint = bankColor,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                if (tx.tags.isNotEmpty()) {
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        tx.tags.take(3).forEach { tag ->
+                                                            Surface(
+                                                                shape = RoundedCornerShape(8.dp),
+                                                                color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                                            ) {
+                                                                Text(
+                                                                    text = "#$tag",
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                val isForeign = tx.currency.isNotBlank() && tx.currency.uppercase().trim() != "KZT"
+                                                val displayAmount = if (isGroupParent) netAmount else tx.amount
+                                                val formattedAmount = if (!isForeign) {
+                                                    val formattedNumber = String.format(Locale.US, "%,.2f", kotlin.math.abs(displayAmount))
+                                                    when (tx.type) {
+                                                        TransactionType.EXPENSE -> "-₸$formattedNumber"
+                                                        TransactionType.INCOME -> "₸$formattedNumber"
+                                                        TransactionType.TRANSFER -> "₸$formattedNumber"
+                                                    }
+                                                } else {
+                                                    val sign = when (tx.type) {
+                                                        TransactionType.INCOME -> "+"
+                                                        TransactionType.EXPENSE -> "-"
+                                                        TransactionType.TRANSFER -> ""
+                                                    }
+                                                    "$sign${formatCurrencyAmount(displayAmount, tx.currency)}"
+                                                }
+
+                                                Text(
+                                                    text = formattedAmount,
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 16.sp
+                                                    ),
+                                                    color = when (tx.type) {
+                                                        TransactionType.INCOME -> MaterialTheme.incomeColor
+                                                        TransactionType.EXPENSE -> MaterialTheme.expenseColor
+                                                        TransactionType.TRANSFER -> MaterialTheme.colorScheme.primary
+                                                    }
+                                                )
+
+                                                if (isGroupParent && kotlin.math.abs(netAmount - tx.amount) > 0.001) {
+                                                    val origNumber = String.format(Locale.US, "%,.2f", tx.amount)
+                                                    val origSign = if (tx.type == TransactionType.EXPENSE) "-" else "+"
                                                     Text(
-                                                        text = account.name,
+                                                        text = "$origSign₸$origNumber",
                                                         style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            fontSize = 11.sp
+                                                            fontSize = 11.sp,
+                                                            textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
                                                         ),
-                                                        color = bankColor,
-                                                        maxLines = 1
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                                     )
                                                 }
-                                                val subcategory = state.subcategories.firstOrNull { it.id == tx.subcategoryId }
-                                                val detailLabel = when {
-                                                    subcategory != null -> " • ${subcategory.name}"
-                                                    category != null && category.name != tx.merchant -> " • ${category.name}"
-                                                    else -> ""
-                                                }
-                                                if (detailLabel.isNotEmpty()) {
-                                                    Text(
-                                                        text = detailLabel,
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                            }
 
-                                            if (tx.tags.isNotEmpty()) {
-                                                Spacer(modifier = Modifier.height(4.dp))
-                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    tx.tags.take(3).forEach { tag ->
-                                                        Surface(
-                                                            shape = RoundedCornerShape(8.dp),
-                                                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                                if (isForeign) {
+                                                    val kztEquivalent = state.txAmountInKzt(tx)
+                                                    Text(
+                                                        text = "≈ ${formatKzt(kztEquivalent)}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
+                                                if (tx.type == TransactionType.EXPENSE && state.userProfile.enableTimeCostLens) {
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    com.example.presentation.components.TimeCostLensBadge(
+                                                        amount = tx.amount,
+                                                        profile = state.userProfile
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    if (tx.isVerifiedFromStatement) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.CheckCircle,
+                                                            contentDescription = "Verified from statement",
+                                                            tint = IncomeEmerald,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(3.dp))
+                                                    }
+                                                    Text(
+                                                        text = timeFormat.format(Date(tx.timestamp)),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontSize = 11.sp
+                                                    )
+                                                    if (isGroupParent) {
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        IconButton(
+                                                            onClick = {
+                                                                tactile.onToggle()
+                                                                expandedGroupIds = if (isExpanded) expandedGroupIds - tx.id else expandedGroupIds + tx.id
+                                                            },
+                                                            modifier = Modifier.size(20.dp)
                                                         ) {
-                                                            Text(
-                                                                text = "#$tag",
-                                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            Icon(
+                                                                imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                                                contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(16.dp)
                                                             )
                                                         }
                                                     }
@@ -1604,69 +1989,118 @@ fun TransactionsScreen(
                                             }
                                         }
 
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            val isForeign = tx.currency.isNotBlank() && tx.currency.uppercase().trim() != "KZT"
-                                            val formattedAmount = if (!isForeign) {
-                                                val formattedNumber = String.format(Locale.US, "%,.2f", tx.amount)
-                                                when (tx.type) {
-                                                    TransactionType.EXPENSE -> "-₸$formattedNumber"
-                                                    TransactionType.INCOME -> "₸$formattedNumber"
-                                                    TransactionType.TRANSFER -> "₸$formattedNumber"
-                                                }
-                                            } else {
-                                                val sign = when (tx.type) {
-                                                    TransactionType.INCOME -> "+"
-                                                    TransactionType.EXPENSE -> "-"
-                                                    TransactionType.TRANSFER -> ""
-                                                }
-                                                "$sign${formatCurrencyAmount(tx.amount, tx.currency)}"
-                                            }
-
-                                            Text(
-                                                text = formattedAmount,
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 15.sp
-                                                ),
-                                                color = when (tx.type) {
-                                                    TransactionType.INCOME -> IncomeEmerald
-                                                    TransactionType.EXPENSE -> ExpenseRose
-                                                    TransactionType.TRANSFER -> Color(0xFF1976D2)
-                                                }
-                                            )
-                                            if (isForeign) {
-                                                val kztEquivalent = state.txAmountInKzt(tx)
-                                                Text(
-                                                    text = "≈ ${formatKzt(kztEquivalent)}",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontSize = 11.sp
-                                                )
-                                            }
-                                            if (tx.type == TransactionType.EXPENSE && state.userProfile.enableTimeCostLens) {
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                                com.example.presentation.components.TimeCostLensBadge(
-                                                    amount = tx.amount,
-                                                    profile = state.userProfile
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (tx.isVerifiedFromStatement) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.CheckCircle,
-                                                        contentDescription = "Verified from statement",
-                                                        tint = IncomeEmerald,
-                                                        modifier = Modifier.size(12.dp)
+                                        AnimatedVisibility(
+                                            visible = isGroupParent && isExpanded,
+                                            enter = expandVertically() + fadeIn(),
+                                            exit = shrinkVertically() + fadeOut()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "${strings.groupComposition} (${children.size})",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = MaterialTheme.colorScheme.primary
                                                     )
-                                                    Spacer(modifier = Modifier.width(3.dp))
                                                 }
-                                                Text(
-                                                    text = timeFormat.format(Date(tx.timestamp)),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    fontSize = 11.sp
-                                                )
+                                                children.forEach { child ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable {
+                                                                tactile.onClick()
+                                                                onSelectTransaction(child)
+                                                            }
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                                modifier = Modifier.weight(1f)
+                                                            ) {
+                                                                val childCat = categoryMap[child.categoryId]
+                                                                val childIcon = CategoryVisualRegistry.getIcon(childCat?.iconName)
+                                                                val childColor = CategoryVisualRegistry.getColor(childCat?.colorHex)
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(26.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(childColor.copy(alpha = 0.15f)),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = childIcon,
+                                                                        contentDescription = null,
+                                                                        tint = childColor,
+                                                                        modifier = Modifier.size(14.dp)
+                                                                    )
+                                                                }
+                                                                Column {
+                                                                    Text(
+                                                                        text = child.merchant.ifBlank { childCat?.name ?: "Transaction" },
+                                                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                                        maxLines = 1
+                                                                    )
+                                                                    Text(
+                                                                        text = timeFormat.format(Date(child.timestamp)),
+                                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                    )
+                                                                }
+                                                            }
+
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                            ) {
+                                                                val childFormatted = String.format(Locale.US, "%,.2f", child.amount)
+                                                                val (childSign, childColor) = when (child.type) {
+                                                                    TransactionType.INCOME -> "+" to IncomeEmerald
+                                                                    TransactionType.EXPENSE -> "-" to ExpenseRose
+                                                                    TransactionType.TRANSFER -> "" to MaterialTheme.colorScheme.primary
+                                                                }
+                                                                Text(
+                                                                    text = "$childSign₸$childFormatted",
+                                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                                    color = childColor
+                                                                )
+                                                                IconButton(
+                                                                    onClick = {
+                                                                        tactile.onClick()
+                                                                        onUngroupTransaction(child.id)
+                                                                    },
+                                                                    modifier = Modifier.size(26.dp)
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Default.LinkOff,
+                                                                        contentDescription = strings.ungroupTransaction,
+                                                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+                                                                        modifier = Modifier.size(15.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1674,11 +2108,42 @@ fun TransactionsScreen(
                             }
                         }
                     }
+                }
 
-                    item {
-                        Spacer(modifier = Modifier.height(90.dp))
+                // Floating Action Pill when 2+ transactions selected
+                if (state.isSelectionMode && state.selectedTransactionIdsForGrouping.size >= 2) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        shadowElevation = 8.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 16.dp)
+                            .clickable {
+                                tactile.onClick()
+                                onOpenGroupDialog()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Layers,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "${strings.groupTransactions} (${state.selectedTransactionIdsForGrouping.size})",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
                     }
                 }
+            }
             }
         }
     }

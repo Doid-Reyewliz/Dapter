@@ -71,7 +71,6 @@ import com.example.presentation.dialogs.AddTransactionDialog
 import com.example.presentation.dialogs.CategoryCustomizerDialog
 import com.example.presentation.dialogs.EditProfileDialog
 import com.example.presentation.dialogs.EditTransactionDialog
-import com.example.presentation.dialogs.HeaderTypographyDialog
 import com.example.presentation.dialogs.RapidTransactionBottomSheet
 import com.example.presentation.screens.AnalyticsScreen
 import com.example.presentation.screens.BankIntegrationScreen
@@ -340,7 +339,6 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onQuickAddClick = { viewModel.toggleQuickAddSheet(true) },
                         onNavigateTab = { viewModel.selectTab(it) },
                         onEditProfileClick = { viewModel.toggleEditProfileDialog(true) },
-                        onEditHeaderTypographyClick = { viewModel.toggleHeaderTypographyDialog(true) },
                         onTransactionClick = { tx ->
                             viewModel.selectTab(NavTab.TRANSACTIONS)
                             viewModel.selectDetailTransaction(tx)
@@ -366,7 +364,18 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onEditTransaction = { viewModel.toggleEditTransactionDialog(true, it) },
                         onOpenCategoryCustomizer = { cat -> viewModel.toggleCategoryCustomizerDialog(true, cat) },
                         onSplitTransaction = { tx, preset -> viewModel.splitTransactionByPreset(tx, preset) },
-                        onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() }
+                        onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() },
+                        onToggleTransactionSelection = { viewModel.toggleTransactionSelection(it) },
+                        onSetSelectionMode = { viewModel.setSelectionMode(it) },
+                        onSelectAllTransactions = { viewModel.selectAllFilteredTransactions() },
+                        onClearTransactionSelection = { viewModel.clearTransactionSelection() },
+                        onOpenGroupDialog = { viewModel.openGroupDialogForSelected() },
+                        onCloseGroupDialog = { viewModel.closeGroupDialog() },
+                        onOpenAddToGroupSheet = { viewModel.openAddToGroupSheet(it) },
+                        onCloseAddToGroupSheet = { viewModel.closeAddToGroupSheet() },
+                        onGroupTransactions = { parentId, childIds -> viewModel.groupTransactions(parentId, childIds) },
+                        onUngroupTransaction = { viewModel.ungroupTransaction(it) },
+                        onUngroupAllChildren = { viewModel.ungroupAllChildren(it) }
                     )
 
                     NavTab.SUMMARY -> SummaryScreen(
@@ -400,7 +409,6 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onSetAppLanguage = { viewModel.setAppLanguage(it) },
                         onToggleDarkMode = { viewModel.toggleDarkMode(isDark) },
                         onEditProfileClick = { viewModel.toggleEditProfileDialog(true) },
-                        onEditHeaderTypographyClick = { viewModel.toggleHeaderTypographyDialog(true) },
                         onNavigateTab = { viewModel.selectTab(it) },
                         onAddCategoryClick = { viewModel.toggleAddCategoryDialog(true) },
                         onEditCategoryClick = { cat -> viewModel.toggleCategoryCustomizerDialog(true, cat) },
@@ -424,7 +432,10 @@ fun MainAppContent(viewModel: MainViewModel) {
 
             // Overlay for secondary full-screen tabs (Analytics, Banks, Categories)
             AnimatedVisibility(
-                visible = state.currentTab in listOf(NavTab.ANALYTICS, NavTab.BANKS, NavTab.CATEGORIES),
+                visible = state.currentTab in listOf(
+                    NavTab.ANALYTICS, NavTab.BANKS, NavTab.CATEGORIES,
+                    NavTab.PARSER_RULES, NavTab.DEBTS, NavTab.RECEIPT_SCANNER
+                ),
                 enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200)),
                 exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.98f, animationSpec = tween(160)),
                 modifier = Modifier
@@ -469,6 +480,20 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onEditSubcategoryKeyword = { subId, oldKw, newKw -> viewModel.editSubcategoryKeyword(subId, oldKw, newKw) },
                         onRemoveSubcategoryKeyword = { subId, kw -> viewModel.removeSubcategoryKeyword(subId, kw) },
                         onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() }
+                    )
+
+                    NavTab.PARSER_RULES -> com.example.presentation.screens.ParserRulesScreen(
+                        onBack = { viewModel.selectTab(NavTab.SETTINGS) }
+                    )
+
+                    NavTab.DEBTS -> com.example.presentation.screens.DebtsScreen(
+                        state = state,
+                        onBack = { viewModel.selectTab(NavTab.SETTINGS) }
+                    )
+
+                    NavTab.RECEIPT_SCANNER -> com.example.presentation.screens.ReceiptScannerScreen(
+                        state = state,
+                        onBack = { viewModel.selectTab(NavTab.SETTINGS) }
                     )
 
                     else -> Unit
@@ -593,16 +618,6 @@ fun MainAppContent(viewModel: MainViewModel) {
             onSaveName = { viewModel.updateUserName(it) },
             onSavePhotoUri = { viewModel.updateUserPhotoUri(it) },
             onSelectAvatarPreset = { viewModel.updateUserAvatarPreset(it) }
-        )
-    }
-
-    if (state.showHeaderTypographyDialog) {
-        HeaderTypographyDialog(
-            currentConfig = state.userProfile.headerConfig,
-            userName = state.userProfile.name,
-            onDismiss = { viewModel.toggleHeaderTypographyDialog(false) },
-            onSaveConfig = { viewModel.updateHeaderTypographyConfig(it) },
-            onResetDefaults = { viewModel.resetHeaderTypographyConfig() }
         )
     }
 

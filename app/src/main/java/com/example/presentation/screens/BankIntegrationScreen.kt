@@ -854,8 +854,8 @@ fun BankIntegrationScreen(
                                 Spacer(modifier = Modifier.height(14.dp))
 
                                 // Select target account for import
-                                val targetId = state.statementTargetAccountId
-                                    ?: selectedTargetAccountId
+                                val targetId = selectedTargetAccountId
+                                    ?: state.statementTargetAccountId
                                     ?: state.accounts.firstOrNull()?.id
                                     ?: 1L
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -76,14 +77,15 @@ import com.example.domain.model.Account
 import com.example.domain.model.BankBrand
 import com.example.presentation.viewmodel.NavTab
 import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.expenseColor
 import com.example.ui.theme.ForteMaroon
 import com.example.ui.theme.FreedomTeal
 import com.example.ui.theme.HalykGreen
 import com.example.ui.theme.HeaderTypographyConfig
 import com.example.ui.theme.IncomeEmerald
+import com.example.ui.theme.incomeColor
 import com.example.ui.theme.KaspiRed
 import com.example.ui.theme.PulseGreen
-import com.example.ui.theme.createHeaderTextStyle
 import com.example.ui.theme.createRoundedNumberTextStyle
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -128,7 +130,7 @@ fun formatCurrencyAmount(amount: Double, currency: String): String {
 @Composable
 fun BentoCard(
     modifier: Modifier = Modifier,
-    cornerSize: Dp = 24.dp,
+    cornerSize: Dp = 18.dp,
     shape: androidx.compose.ui.graphics.Shape? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
@@ -169,9 +171,9 @@ fun NetCashFlowHeroBento(
     savingsRate: Double,
     onQuickAddClick: () -> Unit,
     modifier: Modifier = Modifier,
-    heroShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(28.dp),
+    heroShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp),
     headerConfig: HeaderTypographyConfig = HeaderTypographyConfig(),
-    expressiveActionShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp)
+    expressiveActionShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(14.dp)
 ) {
     val tactile = rememberTactileFeedback()
     val strings = LocalAppStrings.current
@@ -180,190 +182,212 @@ fun NetCashFlowHeroBento(
     Surface(
         shape = heroShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        tonalElevation = 2.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
         modifier = modifier.fillMaxWidth()
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
                             MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
                         )
                     )
                 )
-                .padding(20.dp)
+                .padding(16.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Header badge & delta row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.totalBalance.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
-                                ),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
+            // Header Row: Label & Quick Add action button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.totalBalance.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            fontSize = 11.sp
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
-                    // Delta badge
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                // Quick Add Compact Pill Button (prime thumb-zone, eliminates need for clunky floating FAB!)
+                Surface(
+                    onClick = {
+                        tactile.onClick()
+                        onQuickAddClick()
+                    },
+                    shape = expressiveActionShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.testTag("home_quick_add_fab")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Quick Add",
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
-                            text = "▲ 12.4% ${strings.vsLastMonth}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            text = strings.quickAdd,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.3.sp
+                            )
                         )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-                // Big Balance Typography
-                val balanceTextStyle = createHeaderTextStyle(headerConfig).copy(
-                    fontSize = 32.sp,
-                    lineHeight = 36.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            // Main Balance Row
+            val balanceTextStyle = MaterialTheme.typography.headlineLarge.copy(
+                fontSize = 30.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp
+            )
+            Text(
+                text = (if (totalBalance >= 0) "+" else "") + formatKzt(totalBalance),
+                style = balanceTextStyle,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            // Net Flow & Savings Rate Subtitle
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = (if (totalBalance >= 0) "+" else "") + formatKzt(totalBalance),
-                    style = balanceTextStyle,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = if (isPositiveFlow) "+${formatKzt(monthlyNetFlow)}" else formatKzt(monthlyNetFlow),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (isPositiveFlow) MaterialTheme.incomeColor else MaterialTheme.expenseColor
                 )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "•  ${strings.savingsRate} ${savingsRate.toInt()}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-                Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-                // Net Flow Subtitle
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (isPositiveFlow) "+${formatKzt(monthlyNetFlow)}" else formatKzt(monthlyNetFlow),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (isPositiveFlow) IncomeEmerald else ExpenseRose
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "•  ${strings.savingsRate} ${savingsRate.toInt()}%",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Dual Income / Expense Cards
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // Dual Income / Expense Cards
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Income Card
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.incomeColor.copy(alpha = 0.25f)),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    // Income Card
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, IncomeEmerald.copy(alpha = 0.2f)),
-                        modifier = Modifier.weight(1f)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.incomeColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(IncomeEmerald.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDownward,
-                                    contentDescription = strings.income,
-                                    tint = IncomeEmerald,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = strings.income,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "+${formatKzt(monthlyIncome)}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = IncomeEmerald,
-                                    maxLines = 1
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.ArrowDownward,
+                                contentDescription = strings.income,
+                                tint = MaterialTheme.incomeColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = strings.income,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "+${formatKzt(monthlyIncome)}",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                ),
+                                color = MaterialTheme.incomeColor,
+                                maxLines = 1
+                            )
                         }
                     }
+                }
 
-                    // Expense Card
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, ExpenseRose.copy(alpha = 0.2f)),
-                        modifier = Modifier.weight(1f)
+                // Expense Card
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.expenseColor.copy(alpha = 0.25f)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.expenseColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(ExpenseRose.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowUpward,
-                                    contentDescription = strings.expense,
-                                    tint = ExpenseRose,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = strings.expense,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "-${formatKzt(monthlyExpense)}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = ExpenseRose,
-                                    maxLines = 1
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.ArrowUpward,
+                                contentDescription = strings.expense,
+                                tint = MaterialTheme.expenseColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = strings.expense,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "-${formatKzt(monthlyExpense)}",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                ),
+                                color = MaterialTheme.expenseColor,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -380,24 +404,23 @@ fun AccountsCarousel(
     onAddAccountClick: () -> Unit,
     modifier: Modifier = Modifier,
     onDeleteAccountClick: ((Account) -> Unit)? = null,
-    cardShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp)
+    cardShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(16.dp)
 ) {
     val tactile = rememberTactileFeedback()
     val strings = LocalAppStrings.current
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = strings.accountsAndCards.uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(
+                style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+                    letterSpacing = 1.sp,
+                    fontSize = 11.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -411,7 +434,7 @@ fun AccountsCarousel(
                         },
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        modifier = Modifier.padding(end = 10.dp)
+                        modifier = Modifier.padding(end = 8.dp)
                     ) {
                         Text(
                             text = strings.allWord,
@@ -439,14 +462,13 @@ fun AccountsCarousel(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             accounts.forEach { account ->
                 val isSelected = selectedAccountId == account.id
@@ -493,17 +515,17 @@ fun AccountsCarousel(
                     },
                     shape = cardShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    tonalElevation = if (isSelected) 4.dp else 1.dp,
+                    tonalElevation = if (isSelected) 3.dp else 1.dp,
                     border = androidx.compose.foundation.BorderStroke(
                         borderAnim,
                         if (isSelected) brandColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                     ),
                     modifier = Modifier
-                        .width(200.dp)
+                        .width(165.dp)
                         .testTag("account_card_${account.id}")
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -513,7 +535,7 @@ fun AccountsCarousel(
                             // Brand badge & name
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 val brandShape = when (account.bankBrand) {
-                                    BankBrand.KASPI -> RoundedCornerShape(10.dp)
+                                    BankBrand.KASPI -> RoundedCornerShape(8.dp)
                                     BankBrand.FREEDOM -> com.example.ui.theme.M3ExpressiveShapes.AsymmetricLeaf
                                     BankBrand.HALYK -> com.example.ui.theme.M3ExpressiveShapes.Squircle
                                     BankBrand.FORTE -> com.example.ui.theme.M3ExpressiveShapes.CutCornerSmall
@@ -521,24 +543,25 @@ fun AccountsCarousel(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(30.dp)
                                         .clip(brandShape)
                                         .background(brandColor),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = brandInitial,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                         color = Color.White
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Column {
                                     Text(
                                         text = account.bankBrand.displayName.uppercase(),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.5.sp
+                                            letterSpacing = 0.4.sp,
+                                            fontSize = 11.sp
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1
@@ -556,7 +579,7 @@ fun AccountsCarousel(
                             if (onDeleteAccountClick != null) {
                                 Box(
                                     modifier = Modifier
-                                        .size(32.dp)
+                                        .size(28.dp)
                                         .clip(CircleShape)
                                         .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                                             tactile.onClick()
@@ -569,55 +592,58 @@ fun AccountsCarousel(
                                         imageVector = Icons.Default.DeleteOutline,
                                         contentDescription = "Delete Account",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         Text(
                             text = formatCurrencyAmount(account.balance, account.currency),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (account.balance >= 0) MaterialTheme.colorScheme.onSurface else ExpenseRose
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            ),
+                            color = if (account.balance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.expenseColor
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         // Modern mini activity indicator
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                .height(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(6.dp)
+                                    .height(4.dp)
                                     .clip(RoundedCornerShape(2.dp))
                                     .background(brandColor.copy(alpha = 0.2f))
                             )
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(10.dp)
+                                    .height(6.dp)
                                     .clip(RoundedCornerShape(2.dp))
                                     .background(brandColor.copy(alpha = 0.4f))
                             )
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(13.dp)
+                                    .height(8.dp)
                                     .clip(RoundedCornerShape(2.dp))
                                     .background(brandColor.copy(alpha = 0.7f))
                             )
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(16.dp)
+                                    .height(10.dp)
                                     .clip(RoundedCornerShape(2.dp))
                                     .background(brandColor)
                             )
@@ -636,20 +662,20 @@ fun AccountsCarousel(
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 ),
                 modifier = Modifier
-                    .width(130.dp)
-                    .height(130.dp)
+                    .width(96.dp)
+                    .height(96.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
@@ -658,10 +684,10 @@ fun AccountsCarousel(
                             imageVector = Icons.Default.Add,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = strings.addWord,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -682,10 +708,10 @@ fun CashFlowHeatmapCard(
     val strings = LocalAppStrings.current
     BentoCard(
         modifier = modifier.fillMaxWidth(),
-        cornerSize = 24.dp,
+        cornerSize = 18.dp,
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -694,9 +720,10 @@ fun CashFlowHeatmapCard(
                 Column {
                     Text(
                         text = strings.cashFlowHeatmap,
-                        style = MaterialTheme.typography.labelMedium.copy(
+                        style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp
+                            letterSpacing = 1.sp,
+                            fontSize = 11.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -711,48 +738,48 @@ fun CashFlowHeatmapCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
-                            .background(IncomeEmerald)
+                            .background(MaterialTheme.incomeColor)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(text = strings.gainWord, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
-                            .background(ExpenseRose)
+                            .background(MaterialTheme.expenseColor)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(text = strings.spendWord, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp)
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // 4 rows x 7 columns grid (28 days)
             val chunked = cashFlowDays.chunked(7)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 chunked.forEach { week ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         week.forEach { day ->
                             val cellColor = when {
-                                day.netFlow > 10000 -> IncomeEmerald
-                                day.netFlow > 0 -> IncomeEmerald.copy(alpha = 0.5f)
-                                day.netFlow < -15000 -> ExpenseRose
-                                day.netFlow < 0 -> ExpenseRose.copy(alpha = 0.55f)
+                                day.netFlow > 10000 -> MaterialTheme.incomeColor
+                                day.netFlow > 0 -> MaterialTheme.incomeColor.copy(alpha = 0.5f)
+                                day.netFlow < -15000 -> MaterialTheme.expenseColor
+                                day.netFlow < 0 -> MaterialTheme.expenseColor.copy(alpha = 0.55f)
                                 else -> MaterialTheme.colorScheme.surfaceContainerHigh
                             }
 
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(6.dp))
                                     .background(cellColor)
                                     .clickable { onDayClick(day) },
                                 contentAlignment = Alignment.Center
@@ -781,7 +808,7 @@ fun ExpressiveBottomNav(
     modifier: Modifier = Modifier
 ) {
     val tactile = rememberTactileFeedback()
-    val navBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+    val navBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
 
     // Primary navigation tabs shown in the bottom bar
     val displayedTabs = remember {
@@ -799,23 +826,23 @@ fun ExpressiveBottomNav(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(bottom = 12.dp, start = 16.dp, end = 16.dp),
+            .padding(bottom = 8.dp, start = 14.dp, end = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f),
             border = androidx.compose.foundation.BorderStroke(
                 1.dp,
                 navBorder
             ),
-            tonalElevation = 6.dp,
-            shadowElevation = 12.dp
+            tonalElevation = 3.dp,
+            shadowElevation = 8.dp
         ) {
             Row(
                 modifier = Modifier
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 displayedTabs.forEach { tab ->
@@ -829,6 +856,7 @@ fun ExpressiveBottomNav(
                         NavTab.BANKS -> Icons.Default.Security
                         NavTab.ANALYTICS -> Icons.Default.Insights
                         NavTab.CATEGORIES -> Icons.Default.Category
+                        else -> Icons.Default.Settings
                     }
 
                     val pillBg by animateColorAsState(
@@ -844,13 +872,13 @@ fun ExpressiveBottomNav(
                     )
 
                     val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.1f else 1.0f,
+                        targetValue = if (isSelected) 1.05f else 1.0f,
                         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                         label = "iconScale"
                     )
 
                     val horizontalPadding by animateDpAsState(
-                        targetValue = if (isSelected) 14.dp else 10.dp,
+                        targetValue = if (isSelected) 12.dp else 8.dp,
                         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                         label = "horizontalPadding"
                     )
@@ -862,15 +890,17 @@ fun ExpressiveBottomNav(
                             }
                             onTabSelect(tab)
                         },
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = pillBg,
                         contentColor = contentColor,
-                        modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("nav_tab_${tab.name.lowercase()}")
                     ) {
                         Row(
                             modifier = Modifier.padding(
                                 horizontal = horizontalPadding,
-                                vertical = 10.dp
+                                vertical = 9.dp
                             ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -887,13 +917,13 @@ fun ExpressiveBottomNav(
                             )
                             AnimatedVisibility(
                                 visible = isSelected,
-                                enter = fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
-                                        expandHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)),
-                                exit = fadeOut(animationSpec = tween(150, easing = FastOutSlowInEasing)) +
-                                       shrinkHorizontally(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                                enter = fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
+                                        expandHorizontally(animationSpec = tween(180, easing = FastOutSlowInEasing)),
+                                exit = fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing)) +
+                                       shrinkHorizontally(animationSpec = tween(160, easing = FastOutSlowInEasing))
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     val strings = LocalAppStrings.current
                                     val localizedTabTitle = when (tab) {
                                         NavTab.DASHBOARD -> strings.navOverview
@@ -904,10 +934,11 @@ fun ExpressiveBottomNav(
                                         NavTab.BANKS -> strings.navBanks
                                         NavTab.CATEGORIES -> strings.navCategories
                                         NavTab.ANALYTICS -> strings.navAnalytics
+                                        else -> tab.title
                                     }
                                     Text(
                                         text = localizedTabTitle,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = contentColor,
                                         maxLines = 1
                                     )
