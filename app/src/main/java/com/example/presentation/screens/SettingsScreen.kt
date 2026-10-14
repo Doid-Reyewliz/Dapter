@@ -129,7 +129,6 @@ fun SettingsScreen(
     onSetAppLanguage: (AppLanguage) -> Unit = {},
     onToggleDarkMode: () -> Unit = {},
     onEditProfileClick: () -> Unit,
-    onEditHeaderTypographyClick: () -> Unit,
     onNavigateTab: (NavTab) -> Unit,
     onAddCategoryClick: () -> Unit = {},
     onEditCategoryClick: (Category) -> Unit = {},
@@ -1301,8 +1300,8 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.height(10.dp))
 
                                 // Target Account selection
-                                val targetId = state.statementTargetAccountId
-                                    ?: selectedTargetAccountId
+                                val targetId = selectedTargetAccountId
+                                    ?: state.statementTargetAccountId
                                     ?: state.accounts.firstOrNull()?.id
                                     ?: 1L
 
@@ -1763,6 +1762,12 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // ── Subagent-owned settings slots (see presentation/settings/*) ──
+        item { com.example.presentation.settings.PrivacySettingsSection(onNavigateTab = onNavigateTab) }
+        item { com.example.presentation.settings.BankingSettingsSection(onNavigateTab = onNavigateTab) }
+        item { com.example.presentation.settings.FinanceToolsSettingsSection(onNavigateTab = onNavigateTab) }
+        item { com.example.presentation.settings.SystemIntegrationSettingsSection(onNavigateTab = onNavigateTab) }
 
         item {
             Spacer(modifier = Modifier.height(84.dp))

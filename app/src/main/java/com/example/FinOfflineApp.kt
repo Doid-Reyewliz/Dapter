@@ -7,7 +7,9 @@ import com.example.data.notification.BankNotificationBus
 import com.example.data.notification.FinFlowForegroundService
 import com.example.data.notification.NotificationHelper
 import com.example.data.repository.FinanceRepository
+import com.example.domain.model.Account
 import com.example.domain.model.AccountType
+import com.example.domain.model.BankBrand
 import com.example.domain.model.Transaction
 import com.example.domain.parser.CategoryClassifier
 import java.util.concurrent.ConcurrentHashMap
@@ -74,17 +76,123 @@ class FinOfflineApp : Application() {
             Log.e("FinFlowApp", "Failed to schedule RecurringPaymentWorker", e)
         }
 
+        // Auto-reconcile existing transactions whose bank tag doesn't match their assigned account
+        applicationScope.launch {
+            try {
+                val allTx = repository.getAllTransactionsSync()
+                val allAcc = repository.allAccounts.first().toMutableList()
+                val tagToBrand = mapOf(
+                    "kaspi" to BankBrand.KASPI,
+                    "halyk" to BankBrand.HALYK,
+                    "freedom" to BankBrand.FREEDOM,
+                    "forte" to BankBrand.FORTE,
+                    "bcc" to BankBrand.BCC,
+                    "jusan" to BankBrand.JUSAN,
+                    "bereke" to BankBrand.BEREKE,
+                    "eubank" to BankBrand.EUBANK,
+                    "hcb" to BankBrand.HCB,
+                    "simply" to BankBrand.SIMPLY
+                )
+
+                for (tx in allTx) {
+                    val matchingBrandEntry = tagToBrand.entries.firstOrNull { (tagKey, _) ->
+                        tx.tags.any { it.equals(tagKey, ignoreCase = true) || it.equals("#$tagKey", ignoreCase = true) }
+                    }
+                    if (matchingBrandEntry != null) {
+                        val expectedBrand = matchingBrandEntry.value
+                        val currentAcc = allAcc.firstOrNull { it.id == tx.accountId }
+                        if (currentAcc == null || currentAcc.bankBrand != expectedBrand) {
+                            var brandAcc = allAcc.firstOrNull { it.bankBrand == expectedBrand }
+                            if (brandAcc == null) {
+                                val newAcc = Account(
+                                    name = expectedBrand.displayName,
+                                    type = AccountType.DEBIT_CARD,
+                                    balance = 0.0,
+                                    currency = tx.currency.ifEmpty { "KZT" },
+                                    bankBrand = expectedBrand,
+                                    colorHex = expectedBrand.defaultColorHex
+                                )
+                                val insertedId = repository.insertAccount(newAcc)
+                                brandAcc = newAcc.copy(id = insertedId)
+                                allAcc.add(brandAcc)
+                            }
+                            if (tx.accountId != brandAcc.id) {
+                                repository.updateTransaction(tx.copy(accountId = brandAcc.id))
+                            }
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.e("FinFlowApp", "Failed to auto-reconcile bank accounts for transactions", e)
+            }
+        }
+
         // Background listener to auto-record transactions from live bank notifications
         applicationScope.launch {
             BankNotificationBus.incomingNotifications.collect { notification ->
                 try {
                     val accounts = repository.allAccounts.first()
-                    // Match account by bankBrand and optional card last 4
-                    val targetAccount = accounts.firstOrNull { acc ->
-                        acc.bankBrand == notification.bankBrand &&
-                                (notification.cardLastFour == null || acc.lastFourDigits == notification.cardLastFour)
-                    } ?: accounts.firstOrNull { it.bankBrand == notification.bankBrand }
-                    ?: accounts.firstOrNull()
+                    // 1. Try to find existing account with matching bankBrand and matching card digits
+                    var targetAccount = if (notification.cardLastFour != null) {
+                        accounts.firstOrNull { acc ->
+                            acc.bankBrand == notification.bankBrand && acc.lastFourDigits == notification.cardLastFour
+                        }
+                    } else null
+
+                    // 2. Try to find existing account with matching bankBrand
+                    if (targetAccount == null) {
+                        targetAccount = accounts.firstOrNull { it.bankBrand == notification.bankBrand }
+                    }
+
+                    // 3. Try to find existing account by matching bank name / aliases in account name
+                    if (targetAccount == null) {
+                        val brandDisplayName = notification.bankBrand.displayName.lowercase()
+                        val brandName = notification.bankBrand.name.lowercase()
+                        targetAccount = accounts.firstOrNull { acc ->
+                            val accNameLower = acc.name.lowercase()
+                            accNameLower.contains(brandDisplayName) ||
+                                    accNameLower.contains(brandName) ||
+                                    when (notification.bankBrand) {
+                                        BankBrand.KASPI -> accNameLower.contains("kaspi") || accNameLower.contains("каспи")
+                                        BankBrand.HALYK -> accNameLower.contains("halyk") || accNameLower.contains("халык") || accNameLower.contains("народный")
+                                        BankBrand.FREEDOM -> accNameLower.contains("freedom") || accNameLower.contains("фридом")
+                                        BankBrand.FORTE -> accNameLower.contains("forte") || accNameLower.contains("форте")
+                                        BankBrand.BEREKE -> accNameLower.contains("bereke") || accNameLower.contains("береке")
+                                        BankBrand.BCC -> accNameLower.contains("bcc") || accNameLower.contains("бцк") || accNameLower.contains("центркредит") || accNameLower.contains("centercredit")
+                                        BankBrand.JUSAN -> accNameLower.contains("jusan") || accNameLower.contains("жусан")
+                                        BankBrand.EUBANK -> accNameLower.contains("eubank") || accNameLower.contains("евразий") || accNameLower.contains("smartbank")
+                                        BankBrand.HCB -> accNameLower.contains("home credit") || accNameLower.contains("хоум") || accNameLower.contains("homecredit")
+                                        BankBrand.SIMPLY -> accNameLower.contains("simply") || accNameLower.contains("симпл")
+                                        else -> false
+                                    }
+                        }
+                        if (targetAccount != null && targetAccount.bankBrand == BankBrand.OTHER) {
+                            val updated = targetAccount.copy(bankBrand = notification.bankBrand, colorHex = notification.bankBrand.defaultColorHex)
+                            repository.updateAccount(updated)
+                            targetAccount = updated
+                        }
+                    }
+
+                    // 4. If account doesn't exist for this bank brand (and not OTHER/CASH), auto-create it!
+                    if (targetAccount == null && notification.bankBrand != BankBrand.OTHER && notification.bankBrand != BankBrand.CASH) {
+                        val newAccount = Account(
+                            name = notification.bankBrand.displayName,
+                            type = AccountType.DEBIT_CARD,
+                            balance = notification.accountBalance ?: 0.0,
+                            currency = notification.currency,
+                            bankBrand = notification.bankBrand,
+                            colorHex = notification.bankBrand.defaultColorHex,
+                            lastFourDigits = notification.cardLastFour
+                        )
+                        val insertedId = repository.insertAccount(newAccount)
+                        targetAccount = newAccount.copy(id = insertedId)
+                        Log.d("FinFlowNotification", "Auto-created account '${newAccount.name}' for brand ${notification.bankBrand}")
+                    }
+
+                    // 5. Fallback if still null
+                    if (targetAccount == null) {
+                        targetAccount = accounts.firstOrNull()
+                    }
 
                     if (targetAccount != null) {
                         val currentCats = repository.getAllCategoriesSync()

@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.sp
 import com.example.presentation.localization.AppLanguage
 import com.example.presentation.localization.LocalAppStrings
 import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.expenseColor
 import com.example.ui.theme.IncomeEmerald
+import com.example.ui.theme.incomeColor
 
 @Composable
 fun FinancialHealthCard(
@@ -69,9 +71,12 @@ fun FinancialHealthCard(
     val controlScore = if (monthlyExpense <= monthlyIncome) 25 else 10
     val score = (savingsScore + runwayScore + controlScore).coerceIn(15, 100)
 
+    val currentIncomeColor = MaterialTheme.incomeColor
+    val currentExpenseColor = MaterialTheme.expenseColor
+
     val (tierColor, tierLabel, recommendation) = when {
         score >= 80 -> Triple(
-            IncomeEmerald,
+            currentIncomeColor,
             when (strings.language) {
                 AppLanguage.KAZAKH -> "Керемет"
                 AppLanguage.RUSSIAN -> "Отлично"
@@ -110,7 +115,7 @@ fun FinancialHealthCard(
             }
         )
         else -> Triple(
-            ExpenseRose,
+            currentExpenseColor,
             when (strings.language) {
                 AppLanguage.KAZAKH -> "Назар аударыңыз"
                 AppLanguage.RUSSIAN -> "Требует внимания"
@@ -134,13 +139,13 @@ fun FinancialHealthCard(
 
     BentoCard(
         modifier = modifier.fillMaxWidth(),
-        cornerSize = 24.dp,
+        cornerSize = 18.dp,
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp)
+                .padding(14.dp)
         ) {
             // Header Row
             Row(
@@ -275,7 +280,7 @@ fun FinancialHealthCard(
                         Text(
                             text = "${if (savingsRate >= 0) "+" else ""}${savingsRate.toInt()}%",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (savingsRate >= 0) IncomeEmerald else ExpenseRose
+                            color = if (savingsRate >= 0) currentIncomeColor else currentExpenseColor
                         )
                     }
 

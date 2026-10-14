@@ -169,7 +169,8 @@ tasks.register<JavaExec>("runCoreFeaturesTest") {
   args(
     "com.example.SecurityAndBackupTest",
     "com.example.BankParserAndNotificationTest",
-    "com.example.CashflowForecasterTest"
+    "com.example.CashflowForecasterTest",
+    "com.example.TransactionGroupingTest"
   )
 }
 

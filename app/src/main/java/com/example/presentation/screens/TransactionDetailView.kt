@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,10 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
@@ -69,6 +74,7 @@ import com.example.domain.model.Account
 import com.example.domain.model.Category
 import com.example.domain.model.Subcategory
 import com.example.domain.model.Transaction
+import com.example.domain.model.TransactionGroup
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.BentoCard
 import com.example.presentation.components.CategoryVisualRegistry
@@ -95,16 +101,23 @@ fun TransactionDetailView(
     toAccount: Account?,
     subcategories: List<Subcategory> = emptyList(),
     exchangeRates: Map<String, Double> = emptyMap(),
+    groupedChildren: List<Transaction> = emptyList(),
+    parentTransaction: Transaction? = null,
     onBack: () -> Unit,
     onDelete: (Transaction) -> Unit,
     onEdit: (Transaction) -> Unit = {},
     onSplit: (Transaction, com.example.domain.heuristics.SplitPreset) -> Unit = { _, _ -> },
+    onOpenTransaction: (Transaction) -> Unit = {},
+    onUngroupChild: (Transaction) -> Unit = {},
+    onUngroupAll: (Transaction) -> Unit = {},
+    onOpenAddToGroup: (Transaction) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val tactile = rememberTactileFeedback()
     var showDeleteConfirmation by remember { mutableStateOf(false) }
+    var showUngroupConfirmation by remember { mutableStateOf(false) }
 
     // Intercept hardware and gesture back navigation
     BackHandler {
@@ -128,6 +141,9 @@ fun TransactionDetailView(
         TransactionType.EXPENSE -> ExpenseRose
         TransactionType.TRANSFER -> Color(0xFF1976D2)
     }
+
+    val isGroupParent = groupedChildren.isNotEmpty()
+    val isGroupChild = parentTransaction != null || transaction.splitParentId != null
 
     val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
     val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
@@ -175,6 +191,41 @@ fun TransactionDetailView(
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmation = false }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showUngroupConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showUngroupConfirmation = false },
+            title = {
+                Text(
+                    text = "Разгруппировать все?",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text(
+                    text = "Все связанные транзакции вернутся в список как самостоятельные отдельные записи.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        tactile.onDelete()
+                        showUngroupConfirmation = false
+                        onUngroupAll(transaction)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Разгруппировать")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUngroupConfirmation = false }) {
+                    Text("Отмена")
                 }
             }
         )
@@ -348,20 +399,47 @@ fun TransactionDetailView(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         // Amount Display
+                        val isGroupParent = groupedChildren.isNotEmpty()
+                        val isGroupChild = transaction.splitParentId != null && parentTransaction != null
+                        val groupNetAmount = if (isGroupParent) {
+                            TransactionGroup.calculateNetAmount(transaction, groupedChildren)
+                        } else transaction.amount
+
                         val isForeign = transaction.currency.isNotBlank() && transaction.currency.uppercase().trim() != "KZT"
-                        val formattedAmount = formatCurrencyAmount(transaction.amount, transaction.currency)
+                        val displayAmountVal = if (isGroupParent) kotlin.math.abs(groupNetAmount) else transaction.amount
+                        val formattedAmount = formatCurrencyAmount(displayAmountVal, transaction.currency)
                         val currUpper = transaction.currency.uppercase().trim()
                         val rate = exchangeRates[currUpper] ?: com.example.data.currency.CurrencyRateService.DEFAULT_RATES[currUpper] ?: 1.0
-                        val kztEquivalent = transaction.amount * rate
+                        val kztEquivalent = displayAmountVal * rate
+
+                        val displaySign = if (isGroupParent) {
+                            if (transaction.type == TransactionType.EXPENSE) {
+                                if (groupNetAmount >= 0) "-" else "+"
+                            } else "+"
+                        } else sign
+
+                        val displayAmountColor = if (isGroupParent) {
+                            if (transaction.type == TransactionType.EXPENSE) {
+                                if (groupNetAmount >= 0) ExpenseRose else IncomeEmerald
+                            } else IncomeEmerald
+                        } else amountColor
 
                         Text(
-                            text = "$sign$formattedAmount",
+                            text = "$displaySign$formattedAmount",
                             style = MaterialTheme.typography.displaySmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = (-1.0).sp
                             ),
-                            color = amountColor
+                            color = displayAmountColor
                         )
+                        if (isGroupParent) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Чистый итог группы • Исходный чек: ${formatKzt(transaction.amount)}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (isForeign) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -392,6 +470,55 @@ fun TransactionDetailView(
                                     color = amountColor,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
+                            }
+
+                            if (isGroupParent) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Layers,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Группа (${1 + groupedChildren.size})",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            } else if (isGroupChild) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier.clickable { parentTransaction?.let { onOpenTransaction(it) } }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Link,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Привязана к группе",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
                             }
 
                             if (transaction.isAutoCaptured) {
@@ -741,6 +868,305 @@ fun TransactionDetailView(
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Transaction Grouping Section
+                if (isGroupParent) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    BentoCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerSize = 22.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Layers,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "СОСТАВ ГРУППЫ (${1 + groupedChildren.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                TextButton(
+                                    onClick = {
+                                        tactile.onClick()
+                                        showUngroupConfirmation = true
+                                    }
+                                ) {
+                                    Text(
+                                        text = "Разгруппировать",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // 1. Primary parent item
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = transaction.merchant,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = MaterialTheme.colorScheme.primary
+                                            ) {
+                                                Text(
+                                                    text = "ОСНОВНАЯ",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "Базовая сумма чека",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    val pSign = when (transaction.type) {
+                                        TransactionType.EXPENSE -> "-"
+                                        TransactionType.INCOME -> "+"
+                                        TransactionType.TRANSFER -> ""
+                                    }
+                                    Text(
+                                        text = "$pSign${formatKzt(transaction.amount)}",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = amountColor
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // 2. Child items
+                            groupedChildren.forEach { child ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.4f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            tactile.onClick()
+                                            onOpenTransaction(child)
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = child.merchant.ifBlank { "Связанная операция" },
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (child.note.isNotBlank()) {
+                                                Text(
+                                                    text = child.note,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        val cSign = when (child.type) {
+                                            TransactionType.EXPENSE -> "-"
+                                            TransactionType.INCOME -> "+"
+                                            TransactionType.TRANSFER -> ""
+                                        }
+                                        val cColor = when (child.type) {
+                                            TransactionType.EXPENSE -> ExpenseRose
+                                            TransactionType.INCOME -> IncomeEmerald
+                                            TransactionType.TRANSFER -> MaterialTheme.colorScheme.primary
+                                        }
+                                        Text(
+                                            text = "$cSign${formatKzt(child.amount)}",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = cColor
+                                        )
+
+                                        Spacer(modifier = Modifier.width(6.dp))
+
+                                        IconButton(
+                                            onClick = {
+                                                tactile.onClick()
+                                                onUngroupChild(child)
+                                            },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.LinkOff,
+                                                contentDescription = "Отвязать",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            OutlinedButton(
+                                onClick = {
+                                    tactile.onClick()
+                                    onOpenAddToGroup(transaction)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Привязать еще транзакцию...")
+                            }
+                        }
+                    }
+                } else if (isGroupChild) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    BentoCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerSize = 22.dp,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Link,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "ВХОДИТ В ГРУППУ",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Эта транзакция объединена с «${parentTransaction?.merchant}» (${formatKzt(parentTransaction?.amount ?: 0.0)}).",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        tactile.onClick()
+                                        parentTransaction?.let { onOpenTransaction(it) }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("К основной")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        tactile.onClick()
+                                        onUngroupChild(transaction)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Отвязать")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Standalone transaction - offer grouping
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Layers,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Группировка транзакций",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Объединить эту запись с кэшбэком, возвратом от коллег (складчина) или связанным чеком в 1 группу:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    tactile.onClick()
+                                    onOpenAddToGroup(transaction)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Сгруппировать с другими...")
                             }
                         }
                     }

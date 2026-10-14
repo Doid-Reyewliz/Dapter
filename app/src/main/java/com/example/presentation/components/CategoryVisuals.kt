@@ -168,15 +168,7 @@ object CategoryVisualRegistry {
     }
 
     fun getCategoryShape(key: String?): androidx.compose.ui.graphics.Shape {
-        return when (key?.lowercase()?.trim()) {
-            "shopping_cart", "local_grocery_store", "restaurant", "local_cafe", "fastfood" -> com.example.ui.theme.M3ExpressiveShapes.Squircle
-            "directions_car", "local_gas_station", "commute", "directions_bus", "flight" -> com.example.ui.theme.M3ExpressiveShapes.AsymmetricLeaf
-            "shopping_bag", "checkroom", "devices", "card_giftcard" -> com.example.ui.theme.M3ExpressiveShapes.CutCornerMedium
-            "home", "bolt", "local_hospital", "receipt", "fitness_center" -> com.example.ui.theme.M3ExpressiveShapes.AsymmetricArch
-            "movie", "sports_esports", "subscriptions", "pets", "spa" -> com.example.ui.theme.M3ExpressiveShapes.Clover
-            "payments", "attach_money", "trending_up", "account_balance", "swap_horiz" -> com.example.ui.theme.M3ExpressiveShapes.Diamond
-            else -> com.example.ui.theme.M3ExpressiveShapes.Card
-        }
+        return RoundedCornerShape(12.dp)
     }
 }
 

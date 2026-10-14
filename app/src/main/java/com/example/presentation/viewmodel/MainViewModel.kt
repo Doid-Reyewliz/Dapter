@@ -65,7 +65,10 @@ enum class NavTab(val title: String, val icon: String) {
     SETTINGS("Settings", "settings"),
     BANKS("Banks & Push", "security"),
     ANALYTICS("Analytics", "insights"),
-    CATEGORIES("Categories", "category")
+    CATEGORIES("Categories", "category"),
+    PARSER_RULES("Parser Rules", "rule"),
+    DEBTS("Debts", "handshake"),
+    RECEIPT_SCANNER("Receipt Scanner", "document_scanner")
 }
 
 enum class DateRangeFilter(val displayName: String) {
@@ -132,7 +135,12 @@ data class MainUiState(
     val showAddImpulseCooldownDialog: Boolean = false,
     val pendingImpulseCooldowns: List<ImpulseCooldown> = emptyList(),
     val isRecategorizing: Boolean = false,
-    val showRecategorizeConfirmDialog: Boolean = false
+    val showRecategorizeConfirmDialog: Boolean = false,
+    val isSelectionMode: Boolean = false,
+    val selectedTransactionIdsForGrouping: Set<Long> = emptySet(),
+    val showGroupTransactionsDialog: Boolean = false,
+    val showAddToGroupSheet: Boolean = false,
+    val groupTargetParent: Transaction? = null
 ) {
     val impulseCooldowns: List<ImpulseCooldown>
         get() = pendingImpulseCooldowns
@@ -149,6 +157,16 @@ data class MainUiState(
 
     fun txAmountInKzt(tx: Transaction): Double {
         return convertToKzt(tx.amount, tx.currency)
+    }
+
+    val groupedChildrenMap: Map<Long, List<Transaction>>
+        get() = transactions.filter { it.splitParentId != null }.groupBy { it.splitParentId!! }
+
+    fun effectiveTxAmountInKzt(tx: Transaction): Double {
+        val children = groupedChildrenMap[tx.id] ?: emptyList()
+        if (children.isEmpty()) return txAmountInKzt(tx)
+        val netAmt = com.example.domain.model.TransactionGroup.calculateNetAmount(tx, children)
+        return convertToKzt(netAmt, tx.currency)
     }
 
     fun accountBalanceInKzt(account: Account): Double {
@@ -207,6 +225,9 @@ data class MainUiState(
             val subcategoryNameMap = if (hasQuery) subcategories.associate { it.id to it.name } else emptyMap()
 
             return transactions.filter { tx ->
+                // Grouped child transactions are displayed under their parent transaction
+                if (tx.splitParentId != null) return@filter false
+
                 val matchAccount = selectedAccountId == null || tx.accountId == selectedAccountId || tx.toAccountId == selectedAccountId
                 if (!matchAccount) return@filter false
 
@@ -221,12 +242,18 @@ data class MainUiState(
                 if (hasQuery) {
                     val catName = categoryNameMap[tx.categoryId] ?: ""
                     val subName = tx.subcategoryId?.let { subcategoryNameMap[it] } ?: ""
-                    val matchQuery = tx.merchant.contains(query, ignoreCase = true) ||
+                    val children = groupedChildrenMap[tx.id] ?: emptyList()
+                    val matchSelf = tx.merchant.contains(query, ignoreCase = true) ||
                             tx.note.contains(query, ignoreCase = true) ||
                             catName.contains(query, ignoreCase = true) ||
                             subName.contains(query, ignoreCase = true) ||
                             tx.tags.any { it.contains(query, ignoreCase = true) }
-                    if (!matchQuery) return@filter false
+                    val matchChild = children.any { child ->
+                        child.merchant.contains(query, ignoreCase = true) ||
+                                child.note.contains(query, ignoreCase = true) ||
+                                child.tags.any { it.contains(query, ignoreCase = true) }
+                    }
+                    if (!matchSelf && !matchChild) return@filter false
                 }
 
                 true
@@ -243,14 +270,14 @@ data class MainUiState(
             cal.set(Calendar.MINUTE, 0)
             cal.set(Calendar.SECOND, 0)
             val monthStart = cal.timeInMillis
-            return transactions.filter { it.timestamp >= monthStart }
+            return transactions.filter { it.timestamp >= monthStart && it.splitParentId == null && !it.isExcludedFromAnalytics }
         }
 
     val monthlyIncome: Double
-        get() = monthlyTransactions.filter { it.type == TransactionType.INCOME }.sumOf { txAmountInKzt(it) }
+        get() = monthlyTransactions.filter { it.type == TransactionType.INCOME }.sumOf { effectiveTxAmountInKzt(it) }
 
     val monthlyExpense: Double
-        get() = monthlyTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { txAmountInKzt(it) }
+        get() = monthlyTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { effectiveTxAmountInKzt(it) }
 
     val monthlyNetFlow: Double
         get() = monthlyIncome - monthlyExpense
@@ -644,28 +671,125 @@ class MainViewModel(
         _uiState.update { it.copy(selectedCategoryId = categoryId, selectedSubcategoryId = null) }
     }
 
+    // --- Transaction Multi-Selection & Grouping ---
+    fun toggleTransactionSelection(id: Long) {
+        _uiState.update { current ->
+            val newSelected = if (current.selectedTransactionIdsForGrouping.contains(id)) {
+                current.selectedTransactionIdsForGrouping - id
+            } else {
+                current.selectedTransactionIdsForGrouping + id
+            }
+            current.copy(
+                selectedTransactionIdsForGrouping = newSelected,
+                isSelectionMode = true
+            )
+        }
+    }
+
+    fun setSelectionMode(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                isSelectionMode = enabled,
+                selectedTransactionIdsForGrouping = if (enabled) it.selectedTransactionIdsForGrouping else emptySet()
+            )
+        }
+    }
+
+    fun selectAllFilteredTransactions() {
+        val allIds = uiState.value.filteredTransactions.map { it.id }.toSet()
+        _uiState.update { current ->
+            current.copy(
+                isSelectionMode = true,
+                selectedTransactionIdsForGrouping = allIds
+            )
+        }
+    }
+
+    fun clearTransactionSelection() {
+        _uiState.update {
+            it.copy(
+                isSelectionMode = false,
+                selectedTransactionIdsForGrouping = emptySet()
+            )
+        }
+    }
+
+    fun openGroupDialogForSelected() {
+        _uiState.update { it.copy(showGroupTransactionsDialog = true) }
+    }
+
+    fun closeGroupDialog() {
+        _uiState.update { it.copy(showGroupTransactionsDialog = false) }
+    }
+
+    fun openAddToGroupSheet(parent: Transaction) {
+        _uiState.update { it.copy(showAddToGroupSheet = true, groupTargetParent = parent) }
+    }
+
+    fun closeAddToGroupSheet() {
+        _uiState.update { it.copy(showAddToGroupSheet = false, groupTargetParent = null) }
+    }
+
+    fun groupTransactions(parentTx: Transaction, children: List<Transaction>) {
+        groupTransactions(parentTx.id, children.map { it.id })
+    }
+
+    fun groupTransactions(parentId: Long, childIds: List<Long>) {
+        viewModelScope.launch {
+            val validChildIds = childIds.filter { it != parentId }
+            if (validChildIds.isNotEmpty()) {
+                repository.groupTransactions(parentId, validChildIds)
+                val totalCount = 1 + validChildIds.size
+                _uiState.update {
+                    it.copy(
+                        isSelectionMode = false,
+                        selectedTransactionIdsForGrouping = emptySet(),
+                        showGroupTransactionsDialog = false,
+                        showAddToGroupSheet = false,
+                        groupTargetParent = null,
+                        userNotificationMessage = "$totalCount транзакции сгруппированы в 1"
+                    )
+                }
+            }
+        }
+    }
+
+    fun ungroupTransaction(childTx: Transaction) {
+        ungroupTransaction(childTx.id)
+    }
+
+    fun ungroupTransaction(childId: Long) {
+        viewModelScope.launch {
+            repository.ungroupTransaction(childId)
+            _uiState.update {
+                it.copy(userNotificationMessage = "Транзакция отвязана от группы")
+            }
+        }
+    }
+
+    fun ungroupAllChildren(parentTx: Transaction) {
+        ungroupAllChildren(parentTx.id)
+    }
+
+    fun ungroupAllChildren(parentId: Long) {
+        viewModelScope.launch {
+            repository.ungroupAllChildren(parentId)
+            _uiState.update {
+                it.copy(userNotificationMessage = "Все транзакции группы разъединены")
+            }
+        }
+    }
+
     // --- Stream 2: Split & Refund Matching (Feature 2) ---
     fun applySplitRefund(candidate: SplitRefundCandidate) {
         viewModelScope.launch {
             val parent = candidate.parentExpense
-            val newParent = parent.copy(
-                amount = candidate.adjustedExpenseAmount,
-                note = if (parent.note.isNotBlank()) "${parent.note} (Складчина: зачтено ${candidate.totalRefund})" else "Складчина: зачтено ${candidate.totalRefund}"
-            )
-            repository.updateTransactionWithBalanceAdjustment(parent, newParent)
-
-            for (inc in candidate.incomingTransfers) {
-                val updatedInc = inc.copy(
-                    splitParentId = parent.id,
-                    isExcludedFromAnalytics = true,
-                    note = if (inc.note.isNotBlank()) "${inc.note} [Зачет долга #$parent.id]" else "Зачет долга #$parent.id"
-                )
-                repository.updateTransactionWithBalanceAdjustment(inc, updatedInc)
-            }
+            val childIds = candidate.incomingTransfers.map { it.id }
+            repository.groupTransactions(parent.id, childIds)
 
             _uiState.update {
                 it.copy(
-                    userNotificationMessage = "Складчина зачтена: расход снижен до ${candidate.adjustedExpenseAmount} ₸"
+                    userNotificationMessage = "Складчина зачтена: ${1 + childIds.size} транзакции сгруппированы в 1 (Чистый расход: ${candidate.adjustedExpenseAmount} ₸)"
                 )
             }
         }

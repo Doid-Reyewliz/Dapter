@@ -29,10 +29,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Category
 import java.util.Locale
-import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.TrendingDown
-import androidx.compose.material.icons.rounded.TrendingFlat
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -58,7 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.MonthlyComparisonData
 import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.expenseColor
 import com.example.ui.theme.IncomeEmerald
+import com.example.ui.theme.incomeColor
 
 @Composable
 fun MonthlyComparisonBarChartCard(
@@ -182,15 +184,15 @@ fun MonthlyComparisonBarChartCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val trendIcon = when {
-                            momDeltaPercentage == null -> Icons.Rounded.TrendingFlat
-                            momDeltaPercentage > 2.0 -> Icons.Rounded.TrendingUp
-                            momDeltaPercentage < -2.0 -> Icons.Rounded.TrendingDown
-                            else -> Icons.Rounded.TrendingFlat
+                            momDeltaPercentage == null -> Icons.AutoMirrored.Rounded.TrendingFlat
+                            momDeltaPercentage > 2.0 -> Icons.AutoMirrored.Rounded.TrendingUp
+                            momDeltaPercentage < -2.0 -> Icons.AutoMirrored.Rounded.TrendingDown
+                            else -> Icons.AutoMirrored.Rounded.TrendingFlat
                         }
                         val trendColor = when {
                             momDeltaPercentage == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                            momDeltaPercentage > 2.0 -> ExpenseRose
-                            momDeltaPercentage < -2.0 -> IncomeEmerald
+                            momDeltaPercentage > 2.0 -> MaterialTheme.expenseColor
+                            momDeltaPercentage < -2.0 -> MaterialTheme.incomeColor
                             else -> MaterialTheme.colorScheme.primary
                         }
 
@@ -614,7 +616,7 @@ fun MonthlyComparisonBarChartCard(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.ReceiptLong,
+                                            imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(12.dp)

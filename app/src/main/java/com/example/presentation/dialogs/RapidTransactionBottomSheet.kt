@@ -20,13 +20,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashOn
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.TrendingDown
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,8 +64,8 @@ import com.example.domain.model.TransactionType
 import com.example.presentation.components.MiniBankDot
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
-import com.example.ui.theme.ExpenseRose
-import com.example.ui.theme.IncomeEmerald
+import com.example.ui.theme.expenseColor
+import com.example.ui.theme.incomeColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -217,7 +217,7 @@ fun RapidTransactionBottomSheet(
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                             )
                             Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = "Open Full Details Form",
                                 modifier = Modifier.size(14.dp)
                             )
@@ -262,8 +262,8 @@ fun RapidTransactionBottomSheet(
                     },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isExpense) ExpenseRose.copy(alpha = 0.15f) else Color.Transparent,
-                    contentColor = if (isExpense) ExpenseRose else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isExpense) MaterialTheme.expenseColor.copy(alpha = 0.15f) else Color.Transparent,
+                    contentColor = if (isExpense) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurfaceVariant
                 ) {
                     Row(
                         modifier = Modifier.padding(vertical = 10.dp),
@@ -271,7 +271,7 @@ fun RapidTransactionBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.TrendingDown,
+                            imageVector = Icons.AutoMirrored.Rounded.TrendingDown,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -296,8 +296,8 @@ fun RapidTransactionBottomSheet(
                     },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isIncome) IncomeEmerald.copy(alpha = 0.15f) else Color.Transparent,
-                    contentColor = if (isIncome) IncomeEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isIncome) MaterialTheme.incomeColor.copy(alpha = 0.15f) else Color.Transparent,
+                    contentColor = if (isIncome) MaterialTheme.incomeColor else MaterialTheme.colorScheme.onSurfaceVariant
                 ) {
                     Row(
                         modifier = Modifier.padding(vertical = 10.dp),
@@ -305,7 +305,7 @@ fun RapidTransactionBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.TrendingUp,
+                            imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -365,7 +365,7 @@ fun RapidTransactionBottomSheet(
                 },
                 textStyle = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    color = if (selectedType == TransactionType.EXPENSE) MaterialTheme.colorScheme.onSurface else IncomeEmerald
+                    color = if (selectedType == TransactionType.EXPENSE) MaterialTheme.colorScheme.onSurface else MaterialTheme.incomeColor
                 ),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
@@ -693,7 +693,7 @@ fun RapidTransactionBottomSheet(
                     containerColor = if (selectedType == TransactionType.EXPENSE) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        IncomeEmerald
+                        MaterialTheme.incomeColor
                     },
                     contentColor = Color.White
                 )

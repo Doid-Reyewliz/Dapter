@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -70,7 +71,9 @@ import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.presentation.viewmodel.MainUiState
 import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.expenseColor
 import com.example.ui.theme.IncomeEmerald
+import com.example.ui.theme.incomeColor
 import com.example.presentation.components.UqypPageHeader
 import com.example.presentation.localization.LocalAppStrings
 import java.text.SimpleDateFormat
@@ -132,10 +135,9 @@ fun BudgetsScreen(
     var currentSection by remember { mutableStateOf(BudgetSectionTab.GOALS) }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 80.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header
         item {
@@ -248,7 +250,7 @@ fun BudgetsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(8.dp),
-                                color = IncomeEmerald,
+                                color = MaterialTheme.incomeColor,
                                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                 strokeCap = StrokeCap.Round
                             )
@@ -373,8 +375,8 @@ fun BudgetsScreen(
                                 if (goal.isCompleted || goal.progress >= 1f) {
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = IncomeEmerald.copy(alpha = 0.2f),
-                                        contentColor = IncomeEmerald
+                                        color = MaterialTheme.incomeColor.copy(alpha = 0.16f),
+                                        contentColor = MaterialTheme.incomeColor
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -620,7 +622,7 @@ fun BudgetsScreen(
                                             Text(
                                                 text = "+${formatKzt(budget.rolloverAmount)} rolled over",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = IncomeEmerald
+                                                color = MaterialTheme.incomeColor
                                             )
                                         }
                                     }
@@ -631,7 +633,7 @@ fun BudgetsScreen(
                                         tactile.onDelete()
                                         onDeleteBudget(budget.id)
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
@@ -650,7 +652,7 @@ fun BudgetsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(8.dp),
-                                color = if (isOverspent) ExpenseRose else catColor,
+                                color = if (isOverspent) MaterialTheme.expenseColor else catColor,
                                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                 strokeCap = StrokeCap.Round
                             )
@@ -664,13 +666,13 @@ fun BudgetsScreen(
                                 Text(
                                     text = "${formatKzt(spent)} / ${formatKzt(totalAllowance)}",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isOverspent) ExpenseRose else MaterialTheme.colorScheme.onSurface
+                                    color = if (isOverspent) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (isOverspent) "${strings.overspentWord}: ${formatKzt(-remaining)}" else "${formatKzt(remaining)} ${strings.leftWord}",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontWeight = FontWeight.Medium,
-                                        color = if (isOverspent) ExpenseRose else IncomeEmerald
+                                        color = if (isOverspent) MaterialTheme.expenseColor else MaterialTheme.incomeColor
                                     )
                                 )
                             }
@@ -852,10 +854,6 @@ fun BudgetsScreen(
                     onItemPurchased = onImpulsePurchased
                 )
             }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(90.dp))
         }
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -166,10 +167,11 @@ fun SummaryScreen(
     var chartMode by remember { mutableStateOf(0) } // 0: Donut / Circular, 1: Bar Chart
     var selectedPeriod by remember { mutableStateOf(SummaryDistributionPeriod.THIS_MONTH) }
 
-    // Filter all transactions by selected account
+    // Filter all transactions by selected account (excluding grouped child transactions)
     val filteredAllTransactions = remember(state.transactions, selectedAccountId) {
-        if (selectedAccountId == null) state.transactions
-        else state.transactions.filter { it.accountId == selectedAccountId }
+        val nonChildren = state.transactions.filter { it.splitParentId == null }
+        if (selectedAccountId == null) nonChildren
+        else nonChildren.filter { it.accountId == selectedAccountId }
     }
 
     // Filtered expenses for the current month
@@ -379,9 +381,9 @@ fun SummaryScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
             .testTag("summary_screen"),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 80.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             DapterPageHeader(
@@ -1183,10 +1185,6 @@ fun SummaryScreen(
                 categories = state.categories,
                 goals = state.goals
             )
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(84.dp))
         }
     }
 }
