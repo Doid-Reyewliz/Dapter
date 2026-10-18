@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Dapter</string>
+    <string name="nav_overview">Обзор</string>
+    <string name="nav_transactions">Транзакции</string>
+    <string name="nav_analytics">Аналитика</string>
+    <string name="nav_budgets">Бюджет и Копилка</string>
+    <string name="nav_settings">Настройки</string>
+    <string name="nav_banks">Банки</string>
+    <string name="nav_categories">Категории</string>
+    <string name="shortcut_add_expense_short">Расход</string>
+    <string name="shortcut_add_expense_long">Добавить расход</string>
+    <string name="shortcut_analytics_short">Аналитика</string>
+    <string name="shortcut_analytics_long">Аналитика и тренды</string>
+    <string name="shortcut_scan_short">Чек</string>
+    <string name="shortcut_scan_long">Сканировать чек</string>
+    <string name="safe_to_spend_title">Доступно на сегодня</string>
+    <string name="add_expense_action">+ Расход</string>
+</resources>

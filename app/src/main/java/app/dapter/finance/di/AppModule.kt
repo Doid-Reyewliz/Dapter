@@ -1,0 +1,64 @@
+package app.dapter.finance.di
+
+import app.dapter.finance.data.currency.CurrencyRateService
+import app.dapter.finance.data.local.FinDatabase
+import app.dapter.finance.data.local.UserProfileManager
+import app.dapter.finance.data.repository.FinanceRepository
+import app.dapter.finance.presentation.viewmodel.MainViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.koin.android.ext.koin.androidContext
+import org.koin.androidx.viewmodel.dsl.viewModel
+import org.koin.dsl.module
+
+val appModule = module {
+    single { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+
+    single { FinDatabase.getDatabase(androidContext(), get()) }
+
+    single { get<FinDatabase>().accountDao() }
+    single { get<FinDatabase>().transactionDao() }
+    single { get<FinDatabase>().categoryDao() }
+    single { get<FinDatabase>().subcategoryDao() }
+    single { get<FinDatabase>().budgetDao() }
+    single { get<FinDatabase>().recurringRuleDao() }
+    single { get<FinDatabase>().userSettingsDao() }
+    single { get<FinDatabase>().goalDao() }
+    single { get<FinDatabase>().p2pRuleDao() }
+    single { get<FinDatabase>().impulseCooldownDao() }
+
+    single {
+        FinanceRepository(
+            accountDao = get(),
+            transactionDao = get(),
+            categoryDao = get(),
+            subcategoryDao = get(),
+            budgetDao = get(),
+            recurringRuleDao = get(),
+            userSettingsDao = get(),
+            goalDao = get(),
+            p2pRuleDao = get(),
+            impulseCooldownDao = get()
+        )
+    }
+
+    single {
+        UserProfileManager(
+            context = androidContext(),
+            userSettingsDao = get(),
+            coroutineScope = get()
+        )
+    }
+
+    single { CurrencyRateService.getInstance(androidContext()) }
+
+    viewModel {
+        MainViewModel(
+            repository = get(),
+            userProfileManager = get(),
+            currencyRateService = get(),
+            database = get()
+        )
+    }
+}

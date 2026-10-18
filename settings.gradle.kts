@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "FinOffline"
+rootProject.name = "Dapter"
 
 include(":app")
