@@ -5,16 +5,15 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.roborazzi)
-  alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
 
 android {
-  namespace = "com.example"
+  namespace = "app.dapter.finance"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.finoffline.kzfina"
+    applicationId = "app.dapter.finance"
     minSdk = 24
     targetSdk = 36
     versionCode = 2
@@ -89,12 +88,22 @@ val syncUnitTestKotlinClasses = tasks.register<Copy>("syncUnitTestKotlinClasses"
 }
 
 tasks.withType<Test>().configureEach {
+  doNotTrackState("Google Drive file sync lock")
   jvmArgs("-Dfile.encoding=UTF-8", "-Dsun.jnu.encoding=UTF-8")
   dependsOn(syncUnitTestKotlinClasses)
   val unitTestDir = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes")
   val mainClassesDir = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
   testClassesDirs = testClassesDirs + files(unitTestDir)
   classpath = classpath + files(unitTestDir, mainClassesDir)
+  val localTmpDir = file("${System.getProperty("java.io.tmpdir")}/dapter-test-results/${name}")
+  doFirst {
+    File(localTmpDir, "binary").mkdirs()
+    File(localTmpDir, "xml").mkdirs()
+    File(localTmpDir, "html").mkdirs()
+  }
+  binaryResultsDirectory.set(File(localTmpDir, "binary"))
+  reports.junitXml.outputLocation.set(File(localTmpDir, "xml"))
+  reports.html.outputLocation.set(File(localTmpDir, "html"))
 }
 
 tasks.register<JavaExec>("runBankTest") {
@@ -112,7 +121,7 @@ tasks.register<JavaExec>("runBankTest") {
     debugJars
   )
   mainClass.set("org.junit.runner.JUnitCore")
-  args("com.example.BankParserAndNotificationTest")
+  args("app.dapter.finance.BankParserAndNotificationTest")
 }
 
 tasks.register<JavaExec>("runCategoryTest") {
@@ -130,7 +139,7 @@ tasks.register<JavaExec>("runCategoryTest") {
     debugJars
   )
   mainClass.set("org.junit.runner.JUnitCore")
-  args("com.example.CategoryClassifierTest")
+  args("app.dapter.finance.CategoryClassifierTest")
 }
 
 tasks.register<JavaExec>("runSecurityTest") {
@@ -148,7 +157,7 @@ tasks.register<JavaExec>("runSecurityTest") {
     debugJars
   )
   mainClass.set("org.junit.runner.JUnitCore")
-  args("com.example.SecurityAndBackupTest")
+  args("app.dapter.finance.SecurityAndBackupTest")
 }
 
 tasks.register<JavaExec>("runCoreFeaturesTest") {
@@ -167,22 +176,15 @@ tasks.register<JavaExec>("runCoreFeaturesTest") {
   )
   mainClass.set("org.junit.runner.JUnitCore")
   args(
-    "com.example.SecurityAndBackupTest",
-    "com.example.BankParserAndNotificationTest",
-    "com.example.CashflowForecasterTest",
-    "com.example.TransactionGroupingTest"
+    "app.dapter.finance.SecurityAndBackupTest",
+    "app.dapter.finance.BankParserAndNotificationTest",
+    "app.dapter.finance.CashflowForecasterTest",
+    "app.dapter.finance.TransactionGroupingTest"
   )
 }
 
 
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
-}
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
@@ -191,10 +193,15 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
+  implementation(libs.koin.android)
+  implementation(libs.koin.androidx.compose)
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.biometric)
   implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.androidx.documentfile)
+  implementation(libs.androidx.glance.appwidget)
+  implementation(libs.androidx.glance.material3)
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
@@ -207,6 +214,7 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.appcompat)
   // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)

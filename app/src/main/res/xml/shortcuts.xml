@@ -3,26 +3,26 @@
     <shortcut
         android:shortcutId="quick_expense"
         android:enabled="true"
-        android:icon="@drawable/ic_stat_finflow"
+        android:icon="@drawable/ic_stat_dapter"
         android:shortcutShortLabel="@string/shortcut_add_expense_short"
         android:shortcutLongLabel="@string/shortcut_add_expense_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.aistudio.finoffline.kzfina"
-            android:targetClass="com.example.MainActivity">
+            android:targetPackage="app.dapter.finance"
+            android:targetClass="app.dapter.finance.MainActivity">
             <extra android:name="shortcut_action" android:value="quick_expense" />
         </intent>
     </shortcut>
     <shortcut
         android:shortcutId="analytics"
         android:enabled="true"
-        android:icon="@drawable/ic_stat_finflow"
+        android:icon="@drawable/ic_stat_dapter"
         android:shortcutShortLabel="@string/shortcut_analytics_short"
         android:shortcutLongLabel="@string/shortcut_analytics_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.aistudio.finoffline.kzfina"
-            android:targetClass="com.example.MainActivity">
+            android:targetPackage="app.dapter.finance"
+            android:targetClass="app.dapter.finance.MainActivity">
             <extra android:name="shortcut_action" android:value="analytics" />
         </intent>
     </shortcut>
