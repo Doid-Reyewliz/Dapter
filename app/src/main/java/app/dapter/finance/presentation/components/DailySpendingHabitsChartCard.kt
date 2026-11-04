@@ -1,4 +1,4 @@
-﻿package app.dapter.finance.presentation.components
+package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -105,6 +105,7 @@ fun DailySpendingHabitsChartCard(
     modifier: Modifier = Modifier,
     onDaySelected: ((CashFlowDay) -> Unit)? = null
 ) {
+    val tactile = rememberTactileFeedback()
     val strings = LocalAppStrings.current
     var spendingRange by remember { mutableStateOf(SpendingDateRange.createWeekly()) }
     var rechartsMode by remember { mutableStateOf(RechartsMode.AREA) }
@@ -163,7 +164,10 @@ fun DailySpendingHabitsChartCard(
     }
     val chartProgress by animateFloatAsState(
         targetValue = animTrigger,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessLow
+        ),
         label = "chartProgress"
     )
 
@@ -233,7 +237,10 @@ fun DailySpendingHabitsChartCard(
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = if (rechartsMode == RechartsMode.AREA) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        onClick = { rechartsMode = RechartsMode.AREA },
+                        onClick = {
+                            tactile.onToggle()
+                            rechartsMode = RechartsMode.AREA
+                        },
                         modifier = Modifier.size(32.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -249,7 +256,10 @@ fun DailySpendingHabitsChartCard(
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = if (rechartsMode == RechartsMode.BAR) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        onClick = { rechartsMode = RechartsMode.BAR },
+                        onClick = {
+                            tactile.onToggle()
+                            rechartsMode = RechartsMode.BAR
+                        },
                         modifier = Modifier.size(32.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {

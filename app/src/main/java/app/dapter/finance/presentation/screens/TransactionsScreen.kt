@@ -668,8 +668,8 @@ fun TransactionsScreen(
                                             .semantics(mergeDescendants = true) {}
                                             .testTag("transactions_count_badge")
                                     ) {
-                                        Text(
-                                            text = "${state.filteredTransactions.size}",
+                                        app.dapter.finance.presentation.components.AnimatedCounterBadge(
+                                            count = state.filteredTransactions.size,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = GoogleSansFlexFontFamily,
                                                 fontWeight = FontWeight.Bold,

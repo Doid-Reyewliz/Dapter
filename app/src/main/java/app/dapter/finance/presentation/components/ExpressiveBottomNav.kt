@@ -3,16 +3,22 @@ package app.dapter.finance.presentation.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -159,15 +165,28 @@ fun ExpressiveBottomNav(
                             label = "navContentColor"
                         )
 
+                        val tabInteractionSource = remember { MutableInteractionSource() }
+                        val isTabPressed by tabInteractionSource.collectIsPressedAsState()
+
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.05f else 1.0f,
-                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                            targetValue = when {
+                                isTabPressed -> 0.90f
+                                isSelected -> 1.10f
+                                else -> 1.0f
+                            },
+                            animationSpec = spring(
+                                dampingRatio = 0.56f,
+                                stiffness = Spring.StiffnessMedium
+                            ),
                             label = "navIconScale"
                         )
 
                         val horizontalPadding by animateDpAsState(
-                            targetValue = if (isSelected) 8.dp else 4.dp,
-                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                            targetValue = if (isSelected) 10.dp else 4.dp,
+                            animationSpec = spring(
+                                dampingRatio = 0.72f,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
                             label = "navHorizontalPadding"
                         )
 
@@ -178,11 +197,17 @@ fun ExpressiveBottomNav(
                                 }
                                 onTabSelect(tab)
                             },
+                            interactionSource = tabInteractionSource,
                             shape = BottomNavItemPillShape,
                             color = pillBg,
                             contentColor = contentColor,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 44.dp)
+                                .graphicsLayer {
+                                    val pillScale = if (isTabPressed) 0.95f else 1f
+                                    scaleX = pillScale
+                                    scaleY = pillScale
+                                }
                                 .testTag("nav_tab_${tab.name.lowercase()}")
                         ) {
                             Row(
@@ -250,13 +275,29 @@ fun ExpressiveBottomNav(
                 label = "actionBtnContentColor"
             )
 
+            val fabInteractionSource = remember { MutableInteractionSource() }
+            val isFabPressed by fabInteractionSource.collectIsPressedAsState()
+            val fabScale by animateFloatAsState(
+                targetValue = if (isFabPressed) 0.88f else 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.52f,
+                    stiffness = 700f
+                ),
+                label = "fabPressScale"
+            )
+
             Surface(
                 onClick = {
                     tactile.onClick()
                     onActionClick()
                 },
+                interactionSource = fabInteractionSource,
                 modifier = Modifier
                     .size(52.dp)
+                    .graphicsLayer {
+                        scaleX = fabScale
+                        scaleY = fabScale
+                    }
                     .testTag("nav_contextual_action_btn"),
                 shape = ActionFabShape,
                 color = actionBtnBg,
@@ -271,7 +312,8 @@ fun ExpressiveBottomNav(
                     AnimatedContent(
                         targetState = Pair(isTransactions, showCloseState),
                         transitionSpec = {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+                            (fadeIn(tween(180)) + scaleIn(initialScale = 0.75f, animationSpec = spring(dampingRatio = 0.6f)))
+                                .togetherWith(fadeOut(tween(140)) + scaleOut(targetScale = 0.75f))
                         },
                         label = "contextual_action_icon"
                     ) { (onTransactionsTab, isClose) ->

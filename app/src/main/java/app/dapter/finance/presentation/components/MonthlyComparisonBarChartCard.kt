@@ -1,4 +1,4 @@
-﻿package app.dapter.finance.presentation.components
+package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -157,8 +157,8 @@ fun MonthlyComparisonBarChartCard(
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            text = formatKzt(averageMonthlyExpense),
+                        AnimatedKztAmount(
+                            amount = averageMonthlyExpense,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = MaterialTheme.colorScheme.primary
                         )

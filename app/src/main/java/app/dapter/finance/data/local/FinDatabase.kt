@@ -8,6 +8,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.dapter.finance.data.local.dao.AccountDao
 import app.dapter.finance.data.local.dao.BudgetDao
 import app.dapter.finance.data.local.dao.CategoryDao
+import app.dapter.finance.data.local.dao.CustomParserRuleDao
+import app.dapter.finance.data.local.dao.DebtDao
 import app.dapter.finance.data.local.dao.GoalDao
 import app.dapter.finance.data.local.dao.ImpulseCooldownDao
 import app.dapter.finance.data.local.dao.P2PRuleDao
@@ -18,6 +20,8 @@ import app.dapter.finance.data.local.dao.UserSettingsDao
 import app.dapter.finance.data.local.entity.AccountEntity
 import app.dapter.finance.data.local.entity.BudgetEntity
 import app.dapter.finance.data.local.entity.CategoryEntity
+import app.dapter.finance.data.local.entity.CustomParserRuleEntity
+import app.dapter.finance.data.local.entity.DebtEntity
 import app.dapter.finance.data.local.entity.GoalEntity
 import app.dapter.finance.data.local.entity.ImpulseCooldownEntity
 import app.dapter.finance.data.local.entity.P2PRuleEntity
@@ -44,10 +48,12 @@ import app.dapter.finance.data.notification.BankNotificationExtractor
         UserSettingsEntity::class,
         GoalEntity::class,
         P2PRuleEntity::class,
-        ImpulseCooldownEntity::class
+        ImpulseCooldownEntity::class,
+        DebtEntity::class,
+        CustomParserRuleEntity::class
     ],
     version = 8,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class FinDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
@@ -60,6 +66,8 @@ abstract class FinDatabase : RoomDatabase() {
     abstract fun goalDao(): GoalDao
     abstract fun p2pRuleDao(): P2PRuleDao
     abstract fun impulseCooldownDao(): ImpulseCooldownDao
+    abstract fun debtDao(): DebtDao
+    abstract fun customParserRuleDao(): CustomParserRuleDao
 
     companion object {
         @Volatile
@@ -162,7 +170,38 @@ abstract class FinDatabase : RoomDatabase() {
 
         val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Room Migration 7 -> 8: ensure all tables and indexes exist non-destructively
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `debts` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `counterpartyName` TEXT NOT NULL,
+                        `counterpartyPhone` TEXT,
+                        `direction` TEXT NOT NULL,
+                        `principalAmount` REAL NOT NULL,
+                        `paidAmount` REAL NOT NULL,
+                        `currency` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `dueDateMillis` INTEGER,
+                        `note` TEXT NOT NULL,
+                        `linkedAccountId` INTEGER,
+                        `isClosed` INTEGER NOT NULL,
+                        `reminderEnabled` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `custom_parser_rules` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `sourceFilter` TEXT NOT NULL,
+                        `pattern` TEXT NOT NULL,
+                        `transactionType` TEXT NOT NULL,
+                        `targetAccountId` INTEGER,
+                        `defaultCategoryId` INTEGER,
+                        `isEnabled` INTEGER NOT NULL,
+                        `priority` INTEGER NOT NULL,
+                        `matchCount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
             }
         }
 

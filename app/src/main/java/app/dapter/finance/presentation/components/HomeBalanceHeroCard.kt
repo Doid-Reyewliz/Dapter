@@ -1,7 +1,12 @@
-﻿package app.dapter.finance.presentation.components
+package app.dapter.finance.presentation.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,10 +30,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -146,9 +154,10 @@ fun HomeBalanceHeroCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Total Balance Amount (Primary High-Contrast Number)
-            Text(
-                text = (if (totalBalance >= 0) "" else "-") + formatKzt(abs(totalBalance)),
+            // Total Balance Amount (Primary High-Contrast Number with Continuous Spring Interpolation)
+            AnimatedKztAmount(
+                amount = abs(totalBalance),
+                prefix = if (totalBalance >= 0) "" else "-",
                 style = MaterialTheme.typography.displaySmall.copy(
                     fontSize = 34.sp,
                     lineHeight = 38.sp,
@@ -164,8 +173,10 @@ fun HomeBalanceHeroCard(
             // Net Cash Flow Subtitle
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val flowSign = if (isPositiveFlow) "+" else ""
-                Text(
-                    text = "$flowSign${formatKzt(monthlyNetFlow)} ${strings.thisMonth.lowercase()}",
+                AnimatedKztAmount(
+                    amount = monthlyNetFlow,
+                    prefix = flowSign,
+                    suffix = " ${strings.thisMonth.lowercase()}",
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
@@ -181,17 +192,30 @@ fun HomeBalanceHeroCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val incInteractionSource = remember { MutableInteractionSource() }
+                val isIncPressed by incInteractionSource.collectIsPressedAsState()
+                val incScale by animateFloatAsState(
+                    targetValue = if (isIncPressed) 0.95f else 1f,
+                    animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+                    label = "home_income_subcard_scale"
+                )
+
                 // Income Sub-Card
                 Surface(
                     onClick = {
                         tactile.onClick()
                         onIncomeClick?.invoke()
                     },
+                    interactionSource = incInteractionSource,
                     shape = SubCardShape,
                     color = subCardBg,
                     border = BorderStroke(1.dp, subCardBorderColor),
                     modifier = Modifier
                         .weight(1f)
+                        .graphicsLayer {
+                            scaleX = incScale
+                            scaleY = incScale
+                        }
                         .testTag("home_income_subcard")
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
@@ -228,17 +252,25 @@ fun HomeBalanceHeroCard(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        Text(
-                            text = "+${formatKzt(monthlyIncome)}",
+                        AnimatedKztAmount(
+                            amount = monthlyIncome,
+                            prefix = "+",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
                             ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
+
+                val expInteractionSource = remember { MutableInteractionSource() }
+                val isExpPressed by expInteractionSource.collectIsPressedAsState()
+                val expScale by animateFloatAsState(
+                    targetValue = if (isExpPressed) 0.95f else 1f,
+                    animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+                    label = "home_expense_subcard_scale"
+                )
 
                 // Expense Sub-Card
                 Surface(
@@ -246,11 +278,16 @@ fun HomeBalanceHeroCard(
                         tactile.onClick()
                         onExpenseClick?.invoke()
                     },
+                    interactionSource = expInteractionSource,
                     shape = SubCardShape,
                     color = subCardBg,
                     border = BorderStroke(1.dp, subCardBorderColor),
                     modifier = Modifier
                         .weight(1f)
+                        .graphicsLayer {
+                            scaleX = expScale
+                            scaleY = expScale
+                        }
                         .testTag("home_expense_subcard")
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
@@ -287,14 +324,14 @@ fun HomeBalanceHeroCard(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        Text(
-                            text = "-${formatKzt(monthlyExpense)}",
+                        AnimatedKztAmount(
+                            amount = monthlyExpense,
+                            prefix = "-",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
                             ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }

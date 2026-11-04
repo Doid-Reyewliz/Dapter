@@ -1,4 +1,4 @@
-﻿package app.dapter.finance.presentation.screens
+package app.dapter.finance.presentation.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
@@ -78,7 +79,9 @@ import app.dapter.finance.domain.model.Budget
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.ImpulseCooldown
 import app.dapter.finance.domain.model.ImpulseCooldownStatus
+import app.dapter.finance.domain.heuristics.DetectedSubscription
 import app.dapter.finance.domain.model.RecurringRule
+import app.dapter.finance.presentation.components.SubscriptionCalendarSection
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.ProfileAvatarButton
 import app.dapter.finance.presentation.components.formatKzt
@@ -94,6 +97,7 @@ import java.util.Locale
 enum class BudgetSectionTab {
     GOALS,
     BUDGETS,
+    CALENDAR,
     COOLDOWN
 }
 
@@ -138,6 +142,8 @@ fun BudgetsScreen(
     onImpulseSaved: (app.dapter.finance.domain.model.ImpulseCooldown) -> Unit = {},
     onImpulsePurchased: (app.dapter.finance.domain.model.ImpulseCooldown) -> Unit = {},
     onProfileAvatarClick: () -> Unit = {},
+    onScheduleOnDayClick: (Int) -> Unit = { onAddRecurringClick() },
+    onAddDetectedSubscription: (DetectedSubscription) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -151,6 +157,7 @@ fun BudgetsScreen(
     // By default when Piggy Bank & Goals is active, show all 4 sections in a single vertical scrollable LazyColumn
     // (as shown in the full-height mockup!), or filter to specific section when another pill is selected.
     val showBudgetsAndRecurring = currentSection == BudgetSectionTab.GOALS || currentSection == BudgetSectionTab.BUDGETS
+    val showCalendar = currentSection == BudgetSectionTab.GOALS || currentSection == BudgetSectionTab.BUDGETS || currentSection == BudgetSectionTab.CALENDAR
     val showCooldown = currentSection == BudgetSectionTab.GOALS || currentSection == BudgetSectionTab.COOLDOWN
 
     LazyColumn(
@@ -243,6 +250,16 @@ fun BudgetsScreen(
                         currentSection = BudgetSectionTab.BUDGETS
                     },
                     testTag = "budgets_tab_budgets"
+                )
+                SectionFilterPill(
+                    label = "Calendar & Radar",
+                    icon = Icons.Default.CalendarMonth,
+                    selected = currentSection == BudgetSectionTab.CALENDAR,
+                    onClick = {
+                        tactile.onClick()
+                        currentSection = BudgetSectionTab.CALENDAR
+                    },
+                    testTag = "budgets_tab_calendar"
                 )
                 SectionFilterPill(
                     label = "Cooling-off",
@@ -451,21 +468,23 @@ fun BudgetsScreen(
                     key = { "goal_${it.id}" },
                     contentType = { "goal_card" }
                 ) { goal ->
-                    GoalItemCard(
-                        goal = goal,
-                        onContributeClick = {
-                            tactile.onClick()
-                            onContributeGoalClick(goal)
-                        },
-                        onEditClick = {
-                            tactile.onClick()
-                            onEditGoalClick(goal)
-                        },
-                        onDeleteClick = {
-                            tactile.onDelete()
-                            onDeleteGoal(goal.id)
-                        }
-                    )
+                    Box(modifier = Modifier.animateItem()) {
+                        GoalItemCard(
+                            goal = goal,
+                            onContributeClick = {
+                                tactile.onClick()
+                                onContributeGoalClick(goal)
+                            },
+                            onEditClick = {
+                                tactile.onClick()
+                                onEditGoalClick(goal)
+                            },
+                            onDeleteClick = {
+                                tactile.onDelete()
+                                onDeleteGoal(goal.id)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -722,20 +741,37 @@ fun BudgetsScreen(
                     val isMintStyle = index % 2 == 1
                     val deadlineStr = dateFormat.format(Date(rule.nextDueDate))
 
-                    RecurringRuleCard(
-                        rule = rule,
-                        deadlineFormatted = deadlineStr,
-                        isMintStyle = isMintStyle,
-                        onExecute = {
-                            tactile.onSuccess()
-                            onExecuteRecurring(rule)
-                        },
-                        onDelete = {
-                            tactile.onDelete()
-                            onDeleteRecurring(rule.id)
-                        }
-                    )
+                    Box(modifier = Modifier.animateItem()) {
+                        RecurringRuleCard(
+                            rule = rule,
+                            deadlineFormatted = deadlineStr,
+                            isMintStyle = isMintStyle,
+                            onExecute = {
+                                tactile.onSuccess()
+                                onExecuteRecurring(rule)
+                            },
+                            onDelete = {
+                                tactile.onDelete()
+                                onDeleteRecurring(rule.id)
+                            }
+                        )
+                    }
                 }
+            }
+        }
+
+        // ====================================================================
+        // SECTION 2.5: SUBSCRIPTION & UPCOMING BILLS CALENDAR
+        // ====================================================================
+        if (showCalendar) {
+            item {
+                SubscriptionCalendarSection(
+                    recurringRules = state.recurringRules,
+                    debts = state.debts,
+                    transactions = state.transactions,
+                    onScheduleOnDayClick = onScheduleOnDayClick,
+                    onAddDetectedSubscription = onAddDetectedSubscription
+                )
             }
         }
 

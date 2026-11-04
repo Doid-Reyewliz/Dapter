@@ -2,6 +2,8 @@ package app.dapter.finance.data.worker
 
 import android.content.Context
 import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.CoroutineWorker
@@ -12,9 +14,64 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import javax.crypto.KeyGenerator
+
+object AutoBackupKeyManager {
+    private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+    private const val KEYSTORE_ALIAS = "dapter_auto_backup_key"
+    private const val PREFS_KEY_DYNAMIC_SECRET = "auto_backup_dynamic_secret"
+
+    fun getOrCreateSecret(context: Context): String {
+        val prefs = context.getSharedPreferences(EncryptedBackupWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        val userConfigured = prefs.getString(EncryptedBackupWorker.KEY_BACKUP_PASSWORD, null)
+        if (!userConfigured.isNullOrBlank()) {
+            return userConfigured
+        }
+
+        val cachedSecret = prefs.getString(PREFS_KEY_DYNAMIC_SECRET, null)
+        if (!cachedSecret.isNullOrBlank()) {
+            return cachedSecret
+        }
+
+        // Generate dynamic 256-bit secret token (32 bytes = 64 lowercase hex characters)
+        val secretBytes = ByteArray(32)
+        SecureRandom().nextBytes(secretBytes)
+        val generatedSecret = secretBytes.joinToString("") { "%02x".format(it) }
+
+        // Manage KeyStore entry if AndroidKeyStore provider is available
+        try {
+            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
+            keyStore.load(null)
+            if (!keyStore.containsAlias(KEYSTORE_ALIAS)) {
+                val keyGenerator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES,
+                    KEYSTORE_PROVIDER
+                )
+                val keyGenParameterSpec = KeyGenParameterSpec.Builder(
+                    KEYSTORE_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+                keyGenerator.init(keyGenParameterSpec)
+                keyGenerator.generateKey()
+            }
+        } catch (e: Exception) {
+            // AndroidKeyStore unavailable in JVM/Robolectric test environments - safe fallback
+            Log.w("EncryptedBackupWorker", "AndroidKeyStore unavailable, falling back to local secure storage: ${e.message}")
+        }
+
+        prefs.edit().putString(PREFS_KEY_DYNAMIC_SECRET, generatedSecret).apply()
+        return generatedSecret
+    }
+}
 
 class EncryptedBackupWorker(
     appContext: Context,
@@ -25,7 +82,7 @@ class EncryptedBackupWorker(
         val app = applicationContext as? DapterApp ?: return@withContext Result.failure()
         val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val targetFolderUriStr = prefs.getString(KEY_BACKUP_FOLDER_URI, null)
-        val backupPassword = prefs.getString(KEY_BACKUP_PASSWORD, "DapterOfflineSafe") ?: "DapterOfflineSafe"
+        val backupPassword = AutoBackupKeyManager.getOrCreateSecret(app)
 
         if (targetFolderUriStr.isNullOrBlank()) {
             Log.d(TAG, "No SAF backup folder configured, skipping auto-backup")

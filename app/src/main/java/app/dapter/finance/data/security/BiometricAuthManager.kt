@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 /**
  * Manages biometric authentication, PIN protection, and auto-lock behavior for Dapter.
@@ -101,12 +103,24 @@ class BiometricAuthManager(private val context: Context) {
         val storedHash = prefs.getString(KEY_PIN_HASH, null) ?: return false
         val storedSaltHex = prefs.getString(KEY_PIN_SALT, null) ?: return false
         val salt = fromHexString(storedSaltHex)
-        val inputHash = hashPin(pin, salt)
+        val pbkdf2Hash = hashPin(pin, salt)
 
-        val matches = MessageDigest.isEqual(
-            inputHash.toByteArray(StandardCharsets.UTF_8),
+        var matches = MessageDigest.isEqual(
+            pbkdf2Hash.toByteArray(StandardCharsets.UTF_8),
             storedHash.toByteArray(StandardCharsets.UTF_8)
         )
+
+        if (!matches) {
+            val legacySha256Hash = hashPinSha256(pin, salt)
+            if (MessageDigest.isEqual(
+                legacySha256Hash.toByteArray(StandardCharsets.UTF_8),
+                storedHash.toByteArray(StandardCharsets.UTF_8)
+            )) {
+                matches = true
+                prefs.edit().putString(KEY_PIN_HASH, pbkdf2Hash).apply()
+                Log.d(TAG, "Transparently migrated legacy SHA-256 PIN hash to PBKDF2WithHmacSHA256")
+            }
+        }
 
         if (matches) {
             unlock()
@@ -271,7 +285,17 @@ class BiometricAuthManager(private val context: Context) {
             }
         }
 
+        const val PBKDF2_ITERATIONS = 65536
+        const val PBKDF2_KEY_LENGTH = 256
+
         fun hashPin(pin: String, salt: ByteArray): String {
+            val spec = PBEKeySpec(pin.toCharArray(), salt, PBKDF2_ITERATIONS, PBKDF2_KEY_LENGTH)
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val hashBytes = factory.generateSecret(spec).encoded
+            return toHexString(hashBytes)
+        }
+
+        fun hashPinSha256(pin: String, salt: ByteArray): String {
             val digest = MessageDigest.getInstance("SHA-256")
             digest.update(salt)
             val hashBytes = digest.digest(pin.toByteArray(StandardCharsets.UTF_8))

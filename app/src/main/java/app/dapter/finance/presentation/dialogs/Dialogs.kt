@@ -40,7 +40,11 @@ import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.AccountType
 import app.dapter.finance.domain.model.BankBrand
 import app.dapter.finance.domain.model.Category
+import app.dapter.finance.domain.heuristics.SubscriptionCalendarEngine
 import app.dapter.finance.domain.model.RecurringFrequency
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
+import java.util.Calendar
 import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.rememberTactileFeedback
@@ -775,11 +779,26 @@ fun AddRecurringRuleDialog(
     accounts: List<Account>,
     categories: List<Category>,
     onDismiss: () -> Unit,
-    onConfirm: (accountId: Long, title: String, amount: Double, frequency: RecurringFrequency, categoryId: Long) -> Unit
+    onConfirm: (accountId: Long, title: String, amount: Double, frequency: RecurringFrequency, categoryId: Long) -> Unit,
+    initialDayOfMonth: Int? = null,
+    onConfirmWithSchedule: ((
+        accountId: Long,
+        title: String,
+        amount: Double,
+        frequency: RecurringFrequency,
+        categoryId: Long,
+        nextDueDateMillis: Long?,
+        isAutoRecord: Boolean
+    ) -> Unit)? = null
 ) {
     val tactile = rememberTactileFeedback()
+    val defaultDay = remember(initialDayOfMonth) {
+        (initialDayOfMonth ?: Calendar.getInstance().get(Calendar.DAY_OF_MONTH)).coerceIn(1, 31)
+    }
     var title by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
+    var billingDayText by remember(defaultDay) { mutableStateOf(defaultDay.toString()) }
+    var isAutoRecord by remember { mutableStateOf(true) }
     var selectedFrequency by remember { mutableStateOf(RecurringFrequency.MONTHLY) }
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id ?: 1L) }
     var selectedCategoryId by remember { mutableStateOf(categories.firstOrNull()?.id ?: 1L) }
@@ -787,7 +806,10 @@ fun AddRecurringRuleDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Schedule Recurring Rule", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+            Text(
+                "Р—Р°РїР»Р°РЅРёСЂРѕРІР°С‚СЊ РїРѕРґРїРёСЃРєСѓ / РїР»Р°С‚РµР¶",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
         },
         text = {
             Column(
@@ -796,24 +818,127 @@ fun AddRecurringRuleDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text("Р‘С‹СЃС‚СЂС‹Рµ С€Р°Р±Р»РѕРЅС‹:", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SubscriptionCalendarEngine.PRESETS.forEach { preset ->
+                        FilterChip(
+                            selected = title.equals(preset.title, ignoreCase = true),
+                            onClick = {
+                                tactile.onToggle()
+                                title = preset.title
+                                amountText = preset.suggestedAmountKzt.toLong().toString()
+                                selectedFrequency = preset.frequency
+                                val matchedCat = categories.firstOrNull {
+                                    it.name.contains(preset.categoryHint, ignoreCase = true)
+                                }
+                                if (matchedCat != null) {
+                                    selectedCategoryId = matchedCat.id
+                                }
+                            },
+                            label = { Text(preset.title) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("recurring_preset_${preset.title}")
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Title (e.g. Netflix, Gym, Kazakhtelecom)") },
+                    label = { Text("РќР°Р·РІР°РЅРёРµ (РЅР°РїСЂРёРјРµСЂ, РЇРЅРґРµРєСЃ РџР»СЋСЃ, Р–РљРҐ, Netflix)") },
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("recurring_title_input")
                 )
 
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' } },
-                    label = { Text("Amount (₸)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text("РЎСѓРјРјР° (в‚ё)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .testTag("recurring_amount_input")
+                    )
 
-                Text("Frequency:", style = MaterialTheme.typography.labelMedium)
+                    OutlinedTextField(
+                        value = billingDayText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(2)
+                            billingDayText = digits
+                        },
+                        label = { Text("Р”РµРЅСЊ (1-31)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("recurring_day_input")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(1, 5, 10, 15, 20, 25, 30).forEach { quickDay ->
+                        FilterChip(
+                            selected = billingDayText == quickDay.toString(),
+                            onClick = {
+                                tactile.onToggle()
+                                billingDayText = quickDay.toString()
+                            },
+                            label = { Text("$quickDay С‡РёСЃР»Рѕ") },
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isAutoRecord) "РђРІС‚Рѕ-Р·Р°РїРёСЃСЊ С‚СЂР°РЅР·Р°РєС†РёРё" else "РўРѕР»СЊРєРѕ РЅР°РїРѕРјРёРЅР°РЅРёРµ РІ РїСѓС€Рµ",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Text(
+                            text = if (isAutoRecord) {
+                                "Р’ РґРµРЅСЊ СЃРїРёСЃР°РЅРёСЏ РѕРїРµСЂР°С†РёСЏ СЃРѕР·РґР°СЃС‚СЃСЏ Р°РІС‚РѕРјР°С‚РёС‡РµСЃРєРё"
+                            } else {
+                                "РќР°РїРѕРјРЅРёС‚ Р·Р° 1вЂ“2 РґРЅСЏ Р±РµР· Р°РІС‚Рѕ-СЃРїРёСЃР°РЅРёСЏ СЃРѕ СЃС‡РµС‚Р°"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isAutoRecord,
+                        onCheckedChange = {
+                            tactile.onToggle()
+                            isAutoRecord = it
+                        },
+                        modifier = Modifier.testTag("recurring_auto_record_switch")
+                    )
+                }
+
+                Text("РџРµСЂРёРѕРґРёС‡РЅРѕСЃС‚СЊ:", style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -833,7 +958,7 @@ fun AddRecurringRuleDialog(
                     }
                 }
 
-                Text("Account:", style = MaterialTheme.typography.labelMedium)
+                Text("РЎС‡РµС‚ СЃРїРёСЃР°РЅРёСЏ:", style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -853,7 +978,7 @@ fun AddRecurringRuleDialog(
                     }
                 }
 
-                Text("Category:", style = MaterialTheme.typography.labelMedium)
+                Text("РљР°С‚РµРіРѕСЂРёСЏ:", style = MaterialTheme.typography.labelMedium)
                 val catRow1 = remember(categories) { categories.filterIndexed { index, _ -> index % 2 == 0 } }
                 val catRow2 = remember(categories) { categories.filterIndexed { index, _ -> index % 2 != 0 } }
                 Column(
@@ -903,13 +1028,28 @@ fun AddRecurringRuleDialog(
             Button(
                 onClick = {
                     val amount = amountText.toDoubleOrNull() ?: 0.0
+                    val chosenDay = (billingDayText.toIntOrNull() ?: defaultDay).coerceIn(1, 31)
+                    val nextDueMillis = SubscriptionCalendarEngine.computeNextDueDateForDayOfMonth(chosenDay)
                     if (title.isNotBlank() && amount > 0) {
                         tactile.onSuccess()
-                        onConfirm(selectedAccountId, title, amount, selectedFrequency, selectedCategoryId)
+                        if (onConfirmWithSchedule != null) {
+                            onConfirmWithSchedule(
+                                selectedAccountId,
+                                title.trim(),
+                                amount,
+                                selectedFrequency,
+                                selectedCategoryId,
+                                nextDueMillis,
+                                isAutoRecord
+                            )
+                        } else {
+                            onConfirm(selectedAccountId, title.trim(), amount, selectedFrequency, selectedCategoryId)
+                        }
                     }
                 },
                 enabled = title.isNotBlank() && (amountText.toDoubleOrNull() ?: 0.0) > 0,
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("recurring_confirm_btn")
             ) {
                 Text("Schedule")
             }

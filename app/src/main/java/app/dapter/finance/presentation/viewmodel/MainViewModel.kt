@@ -3,15 +3,18 @@ package app.dapter.finance.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.data.notification.BankNotificationBus
 import app.dapter.finance.data.notification.BankNotificationExtractor
 import app.dapter.finance.data.notification.ParsedNotificationResult
 import app.dapter.finance.data.repository.FinanceRepository
+import app.dapter.finance.domain.parser.CustomRuleEngine
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.BankBrand
 import app.dapter.finance.domain.model.Budget
 import app.dapter.finance.domain.model.CashFlowDay
 import app.dapter.finance.domain.model.Category
+import app.dapter.finance.domain.model.Debt
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.P2PRule
 import app.dapter.finance.domain.model.CategoryDistributionItem
@@ -49,6 +52,8 @@ import app.dapter.finance.domain.heuristics.ReceiptSplitter
 import app.dapter.finance.domain.heuristics.SplitPreset
 import app.dapter.finance.domain.heuristics.LeakHunterEngine
 import app.dapter.finance.domain.heuristics.LeakHunterReport
+import app.dapter.finance.domain.heuristics.DetectedSubscription
+import app.dapter.finance.domain.heuristics.SubscriptionCalendarEngine
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.text.SimpleDateFormat
@@ -103,6 +108,8 @@ data class MainUiState(
     val budgets: List<Budget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
     val goals: List<Goal> = emptyList(),
+    val debts: List<Debt> = emptyList(),
+    val customParserRules: List<CustomParserRuleEntity> = emptyList(),
     val selectedAccountId: Long? = null,
     val selectedCategoryId: Long? = null,
     val selectedSubcategoryId: Long? = null,
@@ -132,6 +139,7 @@ data class MainUiState(
     val accountToEdit: Account? = null,
     val showAddBudgetDialog: Boolean = false,
     val showAddRecurringDialog: Boolean = false,
+    val recurringDialogInitialDayOfMonth: Int? = null,
     val showAddGoalDialog: Boolean = false,
     val goalToEdit: Goal? = null,
     val showContributeGoalDialog: Boolean = false,
@@ -409,7 +417,9 @@ private data class RepoData(
     val budgets: List<Budget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
     val goals: List<Goal> = emptyList(),
-    val pendingCooldowns: List<ImpulseCooldown> = emptyList()
+    val pendingCooldowns: List<ImpulseCooldown> = emptyList(),
+    val debts: List<Debt> = emptyList(),
+    val customParserRules: List<CustomParserRuleEntity> = emptyList()
 )
 
 class MainViewModel(
@@ -442,6 +452,17 @@ class MainViewModel(
                 service.refreshRates()
             }
         }
+
+        viewModelScope.launch {
+            repository.activeRules.collect { rules ->
+                CustomRuleEngine.setActiveRules(rules)
+            }
+        }
+        CustomRuleEngine.onRuleMatchedListener = { rule ->
+            viewModelScope.launch {
+                repository.incrementRuleMatchCount(rule.id)
+            }
+        }
     }
 
     private data class CoreRepoData(
@@ -455,7 +476,8 @@ class MainViewModel(
         val budgets: List<Budget>,
         val recurringRules: List<RecurringRule>,
         val goals: List<Goal>,
-        val cooldowns: List<ImpulseCooldown>
+        val cooldowns: List<ImpulseCooldown>,
+        val debts: List<Debt>
     )
 
     private val coreFlow = combine(
@@ -469,11 +491,25 @@ class MainViewModel(
         repository.allBudgets,
         repository.allRecurringRules,
         repository.allGoals,
-        repository.pendingImpulseCooldowns
-    ) { buds, recurs, goals, cooldowns -> PlanningRepoData(buds, recurs, goals, cooldowns) }
+        repository.pendingImpulseCooldowns,
+        repository.allDebts
+    ) { buds, recurs, goals, cooldowns, debts -> PlanningRepoData(buds, recurs, goals, cooldowns, debts) }
 
-    private val repoDataFlow = combine(coreFlow, planningFlow) { core, plan ->
-        RepoData(core.accounts, core.transactions, core.categories, core.subcategories, plan.budgets, plan.recurringRules, plan.goals, plan.cooldowns)
+    private val rulesFlow = repository.allRules
+
+    private val repoDataFlow = combine(coreFlow, planningFlow, rulesFlow) { core, plan, rules ->
+        RepoData(
+            accounts = core.accounts,
+            transactions = core.transactions,
+            categories = core.categories,
+            subcategories = core.subcategories,
+            budgets = plan.budgets,
+            recurringRules = plan.recurringRules,
+            goals = plan.goals,
+            pendingCooldowns = plan.cooldowns,
+            debts = plan.debts,
+            customParserRules = rules
+        )
     }
 
     private data class RawStateData(
@@ -549,6 +585,8 @@ class MainViewModel(
                 recurringRules = repoData.recurringRules,
                 goals = repoData.goals,
                 pendingImpulseCooldowns = repoData.pendingCooldowns,
+                debts = repoData.debts,
+                customParserRules = repoData.customParserRules,
                 splitRefundCandidates = splitCandidates,
                 internalTransferCandidates = transferCandidates,
                 isNotificationListenerEnabled = raw.isConnected,
@@ -1102,8 +1140,13 @@ class MainViewModel(
         _uiState.update { it.copy(showAddBudgetDialog = show) }
     }
 
-    fun toggleAddRecurringDialog(show: Boolean) {
-        _uiState.update { it.copy(showAddRecurringDialog = show) }
+    fun toggleAddRecurringDialog(show: Boolean, initialDayOfMonth: Int? = null) {
+        _uiState.update {
+            it.copy(
+                showAddRecurringDialog = show,
+                recurringDialogInitialDayOfMonth = if (show) initialDayOfMonth else null
+            )
+        }
     }
 
     fun toggleAddGoalDialog(show: Boolean, goal: Goal? = null) {
@@ -1521,6 +1564,74 @@ class MainViewModel(
         }
     }
 
+    // Debts Management
+    fun addDebt(debt: Debt) {
+        viewModelScope.launch {
+            repository.addDebt(debt)
+        }
+    }
+
+    fun updateDebt(debt: Debt) {
+        viewModelScope.launch {
+            repository.updateDebt(debt)
+        }
+    }
+
+    fun repayDebt(debt: Debt, repayAmount: Double, accountId: Long?) {
+        viewModelScope.launch {
+            val newCurrent = (debt.currentAmount - repayAmount).coerceAtLeast(0.0)
+            val updated = debt.copy(
+                currentAmount = newCurrent,
+                isSettled = newCurrent <= 0.001
+            )
+            repository.updateDebt(updated)
+        }
+    }
+
+    fun settleDebt(debt: Debt, accountId: Long?) {
+        viewModelScope.launch {
+            val updated = debt.copy(
+                currentAmount = 0.0,
+                isSettled = true
+            )
+            repository.updateDebt(updated)
+        }
+    }
+
+    fun deleteDebt(id: Long) {
+        viewModelScope.launch {
+            repository.deleteDebtById(id)
+        }
+    }
+
+    // =========================================================================
+    // Custom Parser Rules Management
+    // =========================================================================
+
+    fun addCustomRule(rule: CustomParserRuleEntity) {
+        viewModelScope.launch {
+            repository.insertRule(rule)
+        }
+    }
+
+    fun updateCustomRule(rule: CustomParserRuleEntity) {
+        viewModelScope.launch {
+            repository.updateRule(rule)
+        }
+    }
+
+    fun deleteCustomRule(id: Long) {
+        viewModelScope.launch {
+            repository.deleteRuleById(id)
+        }
+    }
+
+    fun toggleCustomRuleActive(rule: CustomParserRuleEntity, isEnabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateRule(rule.copy(isEnabled = isEnabled))
+        }
+    }
+
     fun showNotificationMessage(msg: String) {
         _uiState.update { it.copy(userNotificationMessage = msg) }
     }
@@ -1728,10 +1839,12 @@ class MainViewModel(
         title: String,
         amount: Double,
         frequency: RecurringFrequency,
-        categoryId: Long
+        categoryId: Long,
+        nextDueDateMillis: Long? = null,
+        isAutoRecord: Boolean = true
     ) {
         viewModelScope.launch {
-            val nextDue = Calendar.getInstance().apply {
+            val nextDue = nextDueDateMillis ?: Calendar.getInstance().apply {
                 when (frequency) {
                     RecurringFrequency.DAILY -> add(Calendar.DAY_OF_YEAR, 1)
                     RecurringFrequency.WEEKLY -> add(Calendar.WEEK_OF_YEAR, 1)
@@ -1747,11 +1860,50 @@ class MainViewModel(
                 frequency = frequency,
                 nextDueDate = nextDue,
                 categoryId = categoryId,
-                isAutoRecord = true
+                isAutoRecord = isAutoRecord
             )
             repository.insertRecurringRule(rule)
             toggleAddRecurringDialog(false)
             showNotificationMessage("Recurring rule '$title' scheduled")
+        }
+    }
+
+    fun addDetectedSubscriptionToCalendar(sub: DetectedSubscription) {
+        viewModelScope.launch {
+            val currentState = _uiState.value
+            val defaultAccountId = currentState.selectedAccountId
+                ?: currentState.accounts.firstOrNull()?.id
+                ?: 1L
+            val subCatId = currentState.categories.firstOrNull {
+                it.name.contains("РџРѕРґРїРёСЃРє", ignoreCase = true) ||
+                    it.name.contains("РЎРІСЏР·СЊ", ignoreCase = true) ||
+                    it.name.contains("Р Р°Р·РІР»РµС‡", ignoreCase = true)
+            }?.id ?: currentState.categories.firstOrNull()?.id ?: 1L
+
+            val frequency = if (sub.cycleDays <= 10) RecurringFrequency.WEEKLY else RecurringFrequency.MONTHLY
+            val lastTx = currentState.transactions
+                .filter { it.type == TransactionType.EXPENSE && it.merchant.equals(sub.merchant, ignoreCase = true) }
+                .maxByOrNull { it.timestamp }
+            val nextDue = if (lastTx != null) {
+                val cal = Calendar.getInstance().apply { timeInMillis = lastTx.timestamp }
+                SubscriptionCalendarEngine.computeNextDueDateForDayOfMonth(cal.get(Calendar.DAY_OF_MONTH))
+            } else {
+                SubscriptionCalendarEngine.computeNextDueDateForDayOfMonth(
+                    Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+                )
+            }
+
+            val rule = RecurringRule(
+                accountId = defaultAccountId,
+                title = sub.merchant,
+                amount = sub.averageAmount,
+                frequency = frequency,
+                nextDueDate = nextDue,
+                categoryId = subCatId,
+                isAutoRecord = false
+            )
+            repository.insertRecurringRule(rule)
+            showNotificationMessage("В«${sub.merchant}В» РґРѕР±Р°РІР»РµРЅР° РІ РєР°Р»РµРЅРґР°СЂСЊ СЃРїРёСЃР°РЅРёР№")
         }
     }
 
