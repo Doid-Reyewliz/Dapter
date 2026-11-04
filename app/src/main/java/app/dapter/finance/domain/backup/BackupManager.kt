@@ -1,4 +1,4 @@
-﻿package app.dapter.finance.domain.backup
+package app.dapter.finance.domain.backup
 
 import android.content.ContentValues
 import android.content.Context
@@ -13,6 +13,8 @@ import app.dapter.finance.data.local.UserProfileManager
 import app.dapter.finance.data.local.entity.AccountEntity
 import app.dapter.finance.data.local.entity.BudgetEntity
 import app.dapter.finance.data.local.entity.CategoryEntity
+import app.dapter.finance.data.local.entity.CustomParserRuleEntity
+import app.dapter.finance.data.local.entity.DebtEntity
 import app.dapter.finance.data.local.entity.GoalEntity
 import app.dapter.finance.data.local.entity.SubcategoryEntity
 import app.dapter.finance.data.local.entity.TransactionEntity
@@ -42,7 +44,9 @@ data class BackupRestoreSummary(
     val goalsRestored: Int,
     val budgetsRestored: Int,
     val userName: String,
-    val photoRestored: Boolean
+    val photoRestored: Boolean,
+    val debtsRestored: Int = 0,
+    val rulesRestored: Int = 0
 )
 
 object BackupManager {
@@ -242,6 +246,48 @@ object BackupManager {
                 budgetsArray.put(obj)
             }
             root.put("budgets", budgetsArray)
+
+            // 8. Debts
+            val debts = database.debtDao().getAllDebtsSync()
+            val debtsArray = JSONArray()
+            for (d in debts) {
+                val obj = JSONObject()
+                obj.put("id", d.id)
+                obj.put("counterpartyName", d.counterpartyName)
+                if (d.counterpartyPhone != null) obj.put("counterpartyPhone", d.counterpartyPhone)
+                obj.put("direction", d.direction)
+                obj.put("principalAmount", d.principalAmount)
+                obj.put("paidAmount", d.paidAmount)
+                obj.put("currency", d.currency)
+                obj.put("createdAt", d.createdAt)
+                if (d.dueDateMillis != null) obj.put("dueDateMillis", d.dueDateMillis)
+                obj.put("note", d.note)
+                if (d.linkedAccountId != null) obj.put("linkedAccountId", d.linkedAccountId)
+                obj.put("isClosed", d.isClosed)
+                obj.put("reminderEnabled", d.reminderEnabled)
+                debtsArray.put(obj)
+            }
+            root.put("debts", debtsArray)
+
+            // 9. Custom Parser Rules
+            val customRules = database.customParserRuleDao().getAllRulesSync()
+            val rulesArray = JSONArray()
+            for (r in customRules) {
+                val obj = JSONObject()
+                obj.put("id", r.id)
+                obj.put("name", r.name)
+                obj.put("sourceFilter", r.sourceFilter)
+                obj.put("pattern", r.pattern)
+                obj.put("transactionType", r.transactionType)
+                if (r.targetAccountId != null) obj.put("targetAccountId", r.targetAccountId)
+                if (r.defaultCategoryId != null) obj.put("defaultCategoryId", r.defaultCategoryId)
+                obj.put("isEnabled", r.isEnabled)
+                obj.put("priority", r.priority)
+                obj.put("matchCount", r.matchCount)
+                obj.put("createdAt", r.createdAt)
+                rulesArray.put(obj)
+            }
+            root.put("custom_parser_rules", rulesArray)
 
             val jsonString = root.toString(2)
             val contentToWrite = if (!password.isNullOrBlank()) {
@@ -498,6 +544,66 @@ object BackupManager {
                 }
             }
 
+            // 8. Restore Debts
+            var debtsCount = 0
+            if (root.has("debts")) {
+                val arr = root.getJSONArray("debts")
+                val debtsList = mutableListOf<DebtEntity>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    debtsList.add(
+                        DebtEntity(
+                            id = obj.optLong("id", 0L),
+                            counterpartyName = obj.getString("counterpartyName"),
+                            counterpartyPhone = if (obj.has("counterpartyPhone") && !obj.isNull("counterpartyPhone")) obj.getString("counterpartyPhone") else null,
+                            direction = obj.getString("direction"),
+                            principalAmount = obj.getDouble("principalAmount"),
+                            paidAmount = obj.optDouble("paidAmount", 0.0),
+                            currency = obj.optString("currency", "KZT"),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                            dueDateMillis = if (obj.has("dueDateMillis") && !obj.isNull("dueDateMillis")) obj.getLong("dueDateMillis") else null,
+                            note = obj.optString("note", ""),
+                            linkedAccountId = if (obj.has("linkedAccountId") && !obj.isNull("linkedAccountId")) obj.getLong("linkedAccountId") else null,
+                            isClosed = obj.optBoolean("isClosed", false),
+                            reminderEnabled = obj.optBoolean("reminderEnabled", false)
+                        )
+                    )
+                }
+                if (debtsList.isNotEmpty()) {
+                    database.debtDao().insertDebts(debtsList)
+                    debtsCount = debtsList.size
+                }
+            }
+
+            // 9. Restore Custom Parser Rules
+            var rulesCount = 0
+            if (root.has("custom_parser_rules")) {
+                val arr = root.getJSONArray("custom_parser_rules")
+                val rulesList = mutableListOf<CustomParserRuleEntity>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    rulesList.add(
+                        CustomParserRuleEntity(
+                            id = obj.optLong("id", 0L),
+                            name = obj.getString("name"),
+                            sourceFilter = obj.optString("sourceFilter", obj.optString("packageFilter", "")),
+                            pattern = obj.getString("pattern"),
+                            transactionType = obj.optString("transactionType", obj.optString("defaultTransactionType", "EXPENSE")),
+                            targetAccountId = if (obj.has("targetAccountId") && !obj.isNull("targetAccountId")) obj.getLong("targetAccountId") else null,
+                            defaultCategoryId = if (obj.has("defaultCategoryId") && !obj.isNull("defaultCategoryId")) obj.getLong("defaultCategoryId") else null,
+                            isEnabled = obj.optBoolean("isEnabled", true),
+                            priority = obj.optInt("priority", 0),
+                            matchCount = obj.optInt("matchCount", 0),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+                if (rulesList.isNotEmpty()) {
+                    database.customParserRuleDao().insertRules(rulesList)
+                    rulesCount = rulesList.size
+                }
+            }
+
             Result.success(
                 BackupRestoreSummary(
                     accountsRestored = accountsList.size,
@@ -506,7 +612,9 @@ object BackupManager {
                     goalsRestored = goalsCount,
                     budgetsRestored = budgetsCount,
                     userName = restoredName,
-                    photoRestored = photoRestored
+                    photoRestored = photoRestored,
+                    debtsRestored = debtsCount,
+                    rulesRestored = rulesCount
                 )
             )
         } catch (e: Exception) {

@@ -23,7 +23,7 @@ object FiscalQrParser {
         val params = parseQueryString(queryString)
 
         val amountStr = params["s"] ?: params["sum"] ?: params["amount"]
-        val totalAmount = amountStr?.toDoubleOrNull()
+        val totalAmount = amountStr?.replace(',', '.')?.toDoubleOrNull()
 
         if (totalAmount != null && totalAmount > 0.0) {
             val dateStr = params["t"] ?: params["date"] ?: params["time"]

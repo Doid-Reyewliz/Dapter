@@ -1,8 +1,12 @@
-﻿package app.dapter.finance.presentation.components
+package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -90,6 +94,11 @@ fun WeeklyRhythmBarCard(
     val peakDay = remember(displayDays) { displayDays.maxByOrNull { it.expense } }
 
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    val barAnimProgress = remember { Animatable(0f) }
+    LaunchedEffect(displayDays) {
+        barAnimProgress.snapTo(0.15f)
+        barAnimProgress.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow))
+    }
     var isExpanded by rememberSaveable(key = "home_weekly_rhythm_expanded") { mutableStateOf(true) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 0f else -90f,
@@ -235,7 +244,7 @@ fun WeeklyRhythmBarCard(
                         )
 
                         // 2b. Active Spending Bar (Fill from bottom)
-                        val rawRatio = if (maxExpense > 0) (day.expense / maxExpense).toFloat() else 0f
+                        val rawRatio = if (maxExpense > 0) ((day.expense / maxExpense).toFloat() * barAnimProgress.value) else 0f
                         val barHeight = if (day.expense > 0) {
                             (rawRatio * (chartHeight * 0.88f)).coerceAtLeast(8.dp.toPx())
                         } else 0f

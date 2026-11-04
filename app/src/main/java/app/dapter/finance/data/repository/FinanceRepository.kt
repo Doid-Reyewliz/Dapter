@@ -1,8 +1,10 @@
-﻿package app.dapter.finance.data.repository
+package app.dapter.finance.data.repository
 
 import app.dapter.finance.data.local.dao.AccountDao
 import app.dapter.finance.data.local.dao.BudgetDao
 import app.dapter.finance.data.local.dao.CategoryDao
+import app.dapter.finance.data.local.dao.CustomParserRuleDao
+import app.dapter.finance.data.local.dao.DebtDao
 import app.dapter.finance.data.local.dao.GoalDao
 import app.dapter.finance.data.local.dao.ImpulseCooldownDao
 import app.dapter.finance.data.local.dao.P2PRuleDao
@@ -13,6 +15,8 @@ import app.dapter.finance.data.local.dao.UserSettingsDao
 import app.dapter.finance.data.local.entity.AccountEntity
 import app.dapter.finance.data.local.entity.BudgetEntity
 import app.dapter.finance.data.local.entity.CategoryEntity
+import app.dapter.finance.data.local.entity.CustomParserRuleEntity
+import app.dapter.finance.data.local.entity.DebtEntity
 import app.dapter.finance.data.local.entity.GoalEntity
 import app.dapter.finance.data.local.entity.ImpulseCooldownEntity
 import app.dapter.finance.data.local.entity.P2PRuleEntity
@@ -23,6 +27,7 @@ import app.dapter.finance.data.local.entity.UserSettingsEntity
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Budget
 import app.dapter.finance.domain.model.Category
+import app.dapter.finance.domain.model.Debt
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.ImpulseCooldown
 import app.dapter.finance.domain.model.P2PRule
@@ -31,6 +36,7 @@ import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 class FinanceRepository(
@@ -43,7 +49,9 @@ class FinanceRepository(
     private val userSettingsDao: UserSettingsDao,
     private val goalDao: GoalDao,
     private val p2pRuleDao: P2PRuleDao? = null,
-    private val impulseCooldownDao: ImpulseCooldownDao? = null
+    private val impulseCooldownDao: ImpulseCooldownDao? = null,
+    private val debtDao: DebtDao? = null,
+    private val customParserRuleDao: CustomParserRuleDao? = null
 ) {
     // Accounts
     val allAccounts: Flow<List<Account>> = accountDao.getAllAccounts().map { entities ->
@@ -468,6 +476,73 @@ class FinanceRepository(
         transactionDao.clearSplitChildren(parentId)
     }
 
+    // Debts
+    val allDebts: Flow<List<Debt>> = debtDao?.getAllDebts()?.map { entities ->
+        entities.map { it.toDomain() }
+    } ?: flowOf(emptyList())
+
+    suspend fun getAllDebtsSync(): List<Debt> =
+        debtDao?.getAllDebtsSync()?.map { it.toDomain() } ?: emptyList()
+
+    suspend fun getDebtById(id: Long): Debt? =
+        debtDao?.getDebtById(id)?.toDomain()
+
+    suspend fun addDebt(debt: Debt): Long =
+        debtDao?.insertDebt(DebtEntity.fromDomain(debt)) ?: 0L
+
+    suspend fun insertDebts(debts: List<Debt>): List<Long> =
+        debtDao?.insertDebts(debts.map { DebtEntity.fromDomain(it) }) ?: emptyList()
+
+    suspend fun updateDebt(debt: Debt) {
+        debtDao?.updateDebt(DebtEntity.fromDomain(debt))
+    }
+
+    suspend fun deleteDebtById(id: Long) {
+        debtDao?.deleteDebtById(id)
+    }
+
+    suspend fun deleteAllDebts() {
+        debtDao?.deleteAllDebts()
+    }
+
+    // Custom Parser Rules
+    val allRules: Flow<List<CustomParserRuleEntity>> =
+        customParserRuleDao?.getAllRules() ?: flowOf(emptyList())
+
+    suspend fun getAllRulesSync(): List<CustomParserRuleEntity> =
+        customParserRuleDao?.getAllRulesSync() ?: emptyList()
+
+    val activeRules: Flow<List<CustomParserRuleEntity>> =
+        customParserRuleDao?.getActiveRules() ?: flowOf(emptyList())
+
+    suspend fun getActiveRulesSync(): List<CustomParserRuleEntity> =
+        customParserRuleDao?.getActiveRulesSync() ?: emptyList()
+
+    suspend fun getRuleById(id: Long): CustomParserRuleEntity? =
+        customParserRuleDao?.getRuleById(id)
+
+    suspend fun insertRule(rule: CustomParserRuleEntity): Long =
+        customParserRuleDao?.insertRule(rule) ?: 0L
+
+    suspend fun insertRules(rules: List<CustomParserRuleEntity>): List<Long> =
+        customParserRuleDao?.insertRules(rules) ?: emptyList()
+
+    suspend fun updateRule(rule: CustomParserRuleEntity) {
+        customParserRuleDao?.updateRule(rule)
+    }
+
+    suspend fun deleteRuleById(id: Long) {
+        customParserRuleDao?.deleteRuleById(id)
+    }
+
+    suspend fun deleteAllRules() {
+        customParserRuleDao?.deleteAllRules()
+    }
+
+    suspend fun incrementRuleMatchCount(id: Long) {
+        customParserRuleDao?.incrementMatchCount(id)
+    }
+
     // Complete Offline Wipe (Zero telemetry, 100% device local)
     // Categories are preserved as schema and classification rules (do not delete on wipe)
     suspend fun deleteAllData() {
@@ -479,5 +554,7 @@ class FinanceRepository(
         userSettingsDao.clearSettings()
         p2pRuleDao?.deleteAllRules()
         impulseCooldownDao?.deleteAllCooldowns()
+        debtDao?.deleteAllDebts()
+        customParserRuleDao?.deleteAllRules()
     }
 }

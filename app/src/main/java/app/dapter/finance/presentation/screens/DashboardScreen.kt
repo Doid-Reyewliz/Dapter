@@ -1,4 +1,4 @@
-﻿package app.dapter.finance.presentation.screens
+package app.dapter.finance.presentation.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -75,6 +75,8 @@ import app.dapter.finance.presentation.components.HomeBalanceHeroCard
 import app.dapter.finance.presentation.components.M3LinearLoadingIndicator
 import app.dapter.finance.presentation.components.NetCashFlowHeroBento
 import app.dapter.finance.presentation.components.ProfileAvatarButton
+import app.dapter.finance.domain.heuristics.SubscriptionCalendarEngine
+import app.dapter.finance.presentation.components.UpcomingBillsRadarCard
 import app.dapter.finance.presentation.components.WeeklyRhythmBarCard
 import app.dapter.finance.presentation.components.calculateCurrentWeekDays
 import app.dapter.finance.presentation.components.formatCurrencyAmount
@@ -141,6 +143,9 @@ fun DashboardScreen(
     val accountMap = remember(state.accounts) { state.accounts.associateBy { it.id } }
     val currentMonthDistribution = remember(state.transactions, state.categories, state.currentMonthKey) {
         state.getDistributionForMonth(state.currentMonthKey)
+    }
+    val upcomingBills = remember(state.recurringRules, state.debts) {
+        SubscriptionCalendarEngine.getUpcomingBills(state.recurringRules, state.debts)
     }
     val displayList = remember(state.transactions) {
         state.transactions.filter { it.splitParentId == null }.take(8)
@@ -242,6 +247,16 @@ fun DashboardScreen(
                         },
                         cardShape = CardShape
                     )
+                }
+
+                // Upcoming Bills Radar (7-day horizon)
+                if (upcomingBills.isNotEmpty()) {
+                    item {
+                        UpcomingBillsRadarCard(
+                            upcomingBills = upcomingBills,
+                            onOpenCalendarClick = { onNavigateTab(NavTab.BUDGETS) }
+                        )
+                    }
                 }
 
                 // Feature 2: Split & Refund Matching Banner

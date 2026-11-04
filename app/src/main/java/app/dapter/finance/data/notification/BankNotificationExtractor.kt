@@ -1,7 +1,9 @@
-﻿package app.dapter.finance.data.notification
+package app.dapter.finance.data.notification
 
+import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.domain.model.BankBrand
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.domain.parser.CustomRuleEngine
 
 data class ParsedNotificationResult(
     val bankBrand: BankBrand,
@@ -77,16 +79,20 @@ object BankNotificationExtractor {
     fun isMonitoredPackage(packageName: String): Boolean {
         if (MONITORED_PACKAGES.containsKey(packageName)) return true
         val lower = packageName.lowercase()
-        return lower.contains("freedom") || lower.contains("ffin") ||
-                lower.contains("kaspi") ||
-                lower.contains("halyk") || lower.contains("homebank") ||
-                lower.contains("forte") ||
-                lower.contains("bereke") ||
-                lower.contains("bcc") || lower.contains("starbanking") ||
-                lower.contains("jusan") || lower.contains("jysan") ||
-                lower.contains("eubank") || lower.contains("smartbank") ||
-                lower.contains("homecredit") ||
-                lower.contains("simply")
+        if (lower.contains("freedom") || lower.contains("ffin") ||
+            lower.contains("kaspi") ||
+            lower.contains("halyk") || lower.contains("homebank") ||
+            lower.contains("forte") ||
+            lower.contains("bereke") ||
+            lower.contains("bcc") || lower.contains("starbanking") ||
+            lower.contains("jusan") || lower.contains("jysan") ||
+            lower.contains("eubank") || lower.contains("smartbank") ||
+            lower.contains("homecredit") ||
+            lower.contains("simply")
+        ) return true
+
+        val rules = CustomRuleEngine.getActiveRules()
+        return rules.any { it.packageFilter.isBlank() || lower.contains(it.packageFilter.lowercase().trim()) }
     }
 
     fun getBankBrandForPackage(packageName: String): BankBrand {
@@ -190,24 +196,45 @@ object BankNotificationExtractor {
     fun parseNotification(
         packageName: String,
         title: String?,
-        text: String?
+        text: String?,
+        activeCustomRules: List<CustomParserRuleEntity> = CustomRuleEngine.getActiveRules(),
+        onRuleMatched: ((CustomParserRuleEntity) -> Unit)? = null
     ): ParsedNotificationResult? {
         val bank = getBankBrandForPackage(packageName)
-        return parseNotificationInternal(title, text, bank)
+        return parseNotificationInternal(
+            title = title,
+            text = text,
+            forcedBrand = bank,
+            packageName = packageName,
+            activeCustomRules = activeCustomRules,
+            onRuleMatched = onRuleMatched
+        )
     }
 
     fun parseNotificationText(
         fullText: String,
         forcedBrand: BankBrand = BankBrand.KASPI,
-        titleHint: String? = null
+        titleHint: String? = null,
+        activeCustomRules: List<CustomParserRuleEntity> = CustomRuleEngine.getActiveRules(),
+        onRuleMatched: ((CustomParserRuleEntity) -> Unit)? = null
     ): ParsedNotificationResult? {
-        return parseNotificationInternal(titleHint, fullText, forcedBrand)
+        return parseNotificationInternal(
+            title = titleHint,
+            text = fullText,
+            forcedBrand = forcedBrand,
+            packageName = null,
+            activeCustomRules = activeCustomRules,
+            onRuleMatched = onRuleMatched
+        )
     }
 
     fun parseNotificationInternal(
         title: String?,
         text: String?,
-        forcedBrand: BankBrand
+        forcedBrand: BankBrand,
+        packageName: String? = null,
+        activeCustomRules: List<CustomParserRuleEntity> = CustomRuleEngine.getActiveRules(),
+        onRuleMatched: ((CustomParserRuleEntity) -> Unit)? = null
     ): ParsedNotificationResult? {
         var actualTitle = title?.trim() ?: ""
         var actualText = text?.trim() ?: ""
@@ -215,6 +242,44 @@ object BankNotificationExtractor {
         // Discard invoices / bill issuances (they are not completed transactions)
         if (isBillIssued(actualTitle, actualText)) {
             return null
+        }
+
+        // STEP 0: Priority Custom Parser Rules Evaluation
+        if (activeCustomRules.isNotEmpty()) {
+            val combined = if (actualTitle.isNotBlank() && actualText.isNotBlank()) {
+                "$actualTitle\n$actualText"
+            } else {
+                actualTitle.ifBlank { actualText }
+            }
+
+            val matchingRules = activeCustomRules
+                .filter { it.isEnabled }
+                .filter { rule ->
+                    if (rule.packageFilter.isBlank()) true
+                    else if (packageName != null) packageName.contains(rule.packageFilter.trim(), ignoreCase = true)
+                    else true
+                }
+                .sortedWith(compareByDescending<CustomParserRuleEntity> { it.priority }.thenBy { it.id })
+
+            for (rule in matchingRules) {
+                val customResult = CustomRuleEngine.evaluateRule(
+                    rule = rule,
+                    text = combined,
+                    bankBrand = forcedBrand
+                )
+                if (customResult != null) {
+                    val signature = "CUSTOM_${rule.id}_${customResult.amount}_${customResult.type.name}_${customResult.merchant.lowercase().take(12)}"
+                    if (isDuplicate(signature)) {
+                        return null
+                    }
+                    if (onRuleMatched != null) {
+                        onRuleMatched.invoke(rule)
+                    } else {
+                        CustomRuleEngine.notifyRuleMatched(rule)
+                    }
+                    return customResult
+                }
+            }
         }
 
         // If title is missing but text has multiple lines, inspect first line as potential title
@@ -599,7 +664,7 @@ object BankNotificationExtractor {
         )
     }
 
-    private fun guessCategory(merchant: String, fullText: String, type: TransactionType): Long {
+    fun guessCategory(merchant: String, fullText: String, type: TransactionType): Long {
         if (type == TransactionType.TRANSFER) return 9L // Transfers (Category 9)
         val cleanMerchant = merchant.removePrefix("Отмена:").trim()
         val text = "${cleanMerchant.lowercase()} ${fullText.lowercase()}"
@@ -661,4 +726,7 @@ object BankNotificationExtractor {
 
         return if (type == TransactionType.INCOME) 10L else 4L
     }
+
+    fun guessCategoryPublic(merchant: String, fullText: String, type: TransactionType): Long =
+        guessCategory(merchant, fullText, type)
 }

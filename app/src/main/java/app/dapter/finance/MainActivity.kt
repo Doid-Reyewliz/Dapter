@@ -3,6 +3,11 @@ package app.dapter.finance
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import app.dapter.finance.presentation.navigation.M3ExpressiveTransitions
+import app.dapter.finance.presentation.navigation.NavRoutes
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -268,32 +273,50 @@ fun MainAppContent(viewModel: MainViewModel) {
             }
     }
 
-    // Programmatic navigation to tab (e.g. from BackHandler, bottom nav, or button clicks)
+    // Programmatic navigation to tab with M3 Expressive spring animation
     LaunchedEffect(state.currentTab) {
         val targetIndex = primaryTabs.indexOf(state.currentTab)
         if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
-            pagerState.scrollToPage(targetIndex)
+            pagerState.animateScrollToPage(
+                page = targetIndex,
+                animationSpec = spring(
+                    dampingRatio = 0.82f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
         }
     }
 
-    // Predictive back handler for smooth navigation
-    BackHandler(enabled = state.selectedDetailTransaction != null || state.currentTab != NavTab.DASHBOARD || isFullScreenSecondary) {
-        when {
-            state.selectedDetailTransaction != null -> {
-                viewModel.selectDetailTransaction(null)
+    var predictiveBackProgress by remember { mutableStateOf(0f) }
+
+    // Predictive back handler with real-time gesture scrubbing preview
+    PredictiveBackHandler(
+        enabled = state.selectedDetailTransaction != null || state.currentTab != NavTab.DASHBOARD || isFullScreenSecondary
+    ) { progress ->
+        try {
+            progress.collect { backEvent ->
+                predictiveBackProgress = backEvent.progress.coerceIn(0f, 1f)
             }
-            state.currentTab == NavTab.ADD_TRANSACTION -> {
-                viewModel.selectTab(previousTab)
+            predictiveBackProgress = 0f
+            when {
+                state.selectedDetailTransaction != null -> {
+                    viewModel.selectDetailTransaction(null)
+                }
+                state.currentTab == NavTab.ADD_TRANSACTION -> {
+                    viewModel.selectTab(previousTab)
+                }
+                state.currentTab == NavTab.SETTINGS -> {
+                    viewModel.selectTab(previousTab)
+                }
+                state.currentTab in listOf(NavTab.CATEGORIES, NavTab.BANKS, NavTab.PARSER_RULES, NavTab.DEBTS, NavTab.RECEIPT_SCANNER) -> {
+                    viewModel.selectTab(NavTab.SETTINGS)
+                }
+                state.currentTab != NavTab.DASHBOARD -> {
+                    viewModel.selectTab(NavTab.DASHBOARD)
+                }
             }
-            state.currentTab == NavTab.SETTINGS -> {
-                viewModel.selectTab(previousTab)
-            }
-            state.currentTab in listOf(NavTab.CATEGORIES, NavTab.BANKS, NavTab.PARSER_RULES, NavTab.DEBTS, NavTab.RECEIPT_SCANNER) -> {
-                viewModel.selectTab(NavTab.SETTINGS)
-            }
-            state.currentTab != NavTab.DASHBOARD -> {
-                viewModel.selectTab(NavTab.DASHBOARD)
-            }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            predictiveBackProgress = 0f
         }
     }
 
@@ -455,6 +478,12 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onProfileAvatarClick = {
                             previousTab = NavTab.BUDGETS
                             viewModel.selectTab(NavTab.SETTINGS)
+                        },
+                        onScheduleOnDayClick = { day ->
+                            viewModel.toggleAddRecurringDialog(true, day)
+                        },
+                        onAddDetectedSubscription = { sub ->
+                            viewModel.addDetectedSubscriptionToCalendar(sub)
                         }
                     )
 
@@ -462,16 +491,41 @@ fun MainAppContent(viewModel: MainViewModel) {
                 }
             }
 
-            // Overlay for secondary full-screen tabs (Settings, Banks, Categories, etc.)
+            // Overlay for secondary full-screen tabs with M3 Expressive directional transitions
             AnimatedVisibility(
                 visible = isFullScreenSecondary,
-                enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200)),
-                exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.98f, animationSpec = tween(160)),
+                enter = M3ExpressiveTransitions.resolveEnterTransition(
+                    fromRoute = NavRoutes.fromNavTab(previousTab).route,
+                    toRoute = NavRoutes.fromNavTab(state.currentTab).route
+                ),
+                exit = M3ExpressiveTransitions.resolveExitTransition(
+                    fromRoute = NavRoutes.fromNavTab(state.currentTab).route,
+                    toRoute = NavRoutes.fromNavTab(previousTab).route
+                ),
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        val p = predictiveBackProgress
+                        val s = 1f - (0.08f * p)
+                        scaleX = s
+                        scaleY = s
+                        translationX = p * 36.dp.toPx()
+                        alpha = 1f - (0.20f * p)
+                    }
                     .background(MaterialTheme.colorScheme.background)
             ) {
-                when (state.currentTab) {
+                AnimatedContent(
+                    targetState = state.currentTab,
+                    transitionSpec = {
+                        val fromR = NavRoutes.fromNavTab(initialState).route
+                        val toR = NavRoutes.fromNavTab(targetState).route
+                        M3ExpressiveTransitions.resolveEnterTransition(fromR, toR)
+                            .togetherWith(M3ExpressiveTransitions.resolveExitTransition(fromR, toR))
+                    },
+                    label = "secondary_screen_expressive_transition",
+                    modifier = Modifier.fillMaxSize()
+                ) { targetSecondaryTab ->
+                when (targetSecondaryTab) {
                     NavTab.SETTINGS -> SettingsScreen(
                         state = state,
                         onBack = { viewModel.selectTab(previousTab) },
@@ -532,12 +586,22 @@ fun MainAppContent(viewModel: MainViewModel) {
                     )
 
                     NavTab.PARSER_RULES -> app.dapter.finance.presentation.screens.ParserRulesScreen(
-                        onBack = { viewModel.selectTab(NavTab.SETTINGS) }
+                        onBack = { viewModel.selectTab(NavTab.SETTINGS) },
+                        state = state,
+                        rules = state.customParserRules,
+                        onAddRule = { rule -> viewModel.addCustomRule(rule) },
+                        onUpdateRule = { rule -> viewModel.updateCustomRule(rule) },
+                        onDeleteRule = { id -> viewModel.deleteCustomRule(id) },
+                        onToggleRuleActive = { rule, isEnabled -> viewModel.toggleCustomRuleActive(rule, isEnabled) }
                     )
 
                     NavTab.DEBTS -> app.dapter.finance.presentation.screens.DebtsScreen(
                         state = state,
                         onBack = { viewModel.selectTab(NavTab.SETTINGS) },
+                        initialDebts = state.debts,
+                        onAddDebt = { debt -> viewModel.addDebt(debt) },
+                        onRepayDebt = { debt, amount, accountId -> viewModel.repayDebt(debt, amount, accountId) },
+                        onSettleDebt = { debt, accountId -> viewModel.settleDebt(debt, accountId) },
                         onAddTransaction = { tx ->
                             viewModel.addTransaction(
                                 accountId = tx.accountId,
@@ -621,6 +685,7 @@ fun MainAppContent(viewModel: MainViewModel) {
                     )
 
                     else -> Unit
+                }
                 }
             }
 
@@ -811,6 +876,10 @@ fun MainAppContent(viewModel: MainViewModel) {
             onDismiss = { viewModel.toggleAddRecurringDialog(false) },
             onConfirm = { accId, title, amount, freq, catId ->
                 viewModel.addRecurringRule(accId, title, amount, freq, catId)
+            },
+            initialDayOfMonth = state.recurringDialogInitialDayOfMonth,
+            onConfirmWithSchedule = { accId, title, amount, freq, catId, nextDueMillis, isAutoRecord ->
+                viewModel.addRecurringRule(accId, title, amount, freq, catId, nextDueMillis, isAutoRecord)
             }
         )
     }

@@ -13,7 +13,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -216,14 +221,28 @@ fun ActivityTransactionCard(
         MaterialTheme.colorScheme.surfaceContainer
     }
 
+    val txInteractionSource = remember { MutableInteractionSource() }
+    val isTxPressed by txInteractionSource.collectIsPressedAsState()
+    val txPressScale by animateFloatAsState(
+        targetValue = if (isTxPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "tx_card_press_scale"
+    )
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = cardBg,
         border = BorderStroke(1.dp, cardBorder),
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = txPressScale
+                scaleY = txPressScale
+            }
             .testTag("transaction_item_${tx.id}")
             .combinedClickable(
+                interactionSource = txInteractionSource,
+                indication = null,
                 onClick = {
                     tactile.onClick()
                     if (isSelectionMode) {

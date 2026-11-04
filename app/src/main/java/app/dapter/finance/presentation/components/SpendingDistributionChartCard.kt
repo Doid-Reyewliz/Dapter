@@ -1,6 +1,9 @@
-﻿package app.dapter.finance.presentation.components
+package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -36,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -292,6 +296,23 @@ fun SpendingDistributionChartCard(
                     )
                 }
             } else {
+                val sweepProgress = remember { Animatable(1f) }
+                var hasRenderedInitialDonut by remember { mutableStateOf(false) }
+                LaunchedEffect(displayItems, distributionMode, selectedCategoryId) {
+                    if (hasRenderedInitialDonut) {
+                        sweepProgress.snapTo(0.25f)
+                        sweepProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.72f,
+                                stiffness = Spring.StiffnessLow
+                            )
+                        )
+                    } else {
+                        hasRenderedInitialDonut = true
+                    }
+                }
+
                 // Interactive Donut Chart & Center Summary
                 Box(
                     modifier = Modifier
@@ -306,6 +327,7 @@ fun SpendingDistributionChartCard(
                         val arcSize = Size(diameter, diameter)
 
                         var startAngle = -90f
+                        val prog = sweepProgress.value
 
                         displayItems.forEachIndexed { index, item ->
                             val isSelected = if (distributionMode == DistributionMode.CATEGORIES) {
@@ -321,7 +343,7 @@ fun SpendingDistributionChartCard(
 
                             val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
 
-                            val sweepAngle = (item.percentage / 100f) * 360f
+                            val sweepAngle = (item.percentage / 100f) * 360f * prog
                             val gap = if (displayItems.size > 1) 3f else 0f
                             val actualSweep = (sweepAngle - gap).coerceAtLeast(1f)
 
@@ -366,8 +388,8 @@ fun SpendingDistributionChartCard(
                                 )
                             }
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = formatKzt(selectedDisplayItem.amount),
+                            AnimatedKztAmount(
+                                amount = selectedDisplayItem.amount,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -387,8 +409,8 @@ fun SpendingDistributionChartCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = formatKzt(totalExpense),
+                            AnimatedKztAmount(
+                                amount = totalExpense,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = ExpenseRose
                             )

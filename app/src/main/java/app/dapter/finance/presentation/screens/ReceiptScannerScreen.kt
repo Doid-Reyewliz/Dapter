@@ -54,11 +54,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -69,9 +71,14 @@ import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.parser.CategoryClassifier
+import app.dapter.finance.domain.parser.DefaultReceiptImageAnalyzer
 import app.dapter.finance.domain.parser.FiscalQrParser
+import app.dapter.finance.domain.parser.ImageCaptureSource
+import app.dapter.finance.domain.parser.ReceiptAnalysisResult
+import app.dapter.finance.domain.parser.ReceiptImageAnalyzer
 import app.dapter.finance.domain.util.MoneyMath
 import app.dapter.finance.presentation.viewmodel.MainUiState
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -90,8 +97,12 @@ data class ReceiptLineItem(
 fun ReceiptScannerScreen(
     state: MainUiState,
     onBack: () -> Unit,
-    onSaveTransaction: (Transaction) -> Unit = {}
+    onSaveTransaction: (Transaction) -> Unit = {},
+    analyzer: ReceiptImageAnalyzer = remember { DefaultReceiptImageAnalyzer() }
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var rawInput by rememberSaveable { mutableStateOf("") }
     var merchant by rememberSaveable { mutableStateOf("Чек покупки") }
     var amountText by rememberSaveable { mutableStateOf("") }
@@ -188,16 +199,39 @@ fun ReceiptScannerScreen(
         }
     }
 
+    val handleResult: (ReceiptAnalysisResult) -> Unit = { result ->
+        if (result.fiscalQr != null) {
+            val payload = result.qrPayload ?: result.rawText
+            rawInput = payload
+            parseInput(payload)
+            val fq = result.fiscalQr
+            if (fq.totalAmount > 0.0) {
+                amountText = if (fq.totalAmount % 1.0 == 0.0) fq.totalAmount.toLong().toString() else fq.totalAmount.toString()
+            }
+            if (fq.timestamp > 0L) {
+                parsedTimestamp = fq.timestamp
+            }
+            if (!fq.fiscalSign.isNullOrBlank()) {
+                fiscalSign = fq.fiscalSign
+            }
+            if (merchant.isBlank() || merchant == "Чек покупки") {
+                merchant = "Фискальный чек"
+            }
+        } else {
+            rawInput = result.rawText
+            parseInput(result.rawText)
+        }
+    }
+
     // Camera launcher
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
         if (bitmap != null) {
             captureStatus = "Чек сфотографирован"
-            if (rawInput.isBlank()) {
-                val demoText = "ТОО «Magnum Cash&Carry»\nМолоко 3.2% 580.00\nХлеб нарезной 240.00\nШоколад Казахстан 750.00\nИТОГО: 1570.00"
-                rawInput = demoText
-                parseInput(demoText)
+            scope.launch {
+                val result = analyzer.analyzeBitmap(bitmap, ImageCaptureSource.CAMERA)
+                handleResult(result)
             }
         }
     }
@@ -208,13 +242,13 @@ fun ReceiptScannerScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             captureStatus = "Чек загружен из галереи"
-            if (rawInput.isBlank()) {
-                val demoText = "https://consumer.oofd.kz?t=20261018T133000&s=4250.00&fn=99990001&fp=68412589"
-                rawInput = demoText
-                parseInput(demoText)
+            scope.launch {
+                val result = analyzer.analyzeUri(context, uri, ImageCaptureSource.GALLERY)
+                handleResult(result)
             }
         }
     }
+
 
     val dateFormat = remember { SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag("ru")) }
 
