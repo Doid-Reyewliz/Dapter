@@ -33,7 +33,7 @@ val DarkColorScheme = darkColorScheme(
     outline = OutlineDark,
     outlineVariant = OutlineVariantDark,
     error = ExpenseRoseDark,
-    onError = Color(0xFF690005),
+    onError = Color(0xFF4C0519),
     errorContainer = SoftPeachDark,
     onErrorContainer = SoftPeach,
     surfaceContainerLowest = SurfaceContainerLowestDark,
@@ -95,7 +95,7 @@ val AdaptiveDynamicDarkColorScheme = darkColorScheme(
     outline = DynamicOutlineDark,
     outlineVariant = DynamicOutlineVariantDark,
     error = ExpenseRoseDark,
-    onError = Color(0xFF690005),
+    onError = Color(0xFF4C0519),
     errorContainer = SoftPeachDark,
     onErrorContainer = SoftPeach,
     surfaceContainerLowest = DynamicSurfaceContainerLowestDark,
@@ -163,6 +163,18 @@ val MaterialTheme.heroContainerColor: Color
 val MaterialTheme.heroOnContainerColor: Color
     @Composable
     get() = MaterialTheme.colorScheme.onPrimaryContainer
+
+val MaterialTheme.brandBlue: Color
+    @Composable
+    get() = DapterBlue
+
+val MaterialTheme.brandViolet: Color
+    @Composable
+    get() = DapterViolet
+
+val MaterialTheme.brandCyan: Color
+    @Composable
+    get() = DapterCyan
 
 @Composable
 fun DapterTheme(

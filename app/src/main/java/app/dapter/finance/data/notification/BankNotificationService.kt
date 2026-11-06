@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 
 object BankNotificationBus {
     private val _incomingNotifications = MutableSharedFlow<ParsedNotificationResult>(extraBufferCapacity = 64)
@@ -50,6 +51,13 @@ class BankNotificationListenerService : NotificationListenerService() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
             requestRebind(android.content.ComponentName(this, BankNotificationListenerService::class.java))
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        Log.d("DapterNotification", "BankNotificationListenerService destroyed, cancelling coroutine scope")
+        BankNotificationBus.setConnected(false)
+        scope.cancel()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

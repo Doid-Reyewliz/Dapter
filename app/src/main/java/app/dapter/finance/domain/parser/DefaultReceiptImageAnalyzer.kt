@@ -166,14 +166,21 @@ class DefaultReceiptImageAnalyzer : ReceiptImageAnalyzer {
     }
 
     private fun runMlKitOcr(bitmap: Bitmap): String? {
+        var recognizer: com.google.mlkit.vision.text.TextRecognizer? = null
         return try {
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             val image = InputImage.fromBitmap(bitmap, 0)
             val task = recognizer.process(image)
             val visionText = Tasks.await(task, 2, TimeUnit.SECONDS)
             visionText?.text?.takeIf { it.isNotBlank() }
         } catch (_: Throwable) {
             null
+        } finally {
+            try {
+                recognizer?.close()
+            } catch (_: Throwable) {
+                // Ignore close errors to prevent masking analysis result
+            }
         }
     }
 

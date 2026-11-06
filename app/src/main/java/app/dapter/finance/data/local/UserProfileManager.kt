@@ -1,4 +1,4 @@
-﻿package app.dapter.finance.data.local
+package app.dapter.finance.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -31,7 +31,8 @@ data class UserProfile(
     val roundUpTargetGoalId: Long? = null,
     val virtualRoundUpSaved: Double = 0.0,
     val totalImpulseSaved: Double = 0.0,
-    val lastCashReconciledTime: Long = 0L
+    val lastCashReconciledTime: Long = 0L,
+    val showNavLabels: Boolean = true
 )
 
 class UserProfileManager(
@@ -80,7 +81,8 @@ class UserProfileManager(
                         roundUpTargetGoalId = entity.roundUpTargetGoalId,
                         virtualRoundUpSaved = entity.virtualRoundUpSaved,
                         totalImpulseSaved = entity.totalImpulseSaved,
-                        lastCashReconciledTime = entity.lastCashReconciledTime
+                        lastCashReconciledTime = entity.lastCashReconciledTime,
+                        showNavLabels = prefs.getBoolean("show_nav_labels", true)
                     )
                     _profileFlow.value = roomProfile
 
@@ -136,7 +138,8 @@ class UserProfileManager(
             roundUpTargetGoalId = if (prefs.contains("round_up_target_goal_id")) prefs.getLong("round_up_target_goal_id", -1L).takeIf { it != -1L } else null,
             virtualRoundUpSaved = prefs.getFloat("virtual_round_up_saved", 0f).toDouble(),
             totalImpulseSaved = prefs.getFloat("total_impulse_saved", 0f).toDouble(),
-            lastCashReconciledTime = prefs.getLong("last_cash_reconciled_time", 0L)
+            lastCashReconciledTime = prefs.getLong("last_cash_reconciled_time", 0L),
+            showNavLabels = prefs.getBoolean("show_nav_labels", true)
         )
     }
 
@@ -433,5 +436,11 @@ class UserProfileManager(
         val updated = _profileFlow.value.copy(lastCashReconciledTime = time)
         _profileFlow.value = updated
         persistToRoom(updated)
+    }
+
+    fun setShowNavLabels(enabled: Boolean) {
+        prefs.edit().putBoolean("show_nav_labels", enabled).apply()
+        val updated = _profileFlow.value.copy(showNavLabels = enabled)
+        _profileFlow.value = updated
     }
 }

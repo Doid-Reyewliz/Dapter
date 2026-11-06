@@ -2,6 +2,7 @@ package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -156,20 +157,34 @@ fun DailySpendingHabitsChartCard(
         }
     }
 
-    // Animation progress on range or mode change
-    var animTrigger by remember { mutableFloatStateOf(0f) }
+    // Animation progress with explicit snap and spring restart
+    val chartProgress = remember { Animatable(0f) }
     LaunchedEffect(spendingRange, rechartsMode) {
-        animTrigger = 0f
-        animTrigger = 1f
+        chartProgress.snapTo(0f)
+        chartProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.72f,
+                stiffness = Spring.StiffnessLow
+            )
+        )
     }
-    val chartProgress by animateFloatAsState(
-        targetValue = animTrigger,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "chartProgress"
-    )
+
+    // Hoisted DrawScope resources for zero allocation per render frame
+    val gridDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
+    val avgDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+    val cursorDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
+
+    val strokePath = remember { Path() }
+    val fillPath = remember { Path() }
+
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val splineStroke = remember(density) {
+        Stroke(
+            width = with(density) { 2.5.dp.toPx() },
+            cap = StrokeCap.Round
+        )
+    }
 
     BentoCard(
         modifier = modifier
@@ -372,6 +387,7 @@ fun DailySpendingHabitsChartCard(
                 ) {
                     if (visibleDays.isEmpty()) return@Canvas
 
+                    val currentProgress = chartProgress.value
                     val chartWidth = size.width
                     val chartHeight = size.height - 24.dp.toPx() // bottom space for labels
                     val count = visibleDays.size
@@ -379,7 +395,6 @@ fun DailySpendingHabitsChartCard(
 
                     // 1. Recharts Cartesian Grid (horizontal dashed lines)
                     val gridLines = 4
-                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
                     for (i in 0..gridLines) {
                         val y = chartHeight * (i.toFloat() / gridLines)
                         drawLine(
@@ -387,14 +402,13 @@ fun DailySpendingHabitsChartCard(
                             start = Offset(0f, y),
                             end = Offset(chartWidth, y),
                             strokeWidth = 1.dp.toPx(),
-                            pathEffect = dashEffect
+                            pathEffect = gridDashEffect
                         )
                     }
 
                     // 2. Recharts Reference Line (Average Spend)
-                    val avgY = (chartHeight - (avgExpense / maxExpense * chartHeight * chartProgress).toFloat())
+                    val avgY = (chartHeight - (avgExpense / maxExpense * chartHeight * currentProgress).toFloat())
                         .coerceIn(4f, chartHeight)
-                    val avgDashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
                     drawLine(
                         color = tertiaryColor.copy(alpha = 0.85f),
                         start = Offset(0f, avgY),
@@ -407,14 +421,14 @@ fun DailySpendingHabitsChartCard(
                     val points = visibleDays.mapIndexed { idx, day ->
                         val x = idx * dayStep + (dayStep / 2f)
                         val ratio = (day.expense / maxExpense).toFloat()
-                        val y = (chartHeight - (ratio * chartHeight * chartProgress)).coerceIn(4f, chartHeight)
+                        val y = (chartHeight - (ratio * chartHeight * currentProgress)).coerceIn(4f, chartHeight)
                         Offset(x, y)
                     }
 
                     if (rechartsMode == RechartsMode.AREA) {
                         // Recharts Area Chart: Cubic Bezier spline + vertical gradient fill
-                        val strokePath = Path()
-                        val fillPath = Path()
+                        strokePath.reset()
+                        fillPath.reset()
 
                         points.forEachIndexed { idx, pt ->
                             if (idx == 0) {
@@ -449,14 +463,11 @@ fun DailySpendingHabitsChartCard(
                                 )
                             )
 
-                            // Stroke spline
+                            // Stroke spline using hoisted Stroke
                             drawPath(
                                 path = strokePath,
                                 color = primaryColor,
-                                style = Stroke(
-                                    width = 2.5.dp.toPx(),
-                                    cap = StrokeCap.Round
-                                )
+                                style = splineStroke
                             )
                         }
 
@@ -512,7 +523,7 @@ fun DailySpendingHabitsChartCard(
                                 start = Offset(pt.x, 0f),
                                 end = Offset(pt.x, chartHeight),
                                 strokeWidth = 1.5.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                                pathEffect = cursorDashEffect
                             )
                         }
                     }

@@ -231,29 +231,47 @@ fun SummaryScreen(
         }
     }
 
-    // Dynamic cash flow days calculated for filtered transactions
+    // Dynamic cash flow days computed in single pass O(N + 28) with zero Calendar churn
     val activeCashFlowDays = remember(filteredAllTransactions, state.exchangeRates) {
-        val days = mutableListOf<app.dapter.finance.domain.model.CashFlowDay>()
-        val dateFormat = SimpleDateFormat("dd.MM", Locale.getDefault())
-        for (i in 27 downTo 0) {
-            val targetCal = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_YEAR, -i)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
+        val todayCal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val todayMidnight = todayCal.timeInMillis
+        val dayDurationMs = 86_400_000L
+        val windowStartMs = todayMidnight - 27 * dayDurationMs
+        val windowEndMs = todayMidnight + dayDurationMs
+
+        val incomes = DoubleArray(28)
+        val expenses = DoubleArray(28)
+
+        for (tx in filteredAllTransactions) {
+            val ts = tx.timestamp
+            if (ts in windowStartMs until windowEndMs) {
+                val dayIdx = ((ts - windowStartMs) / dayDurationMs).toInt().coerceIn(0, 27)
+                val amount = state.txAmountInKzt(tx)
+                if (tx.type == TransactionType.INCOME) {
+                    incomes[dayIdx] += amount
+                } else if (tx.type == TransactionType.EXPENSE) {
+                    expenses[dayIdx] += amount
+                }
             }
-            val startMs = targetCal.timeInMillis
-            val endMs = startMs + 86400000L
+        }
 
-            val dayTxs = filteredAllTransactions.filter { it.timestamp in startMs until endMs }
-            val inc = dayTxs.filter { it.type == TransactionType.INCOME }.sumOf { state.txAmountInKzt(it) }
-            val exp = dayTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { state.txAmountInKzt(it) }
-
+        val dateFormat = SimpleDateFormat("dd.MM", Locale.getDefault())
+        val dayCal = Calendar.getInstance()
+        val days = ArrayList<app.dapter.finance.domain.model.CashFlowDay>(28)
+        for (i in 0..27) {
+            val dayStart = windowStartMs + i * dayDurationMs
+            dayCal.timeInMillis = dayStart
+            val inc = incomes[i]
+            val exp = expenses[i]
             days.add(
                 app.dapter.finance.domain.model.CashFlowDay(
-                    dateString = dateFormat.format(targetCal.time),
-                    dayOfMonth = targetCal.get(Calendar.DAY_OF_MONTH),
+                    dateString = dateFormat.format(dayCal.time),
+                    dayOfMonth = dayCal.get(Calendar.DAY_OF_MONTH),
                     income = inc,
                     expense = exp,
                     netFlow = inc - exp
@@ -261,6 +279,10 @@ fun SummaryScreen(
             )
         }
         days
+    }
+
+    val leakHunterReport = remember(state.transactions, state.categories, state.precomputedLeakHunterReport) {
+        state.leakHunterReport
     }
 
     val totalExpense = remember(periodExpenses, state.exchangeRates) {
@@ -1216,11 +1238,6 @@ fun SummaryScreen(
 
         // Feature 9: Leak Hunter (Subscriptions & Habit Cost Extrapolations)
         item {
-            val leakHunterReport = remember(state.transactions, state.categories) {
-                app.dapter.finance.domain.heuristics.LeakHunterEngine.analyze(state.transactions) { catId ->
-                    state.categories.find { it.id == catId }?.name ?: "Прочее"
-                }
-            }
             app.dapter.finance.presentation.components.LeakHunterCard(report = leakHunterReport)
         }
 

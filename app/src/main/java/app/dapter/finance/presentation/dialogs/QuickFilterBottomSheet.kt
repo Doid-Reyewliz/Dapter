@@ -1,7 +1,10 @@
 package app.dapter.finance.presentation.dialogs
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import app.dapter.finance.ui.theme.GlassTokens
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -191,33 +200,39 @@ private fun FilterFabMenuPillItem(
     testTag: String,
     onClick: () -> Unit
 ) {
-    val containerColor = if (isActive) {
-        MaterialTheme.colorScheme.primaryContainer
+    val isDark = isSystemInDarkTheme()
+    val pillShape = RoundedCornerShape(50)
+
+    val pillFill = if (isActive) {
+        Brush.horizontalGradient(listOf(Color(0xFF3B76EF), Color(0xFF7C8CF8)))
     } else {
-        MaterialTheme.colorScheme.secondaryContainer
+        if (isDark) GlassTokens.NavPillFillDark else GlassTokens.NavPillFillLight
     }
-    val contentColor = if (isActive) {
-        MaterialTheme.colorScheme.onPrimaryContainer
+
+    val pillBorder = if (isActive) {
+        BorderStroke(1.dp, Color(0xFF38BDF8))
     } else {
-        MaterialTheme.colorScheme.onSecondaryContainer
+        if (isDark) GlassTokens.SpecularBorderDark else GlassTokens.SpecularBorderLight
     }
+
+    val contentColor = if (isActive) Color.White else (if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A))
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = containerColor,
+        shape = pillShape,
+        color = Color.Transparent,
         contentColor = contentColor,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isActive) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            }
-        ),
-        modifier = Modifier.testTag(testTag)
+        modifier = Modifier
+            .testTag(testTag)
+            .shadow(
+                elevation = 8.dp,
+                shape = pillShape,
+                ambientColor = if (isDark) GlassTokens.ShadowAmbientDark else GlassTokens.ShadowAmbientLight,
+                spotColor = if (isDark) GlassTokens.ShadowSpotDark else GlassTokens.ShadowSpotLight
+            )
+            .clip(pillShape)
+            .background(pillFill, pillShape)
+            .border(pillBorder, pillShape)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
@@ -316,11 +331,18 @@ fun QuickFilterBottomSheet(
         QuickFilterSection.ACCOUNT -> Icons.Default.AccountBalanceWallet
     }
 
+    val isDark = isSystemInDarkTheme()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = BottomSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = if (isDark) Color(0xF0131B2E) else Color(0xF7F8FCFF),
+        scrimColor = if (isDark) Color(0x99000000) else Color(0x660B0F19),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = if (isDark) Color(0x4D8FA3F9) else Color(0x333B76EF)
+            )
+        },
         modifier = Modifier.testTag("quick_filter_bottom_sheet")
     ) {
         Column(

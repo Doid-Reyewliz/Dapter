@@ -1,4 +1,4 @@
-﻿package app.dapter.finance.presentation.components
+package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -54,33 +54,36 @@ fun ScenarioSandboxCard(
     goals: List<Goal>,
     modifier: Modifier = Modifier
 ) {
-    val formatter = NumberFormat.getNumberInstance(Locale("ru", "KZ"))
+    val formatter = remember { NumberFormat.getNumberInstance(Locale("ru", "KZ")) }
 
-    // Historical monthly baseline per category
-    val now = System.currentTimeMillis()
-    val ninetyDaysAgo = now - 90L * 86400 * 1000L
-    val recentTxs = transactions.filter { it.timestamp >= ninetyDaysAgo && it.type == TransactionType.EXPENSE && !it.isExcludedFromAnalytics }
+    // Memoize 90-day baseline and top 3 expense categories to prevent slider stutter
+    val categoryTotals = remember(transactions) {
+        val ninetyDaysAgo = System.currentTimeMillis() - 90L * 86400 * 1000L
+        transactions.asSequence()
+            .filter { it.timestamp >= ninetyDaysAgo && it.type == TransactionType.EXPENSE && !it.isExcludedFromAnalytics }
+            .groupBy { it.categoryId }
+            .mapValues { (_, txs) -> txs.sumOf { it.amount } / 3.0 }
+            .toList()
+            .sortedByDescending { it.second }
+            .take(3)
+    }
 
-    // Top 3 expense categories by average monthly volume
-    val categoryTotals = recentTxs.groupBy { it.categoryId }
-        .mapValues { it.value.sumOf { tx -> tx.amount } / 3.0 } // 3-month average per month
-        .toList()
-        .sortedByDescending { it.second }
-        .take(3)
+    // Memoize category lookup map for O(1) name resolution
+    val categoryNameMap = remember(categories) {
+        categories.associate { it.id to it.name }
+    }
+
+    // Memoize active primary goal
+    val primaryGoal = remember(goals) { goals.firstOrNull { !it.isCompleted } }
 
     // Slider state per category ID (delta percentage: -50% to +50%)
     val sliderState = remember { mutableStateMapOf<Long, Float>() }
 
-    // Calculate dynamic savings
-    var projectedMonthlySavings = 0.0
-    for ((catId, avgAmount) in categoryTotals) {
+    // Calculate dynamic savings across memoized top categories
+    val projectedMonthlySavings = categoryTotals.sumOf { (catId, avgAmount) ->
         val pct = sliderState[catId] ?: 0f
-        // negative slider percentage means spending reduction -> positive savings
-        val diff = avgAmount * (-pct)
-        projectedMonthlySavings += diff
+        avgAmount * (-pct)
     }
-
-    val primaryGoal = goals.firstOrNull { !it.isCompleted }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -152,7 +155,7 @@ fun ScenarioSandboxCard(
                 )
             } else {
                 categoryTotals.forEach { (catId, monthlyAvg) ->
-                    val catName = categories.find { it.id == catId }?.name ?: "Категория"
+                    val catName = categoryNameMap[catId] ?: "Категория"
                     val currentVal = sliderState[catId] ?: 0f
                     val currentValPercent = (currentVal * 100).roundToInt()
                     val monthlyAvgStr = formatter.format(monthlyAvg)
