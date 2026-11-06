@@ -249,8 +249,10 @@ fun AnalyticsScreen(
             val subcategoryMap = state.subcategories.associateBy { it.id }
             val subsByCategory = state.subcategories.groupBy { it.categoryId }
             val categoryMap = state.categories.associateBy { it.id }
+            val merchantSubIdCache = mutableMapOf<Pair<Long, String>, Long?>()
             monthExpenseTxs.groupBy { tx ->
-                val resolvedSubId = tx.subcategoryId ?: run {
+                val cacheKey = Pair(tx.categoryId, tx.merchant.lowercase().trim())
+                val resolvedSubId = tx.subcategoryId ?: merchantSubIdCache.getOrPut(cacheKey) {
                     val catSubs = subsByCategory[tx.categoryId].orEmpty()
                     if (catSubs.isEmpty()) null
                     else {
@@ -314,29 +316,47 @@ fun AnalyticsScreen(
 
     val topCategoryItem = distributionItems.firstOrNull()
 
-    // CashFlowDays (28 days) filtered by selected account
+    // CashFlowDays (28 days) computed in single pass O(N + 28) with zero Calendar churn
     val filteredCashFlowDays = remember(accountFilteredTransactions, state.exchangeRates) {
-        val days = mutableListOf<CashFlowDay>()
-        val dateFormat = SimpleDateFormat("dd.MM", Locale.getDefault())
-        for (i in 27 downTo 0) {
-            val targetCal = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_YEAR, -i)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
+        val todayCal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val todayMidnight = todayCal.timeInMillis
+        val dayDurationMs = 86_400_000L
+        val windowStartMs = todayMidnight - 27 * dayDurationMs
+        val windowEndMs = todayMidnight + dayDurationMs
+
+        val incomes = DoubleArray(28)
+        val expenses = DoubleArray(28)
+
+        for (tx in accountFilteredTransactions) {
+            val ts = tx.timestamp
+            if (ts in windowStartMs until windowEndMs) {
+                val dayIdx = ((ts - windowStartMs) / dayDurationMs).toInt().coerceIn(0, 27)
+                val amount = state.txAmountInKzt(tx)
+                if (tx.type == TransactionType.INCOME) {
+                    incomes[dayIdx] += amount
+                } else if (tx.type == TransactionType.EXPENSE) {
+                    expenses[dayIdx] += amount
+                }
             }
-            val startMs = targetCal.timeInMillis
-            val endMs = startMs + 86400000L
+        }
 
-            val dayTxs = accountFilteredTransactions.filter { it.timestamp in startMs until endMs }
-            val inc = dayTxs.filter { it.type == TransactionType.INCOME }.sumOf { state.txAmountInKzt(it) }
-            val exp = dayTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { state.txAmountInKzt(it) }
-
+        val dateFormat = SimpleDateFormat("dd.MM", Locale.getDefault())
+        val dayCal = Calendar.getInstance()
+        val days = ArrayList<CashFlowDay>(28)
+        for (i in 0..27) {
+            val dayStart = windowStartMs + i * dayDurationMs
+            dayCal.timeInMillis = dayStart
+            val inc = incomes[i]
+            val exp = expenses[i]
             days.add(
                 CashFlowDay(
-                    dateString = dateFormat.format(targetCal.time),
-                    dayOfMonth = targetCal.get(Calendar.DAY_OF_MONTH),
+                    dateString = dateFormat.format(dayCal.time),
+                    dayOfMonth = dayCal.get(Calendar.DAY_OF_MONTH),
                     income = inc,
                     expense = exp,
                     netFlow = inc - exp
@@ -359,6 +379,16 @@ fun AnalyticsScreen(
             ((totalMonthIncome - totalMonthSpent) / totalMonthIncome * 100.0).coerceIn(-100.0, 100.0)
         } else {
             state.savingsRate
+        }
+    }
+
+    val leakHunterReport = remember(accountFilteredTransactions, state.categories, state.precomputedLeakHunterReport) {
+        if (accountFilteredTransactions == state.transactions) {
+            state.leakHunterReport
+        } else {
+            LeakHunterEngine.analyze(accountFilteredTransactions) { catId ->
+                state.categories.find { it.id == catId }?.name ?: "Прочее"
+            }
         }
     }
 
@@ -448,11 +478,6 @@ fun AnalyticsScreen(
 
             // 6. Card 3: Радар утечек и привычек (LeakHunterCard)
             item {
-                val leakHunterReport = remember(accountFilteredTransactions, state.categories) {
-                    LeakHunterEngine.analyze(accountFilteredTransactions) { catId ->
-                        state.categories.find { it.id == catId }?.name ?: "Прочее"
-                    }
-                }
                 EnhancedLeakHunterSectionCard(
                     report = leakHunterReport,
                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -1272,6 +1297,15 @@ private fun EnhancedDailySpendingHabitsCard(
             // Smooth Trajectory Curve Canvas
             val outlineVariant = MaterialTheme.colorScheme.outlineVariant
             val primaryColor = MaterialTheme.colorScheme.primary
+
+            val avgDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+            val strokePath = remember { Path() }
+            val fillPath = remember { Path() }
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val splineStroke = remember(density) {
+                Stroke(width = with(density) { 2.5.dp.toPx() }, cap = StrokeCap.Round)
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1333,7 +1367,7 @@ private fun EnhancedDailySpendingHabitsCard(
                         start = Offset(0f, avgY),
                         end = Offset(chartWidth, avgY),
                         strokeWidth = 1.2.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                        pathEffect = avgDashEffect
                     )
 
                     val points = visibleDays.mapIndexed { idx, day ->
@@ -1345,8 +1379,8 @@ private fun EnhancedDailySpendingHabitsCard(
                     }
 
                     if (rechartsMode == RechartsMode.AREA) {
-                        val strokePath = Path()
-                        val fillPath = Path()
+                        strokePath.reset()
+                        fillPath.reset()
 
                         points.forEachIndexed { idx, pt ->
                             if (idx == 0) {
@@ -1383,7 +1417,7 @@ private fun EnhancedDailySpendingHabitsCard(
                             drawPath(
                                 path = strokePath,
                                 color = primaryColor,
-                                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                                style = splineStroke
                             )
                         }
 

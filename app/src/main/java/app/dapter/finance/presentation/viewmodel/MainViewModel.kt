@@ -189,7 +189,8 @@ data class MainUiState(
     val precomputedLargestMonthlyExpense: Transaction? = null,
     val hasPrecomputedLargestMonthlyExpense: Boolean = false,
     val precomputedMonthlyExpenseDeltaPercent: Double? = null,
-    val hasPrecomputedMonthlyExpenseDeltaPercent: Boolean = false
+    val hasPrecomputedMonthlyExpenseDeltaPercent: Boolean = false,
+    val precomputedLeakHunterReport: LeakHunterReport? = null
 ) {
     val impulseCooldowns: List<ImpulseCooldown>
         get() = pendingImpulseCooldowns
@@ -282,6 +283,12 @@ data class MainUiState(
 
     val sixMonthComparison: List<MonthlyComparisonData>
         get() = precomputedSixMonthComparison ?: MainUiStateCalculations.computeSixMonthComparison(transactions, categories, exchangeRates)
+
+    val leakHunterReport: LeakHunterReport
+        get() = precomputedLeakHunterReport ?: LeakHunterEngine.analyze(transactions)
+
+    val detectedSubscriptions: List<DetectedSubscription>
+        get() = leakHunterReport.subscriptions
 
     fun getDistributionForMonth(monthKey: String?): List<CategoryDistributionItem> {
         val targetMonthKey = monthKey
@@ -575,6 +582,7 @@ class MainViewModel(
             val lastMonthData = sixMonths.getOrNull(sixMonths.size - 2)
             val lastMonthExpense = lastMonthData?.expense ?: 0.0
             val deltaPct = if (lastMonthExpense > 0.0) ((monthlyExp - lastMonthExpense) / lastMonthExpense) * 100.0 else null
+            val leakReport = LeakHunterEngine.analyze(repoData.transactions)
 
             baseState.copy(
                 accounts = repoData.accounts,
@@ -610,7 +618,8 @@ class MainViewModel(
                 precomputedLargestMonthlyExpense = largestExp,
                 hasPrecomputedLargestMonthlyExpense = true,
                 precomputedMonthlyExpenseDeltaPercent = deltaPct,
-                hasPrecomputedMonthlyExpenseDeltaPercent = true
+                hasPrecomputedMonthlyExpenseDeltaPercent = true,
+                precomputedLeakHunterReport = leakReport
             )
         }
     }
@@ -2364,6 +2373,10 @@ class MainViewModel(
 
     fun toggleDarkMode(currentIsDark: Boolean) {
         userProfileManager.toggleDarkMode(currentIsDark)
+    }
+
+    fun setShowNavLabels(enabled: Boolean) {
+        userProfileManager.setShowNavLabels(enabled)
     }
 
     fun selectAnalyticsMonth(monthKey: String?) {

@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
@@ -142,6 +143,7 @@ fun SettingsScreen(
     onUpdateSmartRoundUpSettings: (enabled: Boolean, step: Int, targetGoalId: Long?) -> Unit = { _, _, _ -> },
     onTransferRoundUpToGoal: (targetGoalId: Long, sourceAccountId: Long) -> Unit = { _, _ -> },
     onAutoRecategorize: () -> Unit = {},
+    onToggleNavLabels: (Boolean) -> Unit = {},
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -697,6 +699,63 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 16.dp),
+                        color = dividerColor
+                    )
+
+                    // 4. Navigation Bar Labels row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LavenderIconBox(
+                            icon = Icons.AutoMirrored.Filled.Label,
+                            backgroundColor = iconBoxBg,
+                            iconTint = iconTint
+                        )
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Navigation Bar Labels",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = GoogleSansFlexFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Show text labels under navigation icons",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = GoogleSansFlexFontFamily,
+                                    fontSize = 12.sp
+                                ),
+                                color = subtitleColor
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Switch(
+                            checked = state.userProfile.showNavLabels,
+                            onCheckedChange = {
+                                tactile.onToggle()
+                                onToggleNavLabels(it)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.testTag("show_nav_labels_switch")
+                        )
                     }
                 }
             }

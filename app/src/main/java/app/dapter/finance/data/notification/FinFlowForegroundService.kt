@@ -1,4 +1,4 @@
-﻿package app.dapter.finance.data.notification
+package app.dapter.finance.data.notification
 
 import android.app.Service
 import android.content.Context
@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,11 +26,7 @@ class FinFlowForegroundService : Service() {
             val notification = NotificationHelper.buildForegroundServiceNotification(this)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                } else {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                }
+                val fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 ServiceCompat.startForeground(
                     this,
                     NotificationHelper.FOREGROUND_SERVICE_NOTIFICATION_ID,
@@ -43,7 +40,7 @@ class FinFlowForegroundService : Service() {
             _isServiceRunning.value = true
             return START_NOT_STICKY
         } catch (e: Throwable) {
-            e.printStackTrace()
+            Log.e("FinFlowFGService", "Failed to start foreground notification", e)
             _isServiceRunning.value = false
             stopSelf()
             return START_NOT_STICKY
@@ -58,13 +55,25 @@ class FinFlowForegroundService : Service() {
     companion object {
         private const val PREFS_NAME = "finflow_bg_prefs"
         private const val KEY_ENABLED = "is_foreground_service_enabled"
+        private const val LEGACY_DAPTER_PREFS = "dapter_bank_sync"
+        private const val LEGACY_KEY_ENABLED = "foreground_service_enabled"
 
         private val _isServiceRunning = MutableStateFlow(false)
         val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()
 
         fun isEnabled(context: Context): Boolean {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            return prefs.getBoolean(KEY_ENABLED, true) // Enabled by default for continuous tracking
+            if (prefs.contains(KEY_ENABLED)) {
+                return prefs.getBoolean(KEY_ENABLED, false)
+            }
+            // Check legacy preference locations if user previously set it
+            val legacyPrefs = context.getSharedPreferences(LEGACY_DAPTER_PREFS, Context.MODE_PRIVATE)
+            if (legacyPrefs.contains(LEGACY_KEY_ENABLED)) {
+                return legacyPrefs.getBoolean(LEGACY_KEY_ENABLED, false)
+            }
+            // Safe default: requires explicit opt-in in BankIntegrationScreen to prevent
+            // unwanted persistent notifications and background start exceptions on Android 14+
+            return false
         }
 
         fun setEnabled(context: Context, enabled: Boolean) {
@@ -85,9 +94,9 @@ class FinFlowForegroundService : Service() {
                 } else {
                     context.startService(intent)
                 }
-                _isServiceRunning.value = true
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.w("FinFlowFGService", "Unable to start foreground service: ${e.message}")
+                _isServiceRunning.value = false
             }
         }
 
@@ -95,9 +104,10 @@ class FinFlowForegroundService : Service() {
             try {
                 val intent = Intent(context, FinFlowForegroundService::class.java)
                 context.stopService(intent)
-                _isServiceRunning.value = false
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.w("FinFlowFGService", "Unable to stop foreground service: ${e.message}")
+            } finally {
+                _isServiceRunning.value = false
             }
         }
     }

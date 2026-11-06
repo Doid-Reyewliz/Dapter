@@ -52,7 +52,7 @@ import app.dapter.finance.data.notification.BankNotificationExtractor
         DebtEntity::class,
         CustomParserRuleEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -205,6 +205,12 @@ abstract class FinDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_7_8.migrate(db)
+            }
+        }
+
         fun getCurrentInstance(): FinDatabase? = INSTANCE
 
         fun getInstance(context: Context): FinDatabase {
@@ -222,7 +228,7 @@ abstract class FinDatabase : RoomDatabase() {
                     FinDatabase::class.java,
                     "finoffline.db"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .build()
                 INSTANCE = instance
                 scope.launch(Dispatchers.IO) {

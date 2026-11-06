@@ -98,6 +98,9 @@ import app.dapter.finance.presentation.screens.TransactionsScreen
 import app.dapter.finance.presentation.viewmodel.MainViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import app.dapter.finance.presentation.viewmodel.NavTab
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import app.dapter.finance.presentation.theme.atmosphericBackgroundGlow
 import app.dapter.finance.presentation.viewmodel.QuickFilterSection
 import app.dapter.finance.ui.theme.DapterTheme
 
@@ -162,7 +165,11 @@ class MainActivity : FragmentActivity() {
                 dynamicColor = state.userProfile.useDynamicColor,
                 headerConfig = state.userProfile.headerConfig
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .atmosphericBackgroundGlow(isDark = isDark)
+                ) {
                     CompositionLocalProvider(LocalAppStrings provides appStrings) {
                         MainAppContent(viewModel = viewModel)
                     }
@@ -331,12 +338,19 @@ fun MainAppContent(viewModel: MainViewModel) {
                 SnackbarHost(hostState = snackbarHostState) { data ->
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
+                        color = if (isDark) Color(0xD91E2A4A) else Color(0xEBFFFFFF),
                         shadowElevation = 14.dp,
-                        tonalElevation = 6.dp,
+                        tonalElevation = 0.dp,
                         border = BorderStroke(
                             1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0x66FFFFFF),
+                                    Color(0x338FA3F9),
+                                    Color(0x1A38BDF8),
+                                    Color(0x1AFFFFFF)
+                                )
+                            )
                         )
                     ) {
                         Row(
@@ -348,13 +362,17 @@ fun MainAppContent(viewModel: MainViewModel) {
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF3B76EF), Color(0xFF7C8CF8))
+                                        )
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Info,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -368,7 +386,7 @@ fun MainAppContent(viewModel: MainViewModel) {
                 }
             }
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         modifier = Modifier.fillMaxSize()
     ) { innerPadding ->
         Box(
@@ -550,7 +568,8 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onUpdateTimeCostSettings = { h, m, w, e -> viewModel.updateTimeCostSettings(h, m, w, e) },
                         onUpdateSmartRoundUpSettings = { e, s, g -> viewModel.updateSmartRoundUpSettings(e, s, g) },
                         onTransferRoundUpToGoal = { g, s -> viewModel.transferRoundUpToGoal(g, s) },
-                        onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() }
+                        onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() },
+                        onToggleNavLabels = { viewModel.setShowNavLabels(it) }
                     )
 
                     NavTab.BANKS -> BankIntegrationScreen(
@@ -761,6 +780,7 @@ fun MainAppContent(viewModel: MainViewModel) {
                         viewModel.selectTab(tab)
                     },
                     isFilterMenuExpanded = state.showFilterFabMenu,
+                    showNavLabels = state.userProfile.showNavLabels,
                     onActionClick = {
                         if (activeTab == NavTab.TRANSACTIONS) {
                             viewModel.toggleFilterFabMenu()

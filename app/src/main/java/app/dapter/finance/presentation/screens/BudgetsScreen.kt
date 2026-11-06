@@ -279,9 +279,12 @@ fun BudgetsScreen(
         // ====================================================================
         if (showGoals) {
             item {
-                val totalTarget = state.goals.sumOf { it.targetAmount }
-                val totalCurrent = state.goals.sumOf { it.currentAmount }
-                val overallProgress = if (totalTarget > 0) (totalCurrent / totalTarget).toFloat().coerceIn(0f, 1f) else 0f
+                val (totalTarget, totalCurrent, overallProgress) = remember(state.goals) {
+                    val target = state.goals.sumOf { it.targetAmount }
+                    val current = state.goals.sumOf { it.currentAmount }
+                    val progress = if (target > 0) (current / target).toFloat().coerceIn(0f, 1f) else 0f
+                    Triple(target, current, progress)
+                }
                 val overallPercent = (overallProgress * 100).toInt()
 
                 Surface(
@@ -610,7 +613,7 @@ fun BudgetsScreen(
                             }
                         } else {
                             Spacer(modifier = Modifier.height(18.dp))
-                            val chunkedBudgets = state.budgets.chunked(2)
+                            val chunkedBudgets = remember(state.budgets) { state.budgets.chunked(2) }
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 chunkedBudgets.forEachIndexed { rowIndex, rowBudgets ->
                                     Row(
@@ -770,7 +773,8 @@ fun BudgetsScreen(
                     debts = state.debts,
                     transactions = state.transactions,
                     onScheduleOnDayClick = onScheduleOnDayClick,
-                    onAddDetectedSubscription = onAddDetectedSubscription
+                    onAddDetectedSubscription = onAddDetectedSubscription,
+                    precomputedSubscriptions = state.detectedSubscriptions
                 )
             }
         }
@@ -1356,8 +1360,10 @@ private fun CoolingOffListCard(
     onItemSaved: (ImpulseCooldown) -> Unit,
     onItemPurchased: (ImpulseCooldown) -> Unit
 ) {
-    val pendingItems = items.filter { it.status == ImpulseCooldownStatus.PENDING }
-    val displayTotal = if (totalSavedMoney > 0) totalSavedMoney else pendingItems.sumOf { it.targetAmount }
+    val pendingItems = remember(items) { items.filter { it.status == ImpulseCooldownStatus.PENDING } }
+    val displayTotal = remember(items, totalSavedMoney) {
+        if (totalSavedMoney > 0) totalSavedMoney else pendingItems.sumOf { it.targetAmount }
+    }
 
     Surface(
         shape = RoundedCornerShape(24.dp),

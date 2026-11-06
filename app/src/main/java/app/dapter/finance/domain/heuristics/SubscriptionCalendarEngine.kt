@@ -60,6 +60,7 @@ data class MonthCalendarProjection(
 object SubscriptionCalendarEngine {
 
     private const val DAY_MS = 86_400_000L
+    private val TITLE_CLEAN_REGEX = Regex("[^a-zа-яё0-9]")
 
     val PRESETS: List<SubscriptionPreset> = listOf(
         SubscriptionPreset("Яндекс Плюс", 1490.0, RecurringFrequency.MONTHLY, "Подписки"),
@@ -87,7 +88,8 @@ object SubscriptionCalendarEngine {
         debts: List<Debt>,
         transactions: List<Transaction>,
         defaultCurrency: String = "KZT",
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        detectedSubscriptions: List<DetectedSubscription>? = null
     ): MonthCalendarProjection {
         val monthStartCal = Calendar.getInstance().apply {
             set(Calendar.YEAR, year)
@@ -102,15 +104,20 @@ object SubscriptionCalendarEngine {
         val dayOfWeek = monthStartCal.get(Calendar.DAY_OF_WEEK) // Sunday=1, Monday=2 .. Saturday=7
         val firstDayOfWeekOffset = (dayOfWeek + 5) % 7 // Monday=0 .. Sunday=6
 
-        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-        val todayStartCal = Calendar.getInstance().apply {
-            timeInMillis = nowMillis
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+        // Scratch calendar to eliminate redundant Calendar allocations in loops
+        val scratchCal = Calendar.getInstance()
+        scratchCal.timeInMillis = nowMillis
+        scratchCal.set(Calendar.HOUR_OF_DAY, 0)
+        scratchCal.set(Calendar.MINUTE, 0)
+        scratchCal.set(Calendar.SECOND, 0)
+        scratchCal.set(Calendar.MILLISECOND, 0)
+        val todayStartMillis = scratchCal.timeInMillis
+
+        fun getDayStartMillis(day: Int): Long {
+            scratchCal.set(year, month, day, 0, 0, 0)
+            scratchCal.set(Calendar.MILLISECOND, 0)
+            return scratchCal.timeInMillis
         }
-        val todayStartMillis = todayStartCal.timeInMillis
 
         val events = mutableListOf<CalendarBillEvent>()
 
@@ -125,11 +132,12 @@ object SubscriptionCalendarEngine {
                 RecurringFrequency.DAILY -> (1..daysInMonth).toList()
                 RecurringFrequency.WEEKLY -> {
                     val days = mutableListOf<Int>()
-                    for (d in 1..daysInMonth) {
-                        val c = dayCalendar(year, month, d)
-                        if (c.get(Calendar.DAY_OF_WEEK) == anchorDayOfWeek) {
-                            days.add(d)
-                        }
+                    // Modulo math eliminates 28..31 Calendar allocations
+                    val diff = (anchorDayOfWeek - dayOfWeek + 7) % 7
+                    var d = 1 + diff
+                    while (d <= daysInMonth) {
+                        days.add(d)
+                        d += 7
                     }
                     days
                 }
@@ -146,8 +154,9 @@ object SubscriptionCalendarEngine {
             }
 
             for (day in matchingDays) {
-                val dueCal = dayCalendar(year, month, day, hour = 12)
-                val dayStartMillis = dayCalendar(year, month, day, hour = 0).timeInMillis
+                val dayStartMillis = getDayStartMillis(day)
+                scratchCal.set(year, month, day, 12, 0, 0)
+                val dueMillis = scratchCal.timeInMillis
                 val isElapsed = dayStartMillis < todayStartMillis
                 events.add(
                     CalendarBillEvent(
@@ -157,7 +166,7 @@ object SubscriptionCalendarEngine {
                         amount = rule.amount,
                         currency = defaultCurrency,
                         dayOfMonth = day,
-                        dueDateMillis = dueCal.timeInMillis,
+                        dueDateMillis = dueMillis,
                         source = CalendarBillSource.RECURRING_RULE,
                         frequency = rule.frequency,
                         isAutoRecord = rule.isAutoRecord,
@@ -174,10 +183,10 @@ object SubscriptionCalendarEngine {
             val remaining = debt.currentAmount.coerceAtLeast(0.0)
             if (remaining <= 0.0) continue
 
-            val dueCal = Calendar.getInstance().apply { timeInMillis = dueMillis }
-            if (dueCal.get(Calendar.YEAR) == year && dueCal.get(Calendar.MONTH) == month) {
-                val day = dueCal.get(Calendar.DAY_OF_MONTH)
-                val dayStartMillis = dayCalendar(year, month, day, hour = 0).timeInMillis
+            scratchCal.timeInMillis = dueMillis
+            if (scratchCal.get(Calendar.YEAR) == year && scratchCal.get(Calendar.MONTH) == month) {
+                val day = scratchCal.get(Calendar.DAY_OF_MONTH)
+                val dayStartMillis = getDayStartMillis(day)
                 events.add(
                     CalendarBillEvent(
                         id = "debt_${debt.id}_${year}_${month}_$day",
@@ -199,8 +208,12 @@ object SubscriptionCalendarEngine {
 
         // 3. Auto-detect subscriptions from transactions via LeakHunterEngine and filter out already scheduled rules
         val existingRuleTitlesNormalized = recurringRules.map { normalizeTitle(it.title) }.toSet()
-        val leakReport = LeakHunterEngine.analyze(transactions)
-        val unscheduledSubs = leakReport.subscriptions.filter { sub ->
+        val candidateSubs = detectedSubscriptions ?: if (transactions.isNotEmpty()) {
+            LeakHunterEngine.analyze(transactions).subscriptions
+        } else {
+            emptyList()
+        }
+        val unscheduledSubs = candidateSubs.filter { sub ->
             val normSub = normalizeTitle(sub.merchant)
             normSub.isNotBlank() && existingRuleTitlesNormalized.none { existing ->
                 existing.contains(normSub) || normSub.contains(existing)
@@ -211,20 +224,22 @@ object SubscriptionCalendarEngine {
         for ((idx, sub) in unscheduledSubs.withIndex()) {
             val lastTxMillis = findLatestTransactionTimestampForMerchant(transactions, sub.merchant)
                 ?: nowMillis
-            val lastCal = Calendar.getInstance().apply { timeInMillis = lastTxMillis }
+            scratchCal.timeInMillis = lastTxMillis
+            val lastDay = scratchCal.get(Calendar.DAY_OF_MONTH)
             val expectedDay = if (sub.cycleDays in 25..35) {
-                min(lastCal.get(Calendar.DAY_OF_MONTH), daysInMonth)
+                min(lastDay, daysInMonth)
             } else {
                 val nextMillis = lastTxMillis + sub.cycleDays * DAY_MS
-                val nextCal = Calendar.getInstance().apply { timeInMillis = nextMillis }
-                if (nextCal.get(Calendar.YEAR) == year && nextCal.get(Calendar.MONTH) == month) {
-                    nextCal.get(Calendar.DAY_OF_MONTH)
+                scratchCal.timeInMillis = nextMillis
+                if (scratchCal.get(Calendar.YEAR) == year && scratchCal.get(Calendar.MONTH) == month) {
+                    scratchCal.get(Calendar.DAY_OF_MONTH)
                 } else {
-                    min(lastCal.get(Calendar.DAY_OF_MONTH), daysInMonth)
+                    min(lastDay, daysInMonth)
                 }
             }
-            val dueCal = dayCalendar(year, month, expectedDay, hour = 12)
-            val dayStartMillis = dayCalendar(year, month, expectedDay, hour = 0).timeInMillis
+            val dayStartMillis = getDayStartMillis(expectedDay)
+            scratchCal.set(year, month, expectedDay, 12, 0, 0)
+            val dueMillis = scratchCal.timeInMillis
             events.add(
                 CalendarBillEvent(
                     id = "detected_${idx}_${sub.merchant}_${year}_${month}_$expectedDay",
@@ -233,7 +248,7 @@ object SubscriptionCalendarEngine {
                     amount = sub.averageAmount,
                     currency = sub.currency.ifBlank { defaultCurrency },
                     dayOfMonth = expectedDay,
-                    dueDateMillis = dueCal.timeInMillis,
+                    dueDateMillis = dueMillis,
                     source = CalendarBillSource.DETECTED_SUBSCRIPTION,
                     frequency = if (sub.cycleDays <= 10) RecurringFrequency.WEEKLY else RecurringFrequency.MONTHLY,
                     isAutoRecord = false,
@@ -404,7 +419,7 @@ object SubscriptionCalendarEngine {
 
     private fun normalizeTitle(raw: String): String {
         return raw.lowercase()
-            .replace(Regex("[^a-zа-яё0-9]"), "")
+            .replace(TITLE_CLEAN_REGEX, "")
             .trim()
     }
 

@@ -1,172 +1,219 @@
-﻿package app.dapter.finance.ui.theme
+package app.dapter.finance.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
 // ============================================================================
-// Dapter Lavender & Purple Aesthetic Core Palette
+// Dapter Blue-Violet Glassmorphism Core Brand Palette
+// Derived from ic_dapter_logo.png (3D Frosted Glass Ledger) and vector assets
 // ============================================================================
 
-// Soft Lavender Surfaces
-val LavenderHero = Color(0xFFEAE6FE)              // Hero balance card & primary containers
-val LavenderBg = Color(0xFFF5F3FF)                // Window background & soft surfaces
+// Primary Brand Colors
+val DapterBlue = Color(0xFF3B76EF)         // Core Electric Azure Blue (median logo hue 221.5°)
+val DapterViolet = Color(0xFF7C8CF8)       // Luminous Blue-Violet / Periwinkle (hue 230.6°)
+val DapterIris = Color(0xFF8FA3F9)         // Soft Iris Violet Accent
+val DapterCyan = Color(0xFF38BDF8)         // Neon Sky Cyan Highlight (vector star apex)
+val DapterIceBlue = Color(0xFFC4E4FC)      // Frosted Ice Blue Underlay Sheet
 
-// Deep Purple Accents
-val DeepPurple = Color(0xFF4F378B)                // Primary accent, action banners, key buttons
-val VibrantPurple = Color(0xFF5E35B1)             // Vibrant secondary purple, FAB, interactive pills
-val DeepPurpleDark = Color(0xFF21005D)            // Deepest purple for high-contrast text on lavender
+// Root Atmospheric Canvases
+val ObsidianBg = Color(0xFF0B0F19)         // Deep cosmic obsidian-navy canvas
+val ObsidianSurface = Color(0xFF111827)    // Dark slate obsidian surface
+val FrostBg = Color(0xFFF4F7FC)            // Crisp ice-tinted frosted light canvas
+val FrostSurface = Color(0xFFFFFFFF)       // Pure milk-white base surface
 
-// Light Mint & Soft Peach Accents
-val LightMint = Color(0xFFB7F0D8)                 // Income badges, cashback tags, positive growth
-val OnMintText = Color(0xFF003822)                // High-contrast dark green text on mint
-val SoftPeach = Color(0xFFF8B4A8)                 // Expense badges, impulse cooldown tags, alerts
-val OnPeachText = Color(0xFF5C1D16)               // High-contrast deep red text on peach
+// Obsidian Container Tints (Dark Scheme Surface Hierarchy)
+val ObsidianSurfaceContainerLowest = Color(0xFF070A12)
+val ObsidianSurfaceContainerLow = Color(0xFF0F1523)
+val ObsidianSurfaceContainer = Color(0xFF161F33)
+val ObsidianSurfaceContainerHigh = Color(0xFF1E2A44)
+val ObsidianSurfaceContainerHighest = Color(0xFF273656)
+val ObsidianOutline = Color(0xFF425278)
+val ObsidianOutlineVariant = Color(0xFF23304E)
 
-// Dark Theme Lavender & Purple Equivalents
-val LavenderHeroDark = Color(0xFF2B2538)          // Dark lavender-tinted hero container
-val LavenderBgDark = Color(0xFF141218)            // Deep dark background
-val DeepPurpleLight = Color(0xFFCEBEFE)           // Luminous purple accent in dark mode
-val LightMintDark = Color(0xFF1E4E3A)             // Dark emerald container
-val SoftPeachDark = Color(0xFF5C2620)             // Dark peach container
+// Frost Container Tints (Light Scheme Surface Hierarchy)
+val FrostSurfaceContainerLowest = Color(0xFFFFFFFF)
+val FrostSurfaceContainerLow = Color(0xFFEDF2FA)
+val FrostSurfaceContainer = Color(0xFFE5EDF8)
+val FrostSurfaceContainerHigh = Color(0xFFDCE7F5)
+val FrostSurfaceContainerHighest = Color(0xFFD3E0F2)
+val FrostOutline = Color(0xFF73829C)
+val FrostOutlineVariant = Color(0xFFC4D2E6)
 
-// Backward Compatibility Aliases (maps legacy geometric names directly to lavender theme)
-val GeometricBackground = LavenderBg
-val GeometricOnBackground = Color(0xFF1D1A22)
-val GeometricSurface = Color(0xFFFFFFFF)
-val GeometricOnSurface = Color(0xFF1D1A22)
-val GeometricSurfaceTint = Color(0xFFF0EDFC)
-val GeometricSurfaceVariant = LavenderHero
-val GeometricOnSurfaceVariant = Color(0xFF49454E)
-
-val GeometricHeroViolet = LavenderHero
-val GeometricDeepViolet = DeepPurpleDark
-val GeometricHeroBorder = Color(0xFFD6CEE5)
-val GeometricPillViolet = LavenderHero
-val GeometricCardSecondary = Color(0xFFF0EDFC)
-
-val GeometricCardSecondaryDark = Color(0xFF2B2538)
-val GeometricSurfaceTintDark = Color(0xFF1D192B)
-val GeometricPillVioletDark = DeepPurple
-val GeometricBorderLavenderDark = Color(0xFF49454E)
-
-val GeometricBorder = Color(0xFFCAC4D0)
-val GeometricBorderLavender = Color(0xFFD6CEE5)
+// High-Contrast Semantic Text & Accents
+val DeepNavyDark = Color(0xFF072054)       // Ultra high-contrast text on ice-blue container (13.6:1 AAA)
+val LuminousIceBlue = Color(0xFFDEE9FD)    // Luminous ice-blue text on dark containers (9.8:1 AAA)
+val LightMint = Color(0xFFB7F0D8)          // Income badges, positive growth
+val OnMintText = Color(0xFF003822)         // High-contrast dark green on mint
+val SoftPeach = Color(0xFFF8B4A8)          // Expense badges, alerts
+val OnPeachText = Color(0xFF5C1D16)        // High-contrast deep red on peach
+val LightMintDark = Color(0xFF1E4E3A)      // Dark emerald container
+val SoftPeachDark = Color(0xFF5C2620)      // Dark peach container
 
 // ============================================================================
-// M3 Light ColorScheme Definitions (Lavender & Purple)
+// M3 Light ColorScheme Definitions (Blue-Violet Glassmorphism)
 // ============================================================================
-val PrimaryLight = DeepPurple                     // 0xFF4F378B
+val PrimaryLight = Color(0xFF2563EB)                     // Royal Electric Blue
 val OnPrimaryLight = Color(0xFFFFFFFF)
-val PrimaryContainerLight = LavenderHero          // 0xFFEAE6FE
-val OnPrimaryContainerLight = DeepPurpleDark      // 0xFF21005D (High contrast text on lavender)
+val PrimaryContainerLight = Color(0xFFDEE9FD)            // Soft Ice-Blue Container
+val OnPrimaryContainerLight = DeepNavyDark               // 0xFF072054 (13.6:1 contrast ratio)
 
-val SecondaryLight = VibrantPurple                // 0xFF5E35B1
+val SecondaryLight = Color(0xFF4F46E5)                   // Deep Indigo / Blue-Violet
 val OnSecondaryLight = Color(0xFFFFFFFF)
-val SecondaryContainerLight = Color(0xFFE8DEF8)
-val OnSecondaryContainerLight = Color(0xFF1D192B)
+val SecondaryContainerLight = Color(0xFFEEF0FD)
+val OnSecondaryContainerLight = Color(0xFF1E1E5C)
 
-val TertiaryLight = Color(0xFF2E6B56)
+val TertiaryLight = Color(0xFF0284C7)                    // Sky Cyan Accent
 val OnTertiaryLight = Color(0xFFFFFFFF)
-val TertiaryContainerLight = LightMint            // 0xFFB7F0D8
-val OnTertiaryContainerLight = OnMintText         // 0xFF003822
+val TertiaryContainerLight = Color(0xFFE0F2FE)
+val OnTertiaryContainerLight = Color(0xFF034A70)
 
-val BackgroundLight = LavenderBg                  // 0xFFF5F3FF
-val SurfaceLight = Color(0xFFFFFFFF)
-val OnSurfaceLight = Color(0xFF1D1A22)
-val SurfaceVariantLight = LavenderHero            // 0xFFEAE6FE
-val OnSurfaceVariantLight = Color(0xFF49454E)
-val OutlineLight = Color(0xFF79747E)
-val OutlineVariantLight = Color(0xFFD6CEE5)
+val BackgroundLight = FrostBg                            // 0xFFF4F7FC
+val SurfaceLight = FrostSurface                          // 0xFFFFFFFF
+val OnSurfaceLight = Color(0xFF0F172A)                   // Slate 900 (17.5:1 contrast)
+val SurfaceVariantLight = Color(0xFFE2E8F0)
+val OnSurfaceVariantLight = Color(0xFF475569)            // Slate 600 (7.4:1 contrast)
+val OutlineLight = FrostOutline                          // 0xFF73829C
+val OutlineVariantLight = FrostOutlineVariant            // 0xFFC4D2E6
 
-val SurfaceContainerLowestLight = Color(0xFFFFFFFF)
-val SurfaceContainerLowLight = LavenderBg         // 0xFFF5F3FF
-val SurfaceContainerLight = Color(0xFFF0EDFC)
-val SurfaceContainerHighLight = LavenderHero     // 0xFFEAE6FE
-val SurfaceContainerHighestLight = Color(0xFFE4E0F7)
-
-// ============================================================================
-// M3 Dark ColorScheme Definitions (Lavender & Purple)
-// ============================================================================
-val PrimaryDark = DeepPurpleLight                 // 0xFFCEBEFE
-val OnPrimaryDark = DeepPurpleDark                // 0xFF21005D
-val PrimaryContainerDark = DeepPurple             // 0xFF4F378B
-val OnPrimaryContainerDark = Color(0xFFEAE6FE)
-
-val SecondaryDark = Color(0xFFB39DDB)
-val OnSecondaryDark = Color(0xFF311B92)
-val SecondaryContainerDark = VibrantPurple        // 0xFF5E35B1
-val OnSecondaryContainerDark = Color(0xFFEDE7F6)
-
-val TertiaryDark = Color(0xFF9CD4BC)
-val OnTertiaryDark = Color(0xFF003826)
-val TertiaryContainerDark = LightMintDark         // 0xFF1E4E3A
-val OnTertiaryContainerDark = LightMint           // 0xFFB7F0D8
-
-val BackgroundDark = LavenderBgDark               // 0xFF141218
-val SurfaceDark = LavenderBgDark                  // 0xFF141218
-val OnSurfaceDark = Color(0xFFE6E1E5)
-val SurfaceVariantDark = Color(0xFF49454E)
-val OnSurfaceVariantDark = Color(0xFFCAC4D0)
-val OutlineDark = Color(0xFF938F99)
-val OutlineVariantDark = Color(0xFF49454E)
-
-val SurfaceContainerLowestDark = Color(0xFF0F0D13)
-val SurfaceContainerLowDark = Color(0xFF1D192B)
-val SurfaceContainerDark = Color(0xFF211F26)
-val SurfaceContainerHighDark = Color(0xFF2B2930)
-val SurfaceContainerHighestDark = Color(0xFF36343B)
+val SurfaceContainerLowestLight = FrostSurfaceContainerLowest
+val SurfaceContainerLowLight = FrostSurfaceContainerLow
+val SurfaceContainerLight = FrostSurfaceContainer
+val SurfaceContainerHighLight = FrostSurfaceContainerHigh
+val SurfaceContainerHighestLight = FrostSurfaceContainerHighest
 
 // ============================================================================
-// M3 Material You Adaptive Dynamic Scheme
+// M3 Dark ColorScheme Definitions (Obsidian Blue-Violet Glassmorphism)
 // ============================================================================
-val DynamicPrimaryLight = DeepPurple
-val DynamicOnPrimaryLight = Color(0xFFFFFFFF)
-val DynamicPrimaryContainerLight = LavenderHero
-val DynamicOnPrimaryContainerLight = DeepPurpleDark
-val DynamicSecondaryLight = VibrantPurple
-val DynamicOnSecondaryLight = Color(0xFFFFFFFF)
-val DynamicSecondaryContainerLight = Color(0xFFE8DEF8)
-val DynamicOnSecondaryContainerLight = Color(0xFF1D192B)
-val DynamicTertiaryLight = Color(0xFF2E6B56)
-val DynamicOnTertiaryLight = Color(0xFFFFFFFF)
-val DynamicTertiaryContainerLight = LightMint
-val DynamicOnTertiaryContainerLight = OnMintText
-val DynamicBackgroundLight = LavenderBg
-val DynamicSurfaceLight = Color(0xFFFFFFFF)
-val DynamicOnSurfaceLight = Color(0xFF1D1A22)
-val DynamicSurfaceVariantLight = LavenderHero
-val DynamicOnSurfaceVariantLight = Color(0xFF49454E)
-val DynamicOutlineLight = Color(0xFF79747E)
-val DynamicOutlineVariantLight = Color(0xFFD6CEE5)
-val DynamicSurfaceContainerLowestLight = Color(0xFFFFFFFF)
-val DynamicSurfaceContainerLowLight = LavenderBg
-val DynamicSurfaceContainerLight = Color(0xFFF0EDFC)
-val DynamicSurfaceContainerHighLight = LavenderHero
-val DynamicSurfaceContainerHighestLight = Color(0xFFE4E0F7)
+val PrimaryDark = DapterIris                             // 0xFF8FA3F9
+val OnPrimaryDark = Color(0xFF051B4D)                    // Deep Obsidian Navy
+val PrimaryContainerDark = Color(0xFF1E2F5E)             // Deep Cobalt Container
+val OnPrimaryContainerDark = LuminousIceBlue             // 0xFFDEE9FD (9.8:1 contrast)
 
-val DynamicPrimaryDark = DeepPurpleLight
-val DynamicOnPrimaryDark = DeepPurpleDark
-val DynamicPrimaryContainerDark = DeepPurple
-val DynamicOnPrimaryContainerDark = Color(0xFFEAE6FE)
-val DynamicSecondaryDark = Color(0xFFB39DDB)
-val DynamicOnSecondaryDark = Color(0xFF311B92)
-val DynamicSecondaryContainerDark = VibrantPurple
-val DynamicOnSecondaryContainerDark = Color(0xFFEDE7F6)
-val DynamicTertiaryDark = Color(0xFF9CD4BC)
-val DynamicOnTertiaryDark = Color(0xFF003826)
-val DynamicTertiaryContainerDark = LightMintDark
-val DynamicOnTertiaryContainerDark = LightMint
-val DynamicBackgroundDark = LavenderBgDark
-val DynamicSurfaceDark = LavenderBgDark
-val DynamicOnSurfaceDark = Color(0xFFE6E1E5)
-val DynamicSurfaceVariantDark = Color(0xFF49454E)
-val DynamicOnSurfaceVariantDark = Color(0xFFCAC4D0)
-val DynamicOutlineDark = Color(0xFF938F99)
-val DynamicOutlineVariantDark = Color(0xFF49454E)
-val DynamicSurfaceContainerLowestDark = Color(0xFF0F0D13)
-val DynamicSurfaceContainerLowDark = Color(0xFF1D192B)
-val DynamicSurfaceContainerDark = Color(0xFF211F26)
-val DynamicSurfaceContainerHighDark = Color(0xFF2B2930)
-val DynamicSurfaceContainerHighestDark = Color(0xFF36343B)
+val SecondaryDark = DapterCyan                           // 0xFF38BDF8
+val OnSecondaryDark = Color(0xFF003548)
+val SecondaryContainerDark = Color(0xFF004D68)
+val OnSecondaryContainerDark = Color(0xFFBBE9FF)
+
+val TertiaryDark = Color(0xFF7DD3FC)
+val OnTertiaryDark = Color(0xFF003547)
+val TertiaryContainerDark = Color(0xFF074868)
+val OnTertiaryContainerDark = Color(0xFFBAE6FD)
+
+val BackgroundDark = ObsidianBg                          // 0xFF0B0F19
+val SurfaceDark = ObsidianSurface                        // 0xFF111827
+val OnSurfaceDark = Color(0xFFF1F5F9)                    // Slate 100 (14.0:1 contrast)
+val SurfaceVariantDark = Color(0xFF1E293B)
+val OnSurfaceVariantDark = Color(0xFF94A3B8)             // Slate 400 (6.0:1 contrast)
+val OutlineDark = ObsidianOutline                        // 0xFF425278
+val OutlineVariantDark = ObsidianOutlineVariant          // 0xFF23304E
+
+val SurfaceContainerLowestDark = ObsidianSurfaceContainerLowest
+val SurfaceContainerLowDark = ObsidianSurfaceContainerLow
+val SurfaceContainerDark = ObsidianSurfaceContainer
+val SurfaceContainerHighDark = ObsidianSurfaceContainerHigh
+val SurfaceContainerHighestDark = ObsidianSurfaceContainerHighest
+
+// ============================================================================
+// M3 Material You Adaptive Dynamic Scheme Tokens
+// ============================================================================
+val DynamicPrimaryLight = PrimaryLight
+val DynamicOnPrimaryLight = OnPrimaryLight
+val DynamicPrimaryContainerLight = PrimaryContainerLight
+val DynamicOnPrimaryContainerLight = OnPrimaryContainerLight
+val DynamicSecondaryLight = SecondaryLight
+val DynamicOnSecondaryLight = OnSecondaryLight
+val DynamicSecondaryContainerLight = SecondaryContainerLight
+val DynamicOnSecondaryContainerLight = OnSecondaryContainerLight
+val DynamicTertiaryLight = TertiaryLight
+val DynamicOnTertiaryLight = OnTertiaryLight
+val DynamicTertiaryContainerLight = TertiaryContainerLight
+val DynamicOnTertiaryContainerLight = OnTertiaryContainerLight
+val DynamicBackgroundLight = BackgroundLight
+val DynamicSurfaceLight = SurfaceLight
+val DynamicOnSurfaceLight = OnSurfaceLight
+val DynamicSurfaceVariantLight = SurfaceVariantLight
+val DynamicOnSurfaceVariantLight = OnSurfaceVariantLight
+val DynamicOutlineLight = OutlineLight
+val DynamicOutlineVariantLight = OutlineVariantLight
+val DynamicSurfaceContainerLowestLight = SurfaceContainerLowestLight
+val DynamicSurfaceContainerLowLight = SurfaceContainerLowLight
+val DynamicSurfaceContainerLight = SurfaceContainerLight
+val DynamicSurfaceContainerHighLight = SurfaceContainerHighLight
+val DynamicSurfaceContainerHighestLight = SurfaceContainerHighestLight
+
+val DynamicPrimaryDark = PrimaryDark
+val DynamicOnPrimaryDark = OnPrimaryDark
+val DynamicPrimaryContainerDark = PrimaryContainerDark
+val DynamicOnPrimaryContainerDark = OnPrimaryContainerDark
+val DynamicSecondaryDark = SecondaryDark
+val DynamicOnSecondaryDark = OnSecondaryDark
+val DynamicSecondaryContainerDark = SecondaryContainerDark
+val DynamicOnSecondaryContainerDark = OnSecondaryContainerDark
+val DynamicTertiaryDark = TertiaryDark
+val DynamicOnTertiaryDark = OnTertiaryDark
+val DynamicTertiaryContainerDark = TertiaryContainerDark
+val DynamicOnTertiaryContainerDark = OnTertiaryContainerDark
+val DynamicBackgroundDark = BackgroundDark
+val DynamicSurfaceDark = SurfaceDark
+val DynamicOnSurfaceDark = OnSurfaceDark
+val DynamicSurfaceVariantDark = SurfaceVariantDark
+val DynamicOnSurfaceVariantDark = OnSurfaceVariantDark
+val DynamicOutlineDark = OutlineDark
+val DynamicOutlineVariantDark = OutlineVariantDark
+val DynamicSurfaceContainerLowestDark = SurfaceContainerLowestDark
+val DynamicSurfaceContainerLowDark = SurfaceContainerLowDark
+val DynamicSurfaceContainerDark = SurfaceContainerDark
+val DynamicSurfaceContainerHighDark = SurfaceContainerHighDark
+val DynamicSurfaceContainerHighestDark = SurfaceContainerHighestDark
+
+// ============================================================================
+// Backward Compatibility Aliases (maps legacy lavender names to blue-violet theme)
+// ============================================================================
+@Deprecated("Use PrimaryContainerLight or DapterIceBlue instead", ReplaceWith("PrimaryContainerLight"))
+val LavenderHero = PrimaryContainerLight
+
+@Deprecated("Use BackgroundLight or FrostBg instead", ReplaceWith("BackgroundLight"))
+val LavenderBg = BackgroundLight
+
+@Deprecated("Use PrimaryLight or DapterBlue instead", ReplaceWith("PrimaryLight"))
+val DeepPurple = PrimaryLight
+
+@Deprecated("Use SecondaryLight or DapterViolet instead", ReplaceWith("SecondaryLight"))
+val VibrantPurple = SecondaryLight
+
+@Deprecated("Use OnPrimaryContainerLight or DeepNavyDark instead", ReplaceWith("OnPrimaryContainerLight"))
+val DeepPurpleDark = OnPrimaryContainerLight
+
+@Deprecated("Use PrimaryContainerDark instead", ReplaceWith("PrimaryContainerDark"))
+val LavenderHeroDark = PrimaryContainerDark
+
+@Deprecated("Use BackgroundDark or ObsidianBg instead", ReplaceWith("BackgroundDark"))
+val LavenderBgDark = BackgroundDark
+
+@Deprecated("Use PrimaryDark or DapterIris instead", ReplaceWith("PrimaryDark"))
+val DeepPurpleLight = PrimaryDark
+
+// Legacy geometric aliases
+val GeometricBackground = FrostBg
+val GeometricOnBackground = OnSurfaceLight
+val GeometricSurface = FrostSurface
+val GeometricOnSurface = OnSurfaceLight
+val GeometricSurfaceTint = FrostSurfaceContainer
+val GeometricSurfaceVariant = PrimaryContainerLight
+val GeometricOnSurfaceVariant = OnSurfaceVariantLight
+
+val GeometricHeroViolet = PrimaryContainerLight
+val GeometricDeepViolet = DeepNavyDark
+val GeometricHeroBorder = FrostOutlineVariant
+val GeometricPillViolet = PrimaryContainerLight
+val GeometricCardSecondary = FrostSurfaceContainer
+
+val GeometricCardSecondaryDark = ObsidianSurfaceContainer
+val GeometricSurfaceTintDark = ObsidianSurfaceContainerLow
+val GeometricPillVioletDark = PrimaryContainerDark
+val GeometricBorderLavenderDark = ObsidianOutlineVariant
+
+val GeometricBorder = FrostOutline
+val GeometricBorderLavender = FrostOutlineVariant
 
 // ============================================================================
 // Kazakhstan Bank Brand Colors (Preserved for statement parsing & bank cards)
@@ -181,14 +228,14 @@ val JusanOrange = Color(0xFFFF6D00)
 val EurasianBlue = Color(0xFF005BAA)
 
 // ============================================================================
-// Financial Semantic & Status Accents
+// Financial Semantic & Status Accents (WCAG AA/AAA Verified)
 // ============================================================================
-val ExpenseRose = Color(0xFFBA1A1A)
-val ExpenseRoseDark = Color(0xFFFFB4AB)
-val IncomeEmerald = Color(0xFF00A75C)
-val IncomeEmeraldDark = Color(0xFF4ADE80)
+val ExpenseRose = Color(0xFFBE123C)             // Rose 700: 6.18:1 AA on light frosted glass
+val ExpenseRoseDark = Color(0xFFFB7185)         // Rose 400: 5.69:1 AA on dark frosted glass
+val IncomeEmerald = Color(0xFF047857)           // Emerald 700: 5.39:1 AA on light frosted glass
+val IncomeEmeraldDark = Color(0xFF4ADE80)       // Emerald 400: 8.79:1 AAA on dark frosted glass
 val PulseGreen = Color(0xFF22C55E)
-val TransferSlate = Color(0xFF7C759A)
-val TagFoodBlue = Color(0xFF5E35B1)
-val TagFoodBg = Color(0xFFF5F3FF)
-val TagFoodBgDark = Color(0xFF2B2538)
+val TransferSlate = Color(0xFF64748B)           // Slate 500
+val TagFoodBlue = DapterBlue
+val TagFoodBg = Color(0xFFEFF6FF)
+val TagFoodBgDark = Color(0xFF172554)

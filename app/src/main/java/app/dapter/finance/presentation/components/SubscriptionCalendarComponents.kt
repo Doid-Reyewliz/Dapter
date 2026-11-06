@@ -47,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,10 +66,13 @@ import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.heuristics.CalendarBillEvent
 import app.dapter.finance.domain.heuristics.CalendarBillSource
 import app.dapter.finance.domain.heuristics.DetectedSubscription
+import app.dapter.finance.domain.heuristics.MonthCalendarProjection
 import app.dapter.finance.domain.heuristics.SubscriptionCalendarEngine
 import app.dapter.finance.domain.model.Debt
 import app.dapter.finance.domain.model.RecurringRule
 import app.dapter.finance.domain.model.Transaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.DateFormatSymbols
 import java.util.Calendar
 import java.util.Locale
@@ -90,7 +94,8 @@ fun SubscriptionCalendarSection(
     transactions: List<Transaction>,
     onScheduleOnDayClick: (dayOfMonth: Int) -> Unit,
     onAddDetectedSubscription: (DetectedSubscription) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    precomputedSubscriptions: List<DetectedSubscription>? = null
 ) {
     val tactile = rememberTactileFeedback()
     val nowCal = remember { Calendar.getInstance() }
@@ -106,14 +111,75 @@ fun SubscriptionCalendarSection(
         )
     }
 
-    val projection = remember(viewedYear, viewedMonth, recurringRules, debts, transactions) {
-        SubscriptionCalendarEngine.projectMonth(
-            year = viewedYear,
-            month = viewedMonth,
-            recurringRules = recurringRules,
-            debts = debts,
-            transactions = transactions
+    // Projection cache keyed by (year to month) to enable instantaneous O(1) animated flipping
+    val projectionCache = remember(recurringRules, debts, transactions, precomputedSubscriptions) {
+        mutableMapOf<Pair<Int, Int>, MonthCalendarProjection>()
+    }
+
+    var currentProjection by remember(recurringRules, debts, transactions, precomputedSubscriptions) {
+        val initialKey = viewedYear to viewedMonth
+        mutableStateOf(
+            projectionCache[initialKey] ?: SubscriptionCalendarEngine.projectMonth(
+                year = viewedYear,
+                month = viewedMonth,
+                recurringRules = recurringRules,
+                debts = debts,
+                transactions = transactions,
+                detectedSubscriptions = precomputedSubscriptions
+            ).also { projectionCache[initialKey] = it }
         )
+    }
+
+    // Completely offload projection computation and prefetch adjacent months on Dispatchers.Default
+    LaunchedEffect(viewedYear, viewedMonth, recurringRules, debts, transactions, precomputedSubscriptions) {
+        val currentKey = viewedYear to viewedMonth
+        val cached = projectionCache[currentKey]
+        if (cached != null) {
+            currentProjection = cached
+        } else {
+            val computed = withContext(Dispatchers.Default) {
+                SubscriptionCalendarEngine.projectMonth(
+                    year = viewedYear,
+                    month = viewedMonth,
+                    recurringRules = recurringRules,
+                    debts = debts,
+                    transactions = transactions,
+                    detectedSubscriptions = precomputedSubscriptions
+                )
+            }
+            projectionCache[currentKey] = computed
+            currentProjection = computed
+        }
+
+        // Asynchronously prefetch previous and next month to guarantee 60-120fps flip animations
+        withContext(Dispatchers.Default) {
+            val prevMonth = if (viewedMonth == 0) 11 else viewedMonth - 1
+            val prevYear = if (viewedMonth == 0) viewedYear - 1 else viewedYear
+            val prevKey = prevYear to prevMonth
+            if (!projectionCache.containsKey(prevKey)) {
+                projectionCache[prevKey] = SubscriptionCalendarEngine.projectMonth(
+                    year = prevYear,
+                    month = prevMonth,
+                    recurringRules = recurringRules,
+                    debts = debts,
+                    transactions = transactions,
+                    detectedSubscriptions = precomputedSubscriptions
+                )
+            }
+            val nextMonth = if (viewedMonth == 11) 0 else viewedMonth + 1
+            val nextYear = if (viewedMonth == 11) viewedYear + 1 else viewedYear
+            val nextKey = nextYear to nextMonth
+            if (!projectionCache.containsKey(nextKey)) {
+                projectionCache[nextKey] = SubscriptionCalendarEngine.projectMonth(
+                    year = nextYear,
+                    month = nextMonth,
+                    recurringRules = recurringRules,
+                    debts = debts,
+                    transactions = transactions,
+                    detectedSubscriptions = precomputedSubscriptions
+                )
+            }
+        }
     }
 
     val monthTitle = remember(viewedYear, viewedMonth) {
@@ -233,7 +299,7 @@ fun SubscriptionCalendarSection(
             ) {
                 CalendarKpiMiniCard(
                     label = "План на месяц",
-                    value = formatKzt(projection.totalMonthlyPlanned),
+                    value = formatKzt(currentProjection.totalMonthlyPlanned),
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
@@ -242,7 +308,7 @@ fun SubscriptionCalendarSection(
                 )
                 CalendarKpiMiniCard(
                     label = "Осталось списать",
-                    value = formatKzt(projection.upcomingRemainingThisMonth),
+                    value = formatKzt(currentProjection.upcomingRemainingThisMonth),
                     containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier
@@ -251,7 +317,7 @@ fun SubscriptionCalendarSection(
                 )
                 CalendarKpiMiniCard(
                     label = "Годовая нагрузка",
-                    value = formatKzt(projection.totalAnnualLoad),
+                    value = formatKzt(currentProjection.totalAnnualLoad),
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier
@@ -302,17 +368,7 @@ fun SubscriptionCalendarSection(
                 },
                 label = "calendar_month_flip_transition"
             ) { (animYear, animMonth) ->
-                val monthProj = if (animYear == viewedYear && animMonth == viewedMonth) {
-                    projection
-                } else {
-                    SubscriptionCalendarEngine.projectMonth(
-                        year = animYear,
-                        month = animMonth,
-                        recurringRules = recurringRules,
-                        debts = debts,
-                        transactions = transactions
-                    )
-                }
+                val monthProj = projectionCache[animYear to animMonth] ?: currentProjection
                 val totalCells = monthProj.firstDayOfWeekOffset + monthProj.daysInMonth
                 val rowsCount = (totalCells + 6) / 7
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -366,8 +422,8 @@ fun SubscriptionCalendarSection(
 
             // 6. Selected Day Details Card + Quick Schedule Button
             val activeDay = selectedDay
-            if (activeDay != null && activeDay in 1..projection.daysInMonth) {
-                val dayEvents = projection.eventsByDay[activeDay].orEmpty()
+            if (activeDay != null && activeDay in 1..currentProjection.daysInMonth) {
+                val dayEvents = currentProjection.eventsByDay[activeDay].orEmpty()
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -431,7 +487,7 @@ fun SubscriptionCalendarSection(
             }
 
             // 7. Auto-Detected Unscheduled Subscriptions Banner (LeakHunter integration)
-            AnimatedVisibility(visible = projection.unscheduledDetectedSubscriptions.isNotEmpty()) {
+            AnimatedVisibility(visible = currentProjection.unscheduledDetectedSubscriptions.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -450,7 +506,7 @@ fun SubscriptionCalendarSection(
                         )
                     }
 
-                    projection.unscheduledDetectedSubscriptions.forEach { sub ->
+                    currentProjection.unscheduledDetectedSubscriptions.forEach { sub ->
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
