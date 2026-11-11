@@ -114,6 +114,13 @@ sealed class NavRoutes(
         isHierarchical = true
     )
 
+    data object MonthlyRecap : NavRoutes(
+        route = ROUTE_MONTHLY_RECAP,
+        tab = NavTab.MONTHLY_RECAP,
+        showsBottomBar = false,
+        isModal = true
+    )
+
     companion object {
         const val ROUTE_HOME = "home"
         const val ROUTE_DASHBOARD = "home"
@@ -127,6 +134,7 @@ sealed class NavRoutes(
         const val ROUTE_PARSER_RULES = "parser_rules"
         const val ROUTE_DEBTS = "debts"
         const val ROUTE_RECEIPT_SCANNER = "receipt_scanner"
+        const val ROUTE_MONTHLY_RECAP = "monthly_recap"
 
         /**
          * Alias for Dashboard destination pointing to Home.
@@ -148,7 +156,7 @@ sealed class NavRoutes(
             get() = primaryTabs.map { it.route }
 
         /**
-         * Complete list of all 11 destination routes in the app.
+         * Complete list of all destination routes in the app.
          */
         val allRoutes: List<NavRoutes>
             get() = listOf(
@@ -162,7 +170,8 @@ sealed class NavRoutes(
                 Banks,
                 ParserRules,
                 Debts,
-                ReceiptScanner
+                ReceiptScanner,
+                MonthlyRecap
             )
 
         /**
@@ -183,6 +192,7 @@ sealed class NavRoutes(
                 "parser_rules" -> ParserRules
                 "debts" -> Debts
                 "receipt_scanner" -> ReceiptScanner
+                "monthly_recap" -> MonthlyRecap
                 else -> Home
             }
         }
@@ -202,6 +212,7 @@ sealed class NavRoutes(
             NavTab.PARSER_RULES -> ParserRules
             NavTab.DEBTS -> Debts
             NavTab.RECEIPT_SCANNER -> ReceiptScanner
+            NavTab.MONTHLY_RECAP -> MonthlyRecap
         }
 
         fun toNavTab(route: String?): NavTab = fromRoute(route).tab ?: NavTab.DASHBOARD

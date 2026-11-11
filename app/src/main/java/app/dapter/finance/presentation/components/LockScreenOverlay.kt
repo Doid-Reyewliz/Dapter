@@ -1,6 +1,6 @@
 package app.dapter.finance.presentation.components
 
-import android.os.Build
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -10,13 +10,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,26 +50,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dapter.finance.data.security.BiometricAuthManager
-import app.dapter.finance.ui.theme.GlassTokens
+import app.dapter.finance.ui.theme.DapterTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Material 3 Expressive Frosted Glass full-screen lock overlay component with numeric PIN keypad,
+ * Material 3 Expressive full-screen lock overlay component with numeric PIN keypad,
  * animated PIN dots indicator (with scale and shake animations), and biometric unlock integration.
  */
 @Composable
@@ -128,8 +120,6 @@ fun LockScreenOverlay(
     subtitle: String = "Введите PIN-код для входа",
     pinLength: Int = 4
 ) {
-    val isDark = isSystemInDarkTheme()
-
     AnimatedVisibility(
         visible = isLocked,
         enter = fadeIn(tween(250)),
@@ -142,23 +132,10 @@ fun LockScreenOverlay(
         val scope = rememberCoroutineScope()
         val tactile = rememberTactileFeedback()
 
-        val scrimBrush = remember(isDark) {
-            if (isDark) {
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xEB0B0F19), Color(0xDE111827))
-                )
-            } else {
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xEBEEF2FB), Color(0xE0DEE9FD))
-                )
-            }
-        }
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // NOTE: no RenderEffect blur — it would blur the PIN pad and text inside this layer.
-                .background(scrimBrush)
+                .background(MaterialTheme.colorScheme.background)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -173,41 +150,23 @@ fun LockScreenOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Header Branded Lock Shield
+                // Header Lock Icon
                 Box(
                     modifier = Modifier
                         .size(68.dp)
-                        .shadow(
-                            elevation = 12.dp,
-                            shape = CircleShape,
-                            clip = false,
-                            ambientColor = Color(0x4D3B76EF),
-                            spotColor = Color(0x667C8CF8)
-                        )
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF3B76EF), Color(0xFF7C8CF8))
-                            )
-                        )
-                        .border(
-                            width = 1.2.dp,
-                            brush = Brush.linearGradient(
-                                listOf(Color(0x80FFFFFF), Color(0x338FA3F9), Color(0x1AFFFFFF))
-                            ),
-                            shape = CircleShape
-                        ),
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = "Замок",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(34.dp)
                     )
                 }
 
-                // Title and Subtitle (WCAG AAA >= 13.0:1)
+                // Title and Subtitle
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -217,12 +176,12 @@ fun LockScreenOverlay(
                         style = MaterialTheme.typography.headlineMedium.copy(
                             fontWeight = FontWeight.Bold
                         ),
-                        color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
                         text = if (isError) "Неверный PIN-код" else subtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (isError) (if (isDark) Color(0xFFFB7185) else Color(0xFFBE123C)) else (if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)),
+                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -249,9 +208,9 @@ fun LockScreenOverlay(
                         )
                         val dotColor by animateColorAsState(
                             targetValue = when {
-                                isError -> if (isDark) Color(0xFFFB7185) else Color(0xFFBE123C)
-                                isFilled -> if (isDark) Color(0xFF8FA3F9) else Color(0xFF3B76EF)
-                                else -> if (isDark) Color(0x338FA3F9) else Color(0x263B76EF)
+                                isError -> MaterialTheme.colorScheme.error
+                                isFilled -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.surfaceVariant
                             },
                             animationSpec = tween(150),
                             label = "dotColor"
@@ -267,10 +226,10 @@ fun LockScreenOverlay(
                                         Modifier.background(dotColor)
                                     } else {
                                         Modifier
-                                            .background(if (isDark) Color(0x1A1E2A4A) else Color(0x1ADEE9FD))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
                                             .border(
                                                 width = 1.5.dp,
-                                                color = if (isDark) Color(0x408FA3F9) else Color(0x403B76EF),
+                                                color = MaterialTheme.colorScheme.outlineVariant,
                                                 shape = CircleShape
                                             )
                                     }
@@ -288,10 +247,9 @@ fun LockScreenOverlay(
                         },
                         shape = RoundedCornerShape(20.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = if (isDark) Color(0x333B76EF) else Color(0x263B76EF),
-                            contentColor = if (isDark) Color(0xFF8FA3F9) else Color(0xFF2563EB)
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         ),
-                        border = BorderStroke(1.dp, if (isDark) Color(0x338FA3F9) else Color(0x333B76EF)),
                         modifier = Modifier
                             .height(44.dp)
                             .padding(horizontal = 8.dp)
@@ -299,14 +257,13 @@ fun LockScreenOverlay(
                         Icon(
                             imageVector = Icons.Default.Fingerprint,
                             contentDescription = null,
-                            tint = if (isDark) Color(0xFF8FA3F9) else Color(0xFF2563EB),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Разблокировать по отпечатку",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
                 } else {
@@ -341,11 +298,10 @@ fun LockScreenOverlay(
                                                     Icon(
                                                         imageVector = Icons.Default.Fingerprint,
                                                         contentDescription = "Биометрия",
-                                                        tint = if (isDark) Color(0xFF8FA3F9) else Color(0xFF2563EB),
+                                                        tint = MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(32.dp)
                                                     )
                                                 },
-                                                isDark = isDark,
                                                 onClick = {
                                                     tactile.onClick()
                                                     onBiometricClick()
@@ -361,11 +317,10 @@ fun LockScreenOverlay(
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Filled.Backspace,
                                                     contentDescription = "Стереть",
-                                                    tint = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(26.dp)
                                                 )
                                             },
-                                            isDark = isDark,
                                             onClick = {
                                                 if (enteredPin.isNotEmpty() && !isError) {
                                                     tactile.onClick()
@@ -377,7 +332,6 @@ fun LockScreenOverlay(
                                     else -> {
                                         KeypadDigitButton(
                                             digit = key,
-                                            isDark = isDark,
                                             onClick = {
                                                 if (enteredPin.length < pinLength && !isError) {
                                                     tactile.onClick()
@@ -422,48 +376,13 @@ fun LockScreenOverlay(
 @Composable
 private fun KeypadDigitButton(
     digit: String,
-    isDark: Boolean,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
-        label = "digit_press_scale"
-    )
-
-    val buttonFill = if (isDark) {
-        Brush.linearGradient(listOf(Color(0x331E2A4A), Color(0x1F111827)))
-    } else {
-        Brush.linearGradient(listOf(Color(0x80FFFFFF), Color(0x4DEAF0FC)))
-    }
-
-    val buttonBorder = BorderStroke(
-        width = 1.dp,
-        brush = Brush.linearGradient(
-            if (isDark) {
-                listOf(Color(0x59FFFFFF), Color(0x1A8FA3F9))
-            } else {
-                listOf(Color(0x99FFFFFF), Color(0x333B76EF))
-            }
-        )
-    )
-
     Surface(
         onClick = onClick,
-        interactionSource = interactionSource,
         shape = CircleShape,
-        color = Color.Transparent,
-        modifier = Modifier
-            .size(72.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clip(CircleShape)
-            .background(buttonFill, CircleShape)
-            .border(buttonBorder, CircleShape)
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.size(72.dp)
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -475,7 +394,7 @@ private fun KeypadDigitButton(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 28.sp
                 ),
-                color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -484,48 +403,13 @@ private fun KeypadDigitButton(
 @Composable
 private fun KeypadIconButton(
     icon: @Composable () -> Unit,
-    isDark: Boolean,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
-        label = "icon_press_scale"
-    )
-
-    val buttonFill = if (isDark) {
-        Brush.linearGradient(listOf(Color(0x261E2A4A), Color(0x14111827)))
-    } else {
-        Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x33EAF0FC)))
-    }
-
-    val buttonBorder = BorderStroke(
-        width = 1.dp,
-        brush = Brush.linearGradient(
-            if (isDark) {
-                listOf(Color(0x33FFFFFF), Color(0x148FA3F9))
-            } else {
-                listOf(Color(0x80FFFFFF), Color(0x1F3B76EF))
-            }
-        )
-    )
-
     Surface(
         onClick = onClick,
-        interactionSource = interactionSource,
         shape = CircleShape,
-        color = Color.Transparent,
-        modifier = Modifier
-            .size(72.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clip(CircleShape)
-            .background(buttonFill, CircleShape)
-            .border(buttonBorder, CircleShape)
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+        modifier = Modifier.size(72.dp)
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -533,5 +417,33 @@ private fun KeypadIconButton(
         ) {
             icon()
         }
+    }
+}
+
+@Preview(name = "Light Mode", showBackground = true)
+@Composable
+private fun LockScreenOverlayLightPreview() {
+    DapterTheme(darkTheme = false) {
+        LockScreenOverlay(
+            isLocked = true,
+            onPinEntered = { false },
+            onBiometricClick = {},
+            isBiometricAvailable = true,
+            isBiometricEnabled = true
+        )
+    }
+}
+
+@Preview(name = "Dark Mode", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun LockScreenOverlayDarkPreview() {
+    DapterTheme(darkTheme = true) {
+        LockScreenOverlay(
+            isLocked = true,
+            onPinEntered = { false },
+            onBiometricClick = {},
+            isBiometricAvailable = true,
+            isBiometricEnabled = true
+        )
     }
 }

@@ -79,7 +79,8 @@ enum class NavTab(val title: String, val icon: String) {
     PARSER_RULES("Parser Rules", "rule"),
     DEBTS("Debts", "handshake"),
     RECEIPT_SCANNER("Receipt Scanner", "document_scanner"),
-    ADD_TRANSACTION("Add Transaction", "add")
+    ADD_TRANSACTION("Add Transaction", "add"),
+    MONTHLY_RECAP("Monthly Recap", "auto_awesome")
 }
 
 enum class DateRangeFilter(val displayName: String) {

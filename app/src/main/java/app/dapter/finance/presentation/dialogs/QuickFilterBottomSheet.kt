@@ -1,10 +1,12 @@
 package app.dapter.finance.presentation.dialogs
 
+import android.content.res.Configuration
+import androidx.compose.ui.tooling.preview.Preview
+import app.dapter.finance.ui.theme.DapterTheme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import app.dapter.finance.ui.theme.GlassTokens
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -200,39 +197,33 @@ private fun FilterFabMenuPillItem(
     testTag: String,
     onClick: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
-    val pillShape = RoundedCornerShape(50)
-
-    val pillFill = if (isActive) {
-        Brush.horizontalGradient(listOf(Color(0xFF3B76EF), Color(0xFF7C8CF8)))
+    val containerColor = if (isActive) {
+        MaterialTheme.colorScheme.primaryContainer
     } else {
-        if (isDark) GlassTokens.NavPillFillDark else GlassTokens.NavPillFillLight
+        MaterialTheme.colorScheme.secondaryContainer
     }
-
-    val pillBorder = if (isActive) {
-        BorderStroke(1.dp, Color(0xFF38BDF8))
+    val contentColor = if (isActive) {
+        MaterialTheme.colorScheme.onPrimaryContainer
     } else {
-        if (isDark) GlassTokens.SpecularBorderDark else GlassTokens.SpecularBorderLight
+        MaterialTheme.colorScheme.onSecondaryContainer
     }
-
-    val contentColor = if (isActive) Color.White else (if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A))
 
     Surface(
         onClick = onClick,
-        shape = pillShape,
-        color = Color.Transparent,
+        shape = RoundedCornerShape(50),
+        color = containerColor,
         contentColor = contentColor,
-        modifier = Modifier
-            .testTag(testTag)
-            .shadow(
-                elevation = 8.dp,
-                shape = pillShape,
-                ambientColor = if (isDark) GlassTokens.ShadowAmbientDark else GlassTokens.ShadowAmbientLight,
-                spotColor = if (isDark) GlassTokens.ShadowSpotDark else GlassTokens.ShadowSpotLight
-            )
-            .clip(pillShape)
-            .background(pillFill, pillShape)
-            .border(pillBorder, pillShape)
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isActive) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
+        ),
+        modifier = Modifier.testTag(testTag)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
@@ -331,18 +322,11 @@ fun QuickFilterBottomSheet(
         QuickFilterSection.ACCOUNT -> Icons.Default.AccountBalanceWallet
     }
 
-    val isDark = isSystemInDarkTheme()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = BottomSheetShape,
-        containerColor = if (isDark) Color(0xF0131B2E) else Color(0xF7F8FCFF),
-        scrimColor = if (isDark) Color(0x99000000) else Color(0x660B0F19),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = if (isDark) Color(0x4D8FA3F9) else Color(0x333B76EF)
-            )
-        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.testTag("quick_filter_bottom_sheet")
     ) {
         Column(
@@ -821,6 +805,27 @@ fun QuickFilterBottomSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "Filter FAB Menu - Light", showBackground = true)
+@Preview(name = "Filter FAB Menu - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun TransactionsFilterFabMenuPreview() {
+    DapterTheme {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(16.dp)) {
+            TransactionsFilterFabMenu(
+                onCategoryClick = {},
+                onSearchClick = {},
+                onDateClick = {},
+                onAccountClick = {},
+                onAutoCategorizeClick = {},
+                selectedCategoryName = "Groceries",
+                searchQuery = "Coffee",
+                selectedDateRange = DateRangeFilter.THIS_MONTH,
+                selectedAccountName = "Kaspi Gold"
+            )
         }
     }
 }
