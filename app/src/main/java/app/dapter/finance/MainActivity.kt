@@ -98,9 +98,6 @@ import app.dapter.finance.presentation.screens.TransactionsScreen
 import app.dapter.finance.presentation.viewmodel.MainViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import app.dapter.finance.presentation.viewmodel.NavTab
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import app.dapter.finance.presentation.theme.atmosphericBackgroundGlow
 import app.dapter.finance.presentation.viewmodel.QuickFilterSection
 import app.dapter.finance.ui.theme.DapterTheme
 
@@ -165,11 +162,7 @@ class MainActivity : FragmentActivity() {
                 dynamicColor = state.userProfile.useDynamicColor,
                 headerConfig = state.userProfile.headerConfig
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .atmosphericBackgroundGlow(isDark = isDark)
-                ) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     CompositionLocalProvider(LocalAppStrings provides appStrings) {
                         MainAppContent(viewModel = viewModel)
                     }
@@ -261,21 +254,24 @@ fun MainAppContent(viewModel: MainViewModel) {
     )
     val coroutineScope = rememberCoroutineScope()
     var previousTab by remember { mutableStateOf(NavTab.DASHBOARD) }
+    var isProgrammaticScroll by remember { mutableStateOf(false) }
 
     val isFullScreenSecondary = state.currentTab in listOf(
         NavTab.SETTINGS, NavTab.CATEGORIES, NavTab.BANKS,
         NavTab.PARSER_RULES, NavTab.DEBTS, NavTab.RECEIPT_SCANNER,
-        NavTab.ADD_TRANSACTION
+        NavTab.ADD_TRANSACTION, NavTab.MONTHLY_RECAP
     )
 
-    // Synchronize pager settledPage back to ViewModel on swipe completion
+    // Synchronize pager settledPage back to ViewModel on user swipe completion without feedback loops
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
+        snapshotFlow { pagerState.settledPage to isProgrammaticScroll }
             .distinctUntilChanged()
-            .collect { settledIndex ->
-                val targetTab = primaryTabs.getOrNull(settledIndex)
-                if (targetTab != null && state.currentTab in primaryTabs && state.currentTab != targetTab) {
-                    viewModel.selectTab(targetTab)
+            .collect { (settledIndex, programmatic) ->
+                if (!programmatic) {
+                    val targetTab = primaryTabs.getOrNull(settledIndex)
+                    if (targetTab != null && state.currentTab in primaryTabs && state.currentTab != targetTab) {
+                        viewModel.selectTab(targetTab)
+                    }
                 }
             }
     }
@@ -284,13 +280,18 @@ fun MainAppContent(viewModel: MainViewModel) {
     LaunchedEffect(state.currentTab) {
         val targetIndex = primaryTabs.indexOf(state.currentTab)
         if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
-            pagerState.animateScrollToPage(
-                page = targetIndex,
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMediumLow
+            isProgrammaticScroll = true
+            try {
+                pagerState.animateScrollToPage(
+                    page = targetIndex,
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
                 )
-            )
+            } finally {
+                isProgrammaticScroll = false
+            }
         }
     }
 
@@ -309,7 +310,7 @@ fun MainAppContent(viewModel: MainViewModel) {
                 state.selectedDetailTransaction != null -> {
                     viewModel.selectDetailTransaction(null)
                 }
-                state.currentTab == NavTab.ADD_TRANSACTION -> {
+                state.currentTab == NavTab.ADD_TRANSACTION || state.currentTab == NavTab.MONTHLY_RECAP -> {
                     viewModel.selectTab(previousTab)
                 }
                 state.currentTab == NavTab.SETTINGS -> {
@@ -338,19 +339,12 @@ fun MainAppContent(viewModel: MainViewModel) {
                 SnackbarHost(hostState = snackbarHostState) { data ->
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = if (isDark) Color(0xD91E2A4A) else Color(0xEBFFFFFF),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
                         shadowElevation = 14.dp,
-                        tonalElevation = 0.dp,
+                        tonalElevation = 6.dp,
                         border = BorderStroke(
                             1.dp,
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color(0x66FFFFFF),
-                                    Color(0x338FA3F9),
-                                    Color(0x1A38BDF8),
-                                    Color(0x1AFFFFFF)
-                                )
-                            )
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                     ) {
                         Row(
@@ -362,17 +356,13 @@ fun MainAppContent(viewModel: MainViewModel) {
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(Color(0xFF3B76EF), Color(0xFF7C8CF8))
-                                        )
-                                    ),
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Info,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -386,7 +376,7 @@ fun MainAppContent(viewModel: MainViewModel) {
                 }
             }
         },
-        containerColor = Color.Transparent,
+        containerColor = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize()
     ) { innerPadding ->
         Box(
@@ -394,11 +384,11 @@ fun MainAppContent(viewModel: MainViewModel) {
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding())
         ) {
-            // Horizontal swipe pager between 5 primary tabs
+            // Horizontal swipe pager between 4 primary tabs
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = false,
-                beyondViewportPageCount = 0,
+                userScrollEnabled = true,
+                beyondViewportPageCount = 1,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 when (primaryTabs[page]) {
@@ -476,6 +466,10 @@ fun MainAppContent(viewModel: MainViewModel) {
                         onProfileAvatarClick = {
                             previousTab = NavTab.ANALYTICS
                             viewModel.selectTab(NavTab.SETTINGS)
+                        },
+                        onOpenMonthlyRecap = {
+                            previousTab = NavTab.ANALYTICS
+                            viewModel.selectTab(NavTab.MONTHLY_RECAP)
                         }
                     )
 
@@ -703,14 +697,25 @@ fun MainAppContent(viewModel: MainViewModel) {
                         }
                     )
 
+                    NavTab.MONTHLY_RECAP -> app.dapter.finance.presentation.screens.MonthlyRecapScreen(
+                        state = state,
+                        onBack = { viewModel.selectTab(previousTab) },
+                        onShowMessage = { msg ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    message = msg,
+                                    duration = SnackbarDuration.Short
+                                )
+                            }
+                        }
+                    )
+
                     else -> Unit
                 }
                 }
             }
 
-            val activeTab = if (state.currentTab in primaryTabs) {
-                primaryTabs.getOrElse(pagerState.currentPage) { state.currentTab }
-            } else state.currentTab
+            val activeTab = state.currentTab
 
             // Dismiss Scrim when Filter FAB Menu is expanded
             if (state.showFilterFabMenu && activeTab == NavTab.TRANSACTIONS) {
@@ -781,6 +786,14 @@ fun MainAppContent(viewModel: MainViewModel) {
                     },
                     isFilterMenuExpanded = state.showFilterFabMenu,
                     showNavLabels = state.userProfile.showNavLabels,
+                    pagerProgress = {
+                        if (pagerState.isScrollInProgress && !isProgrammaticScroll) {
+                            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                .coerceIn(0f, (primaryTabs.size - 1).toFloat())
+                        } else {
+                            Float.NaN
+                        }
+                    },
                     onActionClick = {
                         if (activeTab == NavTab.TRANSACTIONS) {
                             viewModel.toggleFilterFabMenu()

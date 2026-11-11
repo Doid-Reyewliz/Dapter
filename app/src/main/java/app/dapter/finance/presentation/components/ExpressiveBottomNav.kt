@@ -48,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,13 +66,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -81,6 +83,54 @@ import app.dapter.finance.presentation.viewmodel.NavTab
 import app.dapter.finance.ui.theme.ActionFabShape
 import app.dapter.finance.ui.theme.BottomNavItemPillShape
 import app.dapter.finance.ui.theme.BottomNavPillShape
+import app.dapter.finance.ui.theme.DapterTheme
+
+/**
+ * Pure mathematical functions for continuous bottom navigation indicator synchronization,
+ * rubber-band edge damping, and velocity-aware target tab resolution.
+ */
+object NavigationSyncMath {
+    fun computeTabActiveWeight(progress: Float, tabIndex: Int): Float {
+        if (progress.isNaN()) return 0f
+        return (1.0f - abs(progress - tabIndex.toFloat())).coerceIn(0.0f, 1.0f)
+    }
+
+    fun computeSelectedTabIndex(progress: Float, tabCount: Int = 4): Int {
+        if (progress.isNaN() || tabCount <= 0) return 0
+        return progress.roundToInt().coerceIn(0, tabCount - 1)
+    }
+
+    fun computeDampedProgress(rawProgress: Float, maxIndex: Float = 3f): Float {
+        return when {
+            rawProgress < 0f -> {
+                val overflow = -rawProgress
+                -0.35f * ln(1f + overflow)
+            }
+            rawProgress > maxIndex -> {
+                val overflow = rawProgress - maxIndex
+                maxIndex + 0.35f * ln(1f + overflow)
+            }
+            else -> rawProgress
+        }
+    }
+
+    fun computeReleaseTargetIndex(
+        startIdx: Int,
+        pDamped: Float,
+        effectiveVelocityPxPerSec: Float,
+        vMin: Float,
+        vStrong: Float,
+        maxIndex: Int = 3
+    ): Int {
+        return when {
+            effectiveVelocityPxPerSec > vStrong && startIdx <= maxIndex - 2 -> (startIdx + 2).coerceAtMost(maxIndex)
+            effectiveVelocityPxPerSec > vMin && startIdx < maxIndex -> (startIdx + 1).coerceAtMost(maxIndex)
+            effectiveVelocityPxPerSec < -vStrong && startIdx >= 2 -> (startIdx - 2).coerceAtLeast(0)
+            effectiveVelocityPxPerSec < -vMin && startIdx > 0 -> (startIdx - 1).coerceAtLeast(0)
+            else -> pDamped.roundToInt().coerceIn(0, maxIndex)
+        }
+    }
+}
 
 /**
  * Floating Frosted Glass Expressive Bottom Navigation Bar with Contextual Action Button.
@@ -89,7 +139,7 @@ import app.dapter.finance.ui.theme.BottomNavPillShape
  * - Ultra-refined frosted glass pill container (translucent gradient + specular border)
  * - Luminous Blue-Violet brand gradient on active tab pill (#3B76EF -> #7C8CF8)
  * - 52.dp contextual action button with specular highlight and ambient glow
- * - Hardware-accelerated Skia blur on API 31+ with graceful fallback
+ * - Continuous bidirectional synchronization with HorizontalPager via [pagerProgress]
  */
 @Composable
 fun ExpressiveBottomNav(
@@ -98,6 +148,7 @@ fun ExpressiveBottomNav(
     onActionClick: () -> Unit = {},
     isFilterMenuExpanded: Boolean = false,
     showNavLabels: Boolean = true,
+    pagerProgress: (() -> Float)? = null,
     modifier: Modifier = Modifier
 ) {
     val tactile = rememberTactileFeedback()
@@ -118,16 +169,31 @@ fun ExpressiveBottomNav(
     val currentTabIndex = remember(currentTab) {
         displayedTabs.indexOf(currentTab).coerceAtLeast(0)
     }
+    val currentTabIndexState by rememberUpdatedState(currentTabIndex)
+    val onTabSelectState by rememberUpdatedState(onTabSelect)
 
     // Dynamic continuous indicator position: continuous float [0.0f, 3.0f]
     val indicatorProgress = remember { Animatable(currentTabIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
+    var dragStartIndex by remember { mutableIntStateOf(currentTabIndex) }
     var dragStartAccumulator by remember { mutableFloatStateOf(0f) }
     var lastNotchIndex by remember { mutableIntStateOf(currentTabIndex) }
 
+    val externalProgress = pagerProgress?.invoke() ?: Float.NaN
+    val hasExternalPagerProgress = !isDragging && !externalProgress.isNaN()
+
+    // Keep indicatorProgress aligned with external pager swiping so transitions remain seamless
+    LaunchedEffect(hasExternalPagerProgress, externalProgress) {
+        if (hasExternalPagerProgress) {
+            val clamped = externalProgress.coerceIn(0f, (displayedTabs.size - 1).toFloat())
+            indicatorProgress.snapTo(clamped)
+            lastNotchIndex = NavigationSyncMath.computeSelectedTabIndex(clamped, displayedTabs.size)
+        }
+    }
+
     // Synchronize indicator when currentTab changes externally (or upon commitment)
     LaunchedEffect(currentTabIndex) {
-        if (!isDragging) {
+        if (!isDragging && !hasExternalPagerProgress) {
             indicatorProgress.animateTo(
                 targetValue = currentTabIndex.toFloat(),
                 animationSpec = spring(
@@ -138,6 +204,16 @@ fun ExpressiveBottomNav(
             lastNotchIndex = currentTabIndex
         }
     }
+
+    val effectiveProgress = when {
+        isDragging -> indicatorProgress.value
+        hasExternalPagerProgress -> externalProgress.coerceIn(0f, (displayedTabs.size - 1).toFloat())
+        else -> indicatorProgress.value
+    }
+    val effectiveSelectedTabIndex = NavigationSyncMath.computeSelectedTabIndex(
+        effectiveProgress,
+        displayedTabs.size
+    )
 
     val stepWidthPx = with(density) { 72.dp.toPx() }
     val velocityTracker = remember { VelocityTracker() }
@@ -213,30 +289,38 @@ fun ExpressiveBottomNav(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(bottom = 12.dp, start = 8.dp, end = 8.dp)
-            .pointerInput(currentTab, displayedTabs) {
+            .pointerInput(displayedTabs) {
                 detectHorizontalDragGestures(
                     onDragStart = {
                         isDragging = true
+                        dragStartIndex = currentTabIndexState
                         dragStartAccumulator = 0f
-                        lastNotchIndex = currentTabIndex
+                        lastNotchIndex = currentTabIndexState
                         velocityTracker.resetTracking()
                     },
                     onDragEnd = {
                         val velocityX = velocityTracker.calculateVelocity().x
-                        val effectiveVelocity = velocityX // Indicator follows the finger: swipe right = next tab
+                        val effectiveVelocity = velocityX
 
-                        val startIdx = currentTabIndex
+                        val startIdx = dragStartIndex
                         val pDamped = indicatorProgress.value
 
                         val vMin = with(density) { 600.dp.toPx() }
                         val vStrong = with(density) { 2000.dp.toPx() }
 
-                        val targetIndex = when {
-                            effectiveVelocity > vStrong && startIdx <= 1 -> (startIdx + 2).coerceAtMost(3)
-                            effectiveVelocity > vMin && startIdx < 3 -> (startIdx + 1).coerceAtMost(3)
-                            effectiveVelocity < -vStrong && startIdx >= 2 -> (startIdx - 2).coerceAtLeast(0)
-                            effectiveVelocity < -vMin && startIdx > 0 -> (startIdx - 1).coerceAtLeast(0)
-                            else -> pDamped.roundToInt().coerceIn(0, 3)
+                        val targetIndex = NavigationSyncMath.computeReleaseTargetIndex(
+                            startIdx = startIdx,
+                            pDamped = pDamped,
+                            effectiveVelocityPxPerSec = effectiveVelocity,
+                            vMin = vMin,
+                            vStrong = vStrong,
+                            maxIndex = displayedTabs.size - 1
+                        )
+
+                        // Commit screen switch upon release
+                        if (targetIndex != currentTabIndexState) {
+                            tactile.onClick()
+                            onTabSelectState(displayedTabs[targetIndex])
                         }
 
                         coroutineScope.launch {
@@ -249,17 +333,11 @@ fun ExpressiveBottomNav(
                             )
                             isDragging = false
                         }
-
-                        // COMMIT SCREEN SWITCH ONLY UPON RELEASE!
-                        if (targetIndex != currentTabIndex) {
-                            tactile.onClick()
-                            onTabSelect(displayedTabs[targetIndex])
-                        }
                     },
                     onDragCancel = {
                         coroutineScope.launch {
                             indicatorProgress.animateTo(
-                                targetValue = currentTabIndex.toFloat(),
+                                targetValue = currentTabIndexState.toFloat(),
                                 animationSpec = spring(
                                     dampingRatio = 0.78f,
                                     stiffness = Spring.StiffnessMediumLow
@@ -273,27 +351,23 @@ fun ExpressiveBottomNav(
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
 
                         dragStartAccumulator += dragAmount
-                        val rawProgress = currentTabIndex + (dragStartAccumulator / stepWidthPx)
+                        val rawProgress = dragStartIndex + (dragStartAccumulator / stepWidthPx)
 
                         // Force Damping (Logarithmic Rubber-Band Resistance at edges)
-                        val dampedProgress = when {
-                            rawProgress < 0f -> {
-                                val overflow = -rawProgress
-                                -0.35f * ln(1f + overflow)
-                            }
-                            rawProgress > 3f -> {
-                                val overflow = rawProgress - 3f
-                                3f + 0.35f * ln(1f + overflow)
-                            }
-                            else -> rawProgress
-                        }
+                        val dampedProgress = NavigationSyncMath.computeDampedProgress(
+                            rawProgress = rawProgress,
+                            maxIndex = (displayedTabs.size - 1).toFloat()
+                        )
 
                         coroutineScope.launch {
                             indicatorProgress.snapTo(dampedProgress)
                         }
 
                         // Mechanical notch haptics during drag
-                        val currentNotch = dampedProgress.roundToInt().coerceIn(0, 3)
+                        val currentNotch = NavigationSyncMath.computeSelectedTabIndex(
+                            dampedProgress,
+                            displayedTabs.size
+                        )
                         if (currentNotch != lastNotchIndex) {
                             tactile.onToggle()
                             lastNotchIndex = currentNotch
@@ -317,9 +391,6 @@ fun ExpressiveBottomNav(
                         ambientColor = if (isDark) Color(0x660B0F19) else Color(0x263B76EF),
                         spotColor = if (isDark) Color(0x4D3B76EF) else Color(0x332563EB)
                     )
-                    // NOTE: no RenderEffect blur here — graphicsLayer blur applies to the layer's own
-                    // content (icons/labels), not the backdrop. Frosted look comes from the translucent
-                    // gradient fill + specular rim.
                     .clip(BottomNavPillShape)
                     .background(navPillBrush)
                     .border(specularBorder, BottomNavPillShape)
@@ -330,13 +401,11 @@ fun ExpressiveBottomNav(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     displayedTabs.forEachIndexed { tabIndex, tab ->
-                        val isSelected = currentTab == tab
-                        val tabActiveWeight = if (isDragging) {
-                            val dist = abs(indicatorProgress.value - tabIndex)
-                            (1f - dist).coerceIn(0f, 1f)
-                        } else {
-                            if (isSelected) 1f else 0f
-                        }
+                        val isSelected = tabIndex == effectiveSelectedTabIndex
+                        val tabActiveWeight = NavigationSyncMath.computeTabActiveWeight(
+                            progress = effectiveProgress,
+                            tabIndex = tabIndex
+                        )
 
                         val iconVector = when (tab) {
                             NavTab.DASHBOARD -> Icons.Default.Dashboard
@@ -346,50 +415,28 @@ fun ExpressiveBottomNav(
                             else -> Icons.Default.Dashboard
                         }
 
-                        val contentColor by animateColorAsState(
-                            targetValue = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                            label = "navContentColor"
-                        )
-                        val dynamicContentColor = androidx.compose.ui.graphics.lerp(
+                        val effectiveContentColor = androidx.compose.ui.graphics.lerp(
                             MaterialTheme.colorScheme.onSurfaceVariant,
                             Color.White,
                             tabActiveWeight
                         )
-                        val effectiveContentColor = if (isDragging) dynamicContentColor else contentColor
 
                         val tabInteractionSource = remember { MutableInteractionSource() }
                         val isTabPressed by tabInteractionSource.collectIsPressedAsState()
 
-                        val iconScale by animateFloatAsState(
-                            targetValue = when {
-                                isTabPressed -> 0.90f
-                                isSelected -> 1.08f
-                                else -> 1.0f
-                            },
-                            animationSpec = spring(
-                                dampingRatio = 0.56f,
-                                stiffness = Spring.StiffnessMedium
-                            ),
-                            label = "navIconScale"
-                        )
-                        val effectiveIconScale = if (isDragging) (1.0f + 0.08f * tabActiveWeight) else iconScale
-
-                        val horizontalPadding by animateDpAsState(
-                            targetValue = if (isSelected) 12.dp else 6.dp,
-                            animationSpec = spring(
-                                dampingRatio = 0.72f,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
-                            label = "navHorizontalPadding"
-                        )
-                        val effectivePadding = if (isDragging) {
-                            androidx.compose.ui.unit.lerp(6.dp, 12.dp, tabActiveWeight)
+                        val effectiveIconScale = if (isTabPressed) {
+                            0.90f
                         } else {
-                            horizontalPadding
+                            1.0f + 0.08f * tabActiveWeight
                         }
 
-                        val draggingTabBrush = remember(tabActiveWeight) {
+                        val effectivePadding = androidx.compose.ui.unit.lerp(
+                            6.dp,
+                            12.dp,
+                            tabActiveWeight
+                        )
+
+                        val dynamicTabBrush = remember(tabActiveWeight) {
                             Brush.horizontalGradient(
                                 listOf(
                                     Color(0xFF3B76EF).copy(alpha = tabActiveWeight),
@@ -417,19 +464,7 @@ fun ExpressiveBottomNav(
                                 }
                                 .then(
                                     when {
-                                        isDragging && tabActiveWeight > 0.05f -> {
-                                            Modifier
-                                                .clip(BottomNavItemPillShape)
-                                                .background(draggingTabBrush)
-                                                .border(
-                                                    width = 1.dp,
-                                                    brush = Brush.verticalGradient(
-                                                        listOf(Color.White.copy(alpha = 0.4f * tabActiveWeight), Color.Transparent)
-                                                    ),
-                                                    shape = BottomNavItemPillShape
-                                                )
-                                        }
-                                        !isDragging && isSelected -> {
+                                        tabActiveWeight >= 0.98f -> {
                                             Modifier
                                                 .clip(BottomNavItemPillShape)
                                                 .background(activeTabBrush)
@@ -437,6 +472,18 @@ fun ExpressiveBottomNav(
                                                     width = 1.dp,
                                                     brush = Brush.verticalGradient(
                                                         listOf(Color(0x66FFFFFF), Color.Transparent)
+                                                    ),
+                                                    shape = BottomNavItemPillShape
+                                                )
+                                        }
+                                        tabActiveWeight > 0.02f -> {
+                                            Modifier
+                                                .clip(BottomNavItemPillShape)
+                                                .background(dynamicTabBrush)
+                                                .border(
+                                                    width = 1.dp,
+                                                    brush = Brush.verticalGradient(
+                                                        listOf(Color.White.copy(alpha = 0.4f * tabActiveWeight), Color.Transparent)
                                                     ),
                                                     shape = BottomNavItemPillShape
                                                 )
@@ -497,7 +544,7 @@ fun ExpressiveBottomNav(
             }
 
             // Contextual Circular Action Button (52.dp)
-            val isTransactions = currentTab == NavTab.TRANSACTIONS
+            val isTransactions = displayedTabs.getOrNull(effectiveSelectedTabIndex) == NavTab.TRANSACTIONS
             val showCloseState = isTransactions && isFilterMenuExpanded
 
             val actionFabBrush = remember(showCloseState) {
@@ -598,6 +645,21 @@ fun ExpressiveBottomNav(
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "Bottom Nav - Light", showBackground = true)
+@Preview(name = "Bottom Nav - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun ExpressiveBottomNavPreview() {
+    DapterTheme {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            ExpressiveBottomNav(
+                currentTab = NavTab.DASHBOARD,
+                onTabSelect = {},
+                showNavLabels = true
+            )
         }
     }
 }

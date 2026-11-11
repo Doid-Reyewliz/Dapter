@@ -1,12 +1,11 @@
 package app.dapter.finance.presentation.components
 
+import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -31,21 +32,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.dapter.finance.ui.theme.DapterTheme
 import app.dapter.finance.ui.theme.DialogShape
-import app.dapter.finance.ui.theme.GlassTokens
-import app.dapter.finance.ui.theme.glassmorphic
 
 /**
  * Wraps dialog or sheet content in a Material 3 Expressive spring-physics entrance
@@ -82,14 +79,7 @@ fun ExpressiveDialogEntrance(
 }
 
 /**
- * Full Frosted Glass Expressive Modal Dialog.
- *
- * Visual Characteristics:
- * - Frosted glass surface (DialogFillDark: 0xF21E2A4A -> 0xEB111827; DialogFillLight: 0xF5FFFFFF -> 0xEBEEF4FD)
- * - 1.dp Specular Chamfer Rim Border
- * - 20.dp Soft Blue-Violet Elevation Shadow
- * - Natural spring-physics entrance animation
- * - 100% WCAG AAA compliant text and action controls
+ * Clean Material 3 Expressive Modal Dialog with standard container styling and spring-physics entrance.
  */
 @Composable
 fun ExpressiveDialog(
@@ -99,10 +89,6 @@ fun ExpressiveDialog(
     shape: Shape = DialogShape,
     content: @Composable () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
-    val dialogFill = if (isDark) GlassTokens.DialogFillDark else GlassTokens.DialogFillLight
-    val specularBorder = if (isDark) GlassTokens.SpecularBorderDark else GlassTokens.SpecularBorderLight
-
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = properties
@@ -114,17 +100,11 @@ fun ExpressiveDialog(
         ) {
             Surface(
                 shape = shape,
-                color = Color.Transparent,
-                tonalElevation = 0.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassmorphic(
-                        shape = shape,
-                        isDark = isDark,
-                        elevation = 20.dp,
-                        customFill = dialogFill,
-                        customBorder = specularBorder
-                    )
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 8.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 content()
             }
@@ -133,7 +113,7 @@ fun ExpressiveDialog(
 }
 
 /**
- * Standard Alert Dialog implementation using Frosted Glass Expressive Dialog surface.
+ * Standard Alert Dialog implementation using clean Expressive Dialog surface.
  */
 @Composable
 fun ExpressiveAlertDialog(
@@ -147,7 +127,6 @@ fun ExpressiveAlertDialog(
     icon: ImageVector? = null,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
     val tactile = rememberTactileFeedback()
 
     ExpressiveDialog(
@@ -164,18 +143,13 @@ fun ExpressiveAlertDialog(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF3B76EF).copy(alpha = 0.2f), Color(0xFF7C8CF8).copy(alpha = 0.2f))
-                            )
-                        )
-                        .border(1.dp, Color(0xFF7C8CF8).copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (isDark) Color(0xFF8FA3F9) else Color(0xFF3B76EF),
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -188,7 +162,7 @@ fun ExpressiveAlertDialog(
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp
                 ),
-                color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+                color = MaterialTheme.colorScheme.onSurface
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -198,7 +172,7 @@ fun ExpressiveAlertDialog(
                 style = MaterialTheme.typography.bodyMedium.copy(
                     lineHeight = 22.sp
                 ),
-                color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -215,12 +189,12 @@ fun ExpressiveAlertDialog(
                             onDismiss()
                         },
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, if (isDark) Color(0x338FA3F9) else Color(0x403B76EF))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Text(
                             text = dismissButtonText,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -231,22 +205,35 @@ fun ExpressiveAlertDialog(
                         onConfirm()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
-                    modifier = Modifier
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color(0xFF3B76EF), Color(0xFF7C8CF8))
-                            ),
-                            RoundedCornerShape(12.dp)
-                        )
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
                     Text(
                         text = confirmButtonText,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
             }
         }
+    }
+}
+
+@Preview(name = "Expressive Dialog - Light", showBackground = true)
+@Preview(name = "Expressive Dialog - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun ExpressiveAlertDialogPreview() {
+    DapterTheme {
+        ExpressiveAlertDialog(
+            onDismissRequest = {},
+            title = "Delete Transaction?",
+            text = "Are you sure you want to delete this transaction? This action cannot be undone.",
+            confirmButtonText = "Delete",
+            onConfirm = {},
+            dismissButtonText = "Cancel",
+            onDismiss = {},
+            icon = Icons.Default.DeleteOutline
+        )
     }
 }

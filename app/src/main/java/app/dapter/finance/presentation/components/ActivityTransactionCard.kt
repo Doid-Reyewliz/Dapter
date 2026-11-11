@@ -74,9 +74,12 @@ import app.dapter.finance.ui.theme.FreedomTeal
 import app.dapter.finance.ui.theme.GoogleSansFlexFontFamily
 import app.dapter.finance.ui.theme.HalykGreen
 import app.dapter.finance.ui.theme.JusanOrange
+import android.content.res.Configuration
+import androidx.compose.ui.tooling.preview.Preview
+import app.dapter.finance.domain.model.AccountType
+import app.dapter.finance.ui.theme.DapterTheme
+import app.dapter.finance.ui.theme.incomeColor
 import app.dapter.finance.ui.theme.KaspiRed
-import app.dapter.finance.ui.theme.GlassTokens
-import app.dapter.finance.ui.theme.glassmorphic
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -222,22 +225,24 @@ fun ActivityTransactionCard(
     val catShape = remember(category) { CategoryVisualRegistry.getCategoryShape(category?.iconName) }
     val cashbackAmount = remember(tx, children) { detectCashbackAmount(tx, children) }
 
-    val cardFill = when {
-        isSelected -> if (isDark) {
-            Brush.linearGradient(listOf(Color(0x4D3B76EF), Color(0x337C8CF8)))
-        } else {
-            Brush.linearGradient(listOf(Color(0x33C4E4FC), Color(0x26DEE9FD)))
-        }
-        else -> if (isDark) GlassTokens.CardFillDark else GlassTokens.CardFillLight
-    }
-
     val cardBorder = when {
-        isSelected -> BorderStroke(1.5.dp, if (isDark) Color(0xFF8FA3F9) else Color(0xFF3B76EF))
-        isNewlyAdded -> BorderStroke(1.dp, Color(0xFF3B76EF).copy(alpha = 0.6f))
-        else -> if (isDark) GlassTokens.SpecularBorderDark else GlassTokens.SpecularBorderLight
+        isSelected -> MaterialTheme.colorScheme.primary
+        isNewlyAdded -> {
+            val highlightPulse by animateFloatAsState(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+                label = "activity_card_border_pulse"
+            )
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.6f * highlightPulse)
+        }
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
     }
 
-    val cardElevation = if (isSelected) 6.dp else 2.dp
+    val cardBg = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
 
     val txInteractionSource = remember { MutableInteractionSource() }
     val isTxPressed by txInteractionSource.collectIsPressedAsState()
@@ -249,16 +254,10 @@ fun ActivityTransactionCard(
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color.Transparent,
+        color = cardBg,
+        border = BorderStroke(1.dp, cardBorder),
         modifier = modifier
             .fillMaxWidth()
-            .glassmorphic(
-                shape = RoundedCornerShape(16.dp),
-                isDark = isDark,
-                elevation = cardElevation,
-                customFill = cardFill,
-                customBorder = cardBorder
-            )
             .graphicsLayer {
                 scaleX = txPressScale
                 scaleY = txPressScale
@@ -573,7 +572,7 @@ fun ActivityTransactionCard(
                 }
             }
 
-            // Expandable Frosted Group Children Composition
+            // Expandable Group Composition
             AnimatedVisibility(
                 visible = isGroupParent && isExpanded,
                 enter = expandVertically() + fadeIn(),
@@ -582,32 +581,23 @@ fun ActivityTransactionCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isDark) Color(0x331E2A4A) else Color(0x40DEE9FD))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = "${strings.groupComposition} (${children.size})",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (isDark) Color(0xFFA5B4FC) else Color(0xFF1E3A8A)
+                        color = MaterialTheme.colorScheme.primary
                     )
 
                     children.forEach { child ->
-                        val childFill = if (isDark) {
-                            Brush.linearGradient(listOf(Color(0x401E2A4A), Color(0x33111827)))
-                        } else {
-                            Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0xB3F0F4FD)))
-                        }
-                        val childBorder = BorderStroke(1.dp, if (isDark) Color(0x268FA3F9) else Color(0x333B76EF))
-
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color.Transparent,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(childFill, RoundedCornerShape(10.dp))
-                                .border(childBorder, RoundedCornerShape(10.dp))
                                 .clickable {
                                     tactile.onClick()
                                     onSelectChild(child)
@@ -646,13 +636,13 @@ fun ActivityTransactionCard(
                                         Text(
                                             text = child.merchant.ifBlank { childCat?.name ?: "Transaction" },
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                            color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A),
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1
                                         )
                                         Text(
                                             text = timeFormat.format(Date(child.timestamp)),
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -663,9 +653,9 @@ fun ActivityTransactionCard(
                                 ) {
                                     val childFormatted = String.format(Locale.US, "%,.2f", child.amount)
                                     val (childSign, childColor) = when (child.type) {
-                                        TransactionType.INCOME -> "+" to (if (isDark) Color(0xFF4ADE80) else Color(0xFF047857))
-                                        TransactionType.EXPENSE -> "-" to (if (isDark) Color(0xFFFB7185) else Color(0xFFBE123C))
-                                        TransactionType.TRANSFER -> "" to (if (isDark) Color(0xFF8FA3F9) else Color(0xFF1D4ED8))
+                                        TransactionType.INCOME -> "+" to MaterialTheme.incomeColor
+                                        TransactionType.EXPENSE -> "-" to MaterialTheme.colorScheme.error
+                                        TransactionType.TRANSFER -> "" to MaterialTheme.colorScheme.primary
                                     }
                                     Text(
                                         text = "$childSign₸$childFormatted",
@@ -682,7 +672,7 @@ fun ActivityTransactionCard(
                                         Icon(
                                             imageVector = Icons.Default.LinkOff,
                                             contentDescription = strings.ungroupTransaction,
-                                            tint = if (isDark) Color(0xFFFB7185) else Color(0xFFBE123C),
+                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
                                             modifier = Modifier.size(15.dp)
                                         )
                                     }
@@ -692,6 +682,101 @@ fun ActivityTransactionCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "Activity Card - Light", showBackground = true)
+@Preview(name = "Activity Card - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun ActivityTransactionCardPreview() {
+    DapterTheme {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(16.dp)) {
+            ActivityTransactionCard(
+                tx = Transaction(
+                    id = 1L,
+                    accountId = 1L,
+                    categoryId = 1L,
+                    amount = 14500.0,
+                    type = TransactionType.EXPENSE,
+                    merchant = "Magnum Daily",
+                    note = "Groceries +150 ₸ cashback",
+                    tags = listOf("food", "market"),
+                    timestamp = System.currentTimeMillis()
+                ),
+                category = Category(
+                    id = 1L,
+                    name = "Supermarket",
+                    iconName = "ShoppingCart",
+                    colorHex = "#3B76EF",
+                    type = TransactionType.EXPENSE
+                ),
+                account = Account(
+                    id = 1L,
+                    name = "Kaspi Gold",
+                    type = AccountType.DEBIT_CARD,
+                    bankBrand = BankBrand.KASPI,
+                    colorHex = "#F44336",
+                    balance = 125000.0
+                )
+            )
+        }
+    }
+}
+
+@Preview(name = "Activity Card Grouped - Light", showBackground = true)
+@Preview(name = "Activity Card Grouped - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun ActivityTransactionCardGroupedPreview() {
+    val parentTx = Transaction(
+        id = 2L,
+        accountId = 1L,
+        categoryId = 2L,
+        amount = 8900.0,
+        type = TransactionType.EXPENSE,
+        merchant = "Mega Center",
+        timestamp = System.currentTimeMillis()
+    )
+    val childTx1 = Transaction(
+        id = 3L,
+        accountId = 1L,
+        categoryId = 2L,
+        amount = 5400.0,
+        type = TransactionType.EXPENSE,
+        merchant = "Zara",
+        timestamp = System.currentTimeMillis()
+    )
+    val childTx2 = Transaction(
+        id = 4L,
+        accountId = 1L,
+        categoryId = 3L,
+        amount = 3500.0,
+        type = TransactionType.EXPENSE,
+        merchant = "Coffee Day",
+        timestamp = System.currentTimeMillis()
+    )
+    DapterTheme {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(16.dp)) {
+            ActivityTransactionCard(
+                tx = parentTx,
+                category = Category(
+                    id = 2L,
+                    name = "Shopping",
+                    iconName = "ShoppingBag",
+                    colorHex = "#7C8CF8",
+                    type = TransactionType.EXPENSE
+                ),
+                account = Account(
+                    id = 1L,
+                    name = "Halyk Bonus",
+                    type = AccountType.DEBIT_CARD,
+                    bankBrand = BankBrand.HALYK,
+                    colorHex = "#00A75C",
+                    balance = 85000.0
+                ),
+                children = listOf(childTx1, childTx2),
+                isExpanded = true
+            )
         }
     }
 }
