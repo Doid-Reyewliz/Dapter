@@ -284,4 +284,56 @@ object NotificationHelper {
             e.printStackTrace()
         }
     }
+
+    fun showUpcomingRecurringPaymentNotification(
+        context: Context,
+        title: String,
+        amount: Double,
+        currency: String = "KZT",
+        daysUntilDue: Int,
+        isPredicted: Boolean,
+        notificationIdOffset: Int = 0
+    ) {
+        try {
+            val formatter = NumberFormat.getNumberInstance(Locale("ru", "KZ"))
+            formatter.maximumFractionDigits = 2
+            val formattedAmount = formatter.format(amount)
+
+            val whenLabel = when {
+                daysUntilDue <= 0 -> "Сегодня"
+                daysUntilDue == 1 -> "Завтра"
+                else -> "Через $daysUntilDue дн."
+            }
+            val notifTitle = if (isPredicted) {
+                "🔔 Ожидаемая подписка ($whenLabel): $title"
+            } else {
+                "📅 Скоро платеж ($whenLabel): $title"
+            }
+            val notifText = "Ожидаемое списание: $formattedAmount $currency"
+
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val notifId = 77000 + (notificationIdOffset and 0x7FFF)
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                notifId,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_TRANSACTIONS)
+                .setContentTitle(notifTitle)
+                .setContentText(notifText)
+                .setSmallIcon(R.drawable.ic_stat_finflow)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
 }

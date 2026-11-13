@@ -6,22 +6,26 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.AccountDao
+import com.example.data.local.dao.BalanceHistoryDao
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
 import com.example.data.local.dao.GoalDao
 import com.example.data.local.dao.ImpulseCooldownDao
 import com.example.data.local.dao.P2PRuleDao
 import com.example.data.local.dao.RecurringRuleDao
+import com.example.data.local.dao.SmartRuleDao
 import com.example.data.local.dao.SubcategoryDao
 import com.example.data.local.dao.TransactionDao
 import com.example.data.local.dao.UserSettingsDao
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.BalanceSnapshotEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.GoalEntity
 import com.example.data.local.entity.ImpulseCooldownEntity
 import com.example.data.local.entity.P2PRuleEntity
 import com.example.data.local.entity.RecurringRuleEntity
+import com.example.data.local.entity.SmartRuleEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.UserSettingsEntity
@@ -44,9 +48,11 @@ import com.example.data.notification.BankNotificationExtractor
         UserSettingsEntity::class,
         GoalEntity::class,
         P2PRuleEntity::class,
-        ImpulseCooldownEntity::class
+        ImpulseCooldownEntity::class,
+        SmartRuleEntity::class,
+        BalanceSnapshotEntity::class
     ],
-    version = 7,
+    version = 9,
     exportSchema = false
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -60,6 +66,8 @@ abstract class FinDatabase : RoomDatabase() {
     abstract fun goalDao(): GoalDao
     abstract fun p2pRuleDao(): P2PRuleDao
     abstract fun impulseCooldownDao(): ImpulseCooldownDao
+    abstract fun smartRuleDao(): SmartRuleDao
+    abstract fun balanceHistoryDao(): BalanceHistoryDao
 
     companion object {
         @Volatile
@@ -160,6 +168,64 @@ abstract class FinDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                try {
+                    db.execSQL("ALTER TABLE accounts ADD COLUMN coverStyle TEXT NOT NULL DEFAULT ''")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE budgets ADD COLUMN budgetType TEXT NOT NULL DEFAULT 'LIMIT'")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE budgets ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE budgets ADD COLUMN categoryIdsString TEXT NOT NULL DEFAULT ''")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN enableGlassmorphism INTEGER NOT NULL DEFAULT 1")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN dashboardWidgetOrder TEXT NOT NULL DEFAULT ''")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN hiddenDashboardWidgets TEXT NOT NULL DEFAULT ''")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_settings ADD COLUMN hasCompletedSpotlightTutorial INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS smart_rules (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        isEnabled INTEGER NOT NULL DEFAULT 1,
+                        priority INTEGER NOT NULL DEFAULT 0,
+                        matchMode TEXT NOT NULL DEFAULT 'ALL',
+                        conditionsJson TEXT NOT NULL DEFAULT '[]',
+                        actionsJson TEXT NOT NULL DEFAULT '[]',
+                        matchCount INTEGER NOT NULL DEFAULT 0,
+                        createdAt INTEGER NOT NULL DEFAULT 0
+                    )
+                """.trimIndent())
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS balance_snapshots (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        accountId INTEGER NOT NULL,
+                        balance REAL NOT NULL,
+                        currency TEXT NOT NULL DEFAULT 'KZT',
+                        timestamp INTEGER NOT NULL DEFAULT 0,
+                        source TEXT NOT NULL DEFAULT 'notification'
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun getCurrentInstance(): FinDatabase? = INSTANCE
 
         fun getInstance(context: Context): FinDatabase {
@@ -177,7 +243,7 @@ abstract class FinDatabase : RoomDatabase() {
                     FinDatabase::class.java,
                     "finoffline.db"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

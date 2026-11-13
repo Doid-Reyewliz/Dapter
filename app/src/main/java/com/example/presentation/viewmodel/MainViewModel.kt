@@ -8,6 +8,7 @@ import com.example.data.notification.BankNotificationExtractor
 import com.example.data.notification.ParsedNotificationResult
 import com.example.data.repository.FinanceRepository
 import com.example.domain.model.Account
+import com.example.domain.model.BalanceSnapshot
 import com.example.domain.model.BankBrand
 import com.example.domain.model.Budget
 import com.example.domain.model.CashFlowDay
@@ -33,6 +34,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.example.domain.parser.CategoryClassifier
 import com.example.domain.parser.UnifiedStatementParser
@@ -42,8 +45,12 @@ import com.example.domain.heuristics.SplitRefundMatcher
 import com.example.domain.heuristics.SplitRefundCandidate
 import com.example.domain.heuristics.ReceiptSplitter
 import com.example.domain.heuristics.SplitPreset
+import com.example.domain.heuristics.DetectedSubscription
 import com.example.domain.heuristics.LeakHunterEngine
 import com.example.domain.heuristics.LeakHunterReport
+import com.example.domain.rules.RuleEvaluationResult
+import com.example.domain.rules.SmartRule
+import com.example.domain.rules.SmartRulesEngine
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.text.SimpleDateFormat
@@ -68,7 +75,8 @@ enum class NavTab(val title: String, val icon: String) {
     CATEGORIES("Categories", "category"),
     PARSER_RULES("Parser Rules", "rule"),
     DEBTS("Debts", "handshake"),
-    RECEIPT_SCANNER("Receipt Scanner", "document_scanner")
+    RECEIPT_SCANNER("Receipt Scanner", "document_scanner"),
+    AI_ASSISTANT("AI Assistant", "auto_awesome")
 }
 
 enum class DateRangeFilter(val displayName: String) {
@@ -89,6 +97,8 @@ data class MainUiState(
     val budgets: List<Budget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
     val goals: List<Goal> = emptyList(),
+    val smartRules: List<SmartRule> = emptyList(),
+    val balanceHistory: List<BalanceSnapshot> = emptyList(),
     val selectedAccountId: Long? = null,
     val selectedCategoryId: Long? = null,
     val selectedSubcategoryId: Long? = null,
@@ -140,7 +150,9 @@ data class MainUiState(
     val selectedTransactionIdsForGrouping: Set<Long> = emptySet(),
     val showGroupTransactionsDialog: Boolean = false,
     val showAddToGroupSheet: Boolean = false,
-    val groupTargetParent: Transaction? = null
+    val groupTargetParent: Transaction? = null,
+    val showEditWidgetsSheet: Boolean = false,
+    val accountToEditCover: Account? = null
 ) {
     val impulseCooldowns: List<ImpulseCooldown>
         get() = pendingImpulseCooldowns
@@ -542,6 +554,45 @@ data class MainUiState(
             }
             .sortedByDescending { it.amount }
     }
+
+    fun spentForBudget(budget: Budget): Double {
+        val targetCategoryIds = budget.effectiveCategoryIds.toSet()
+        return when (budget.budgetType) {
+            com.example.domain.model.BudgetType.TARGET -> monthlyTransactions
+                .filter { it.categoryId in targetCategoryIds }
+                .sumOf { effectiveTxAmountInKzt(it) }
+            com.example.domain.model.BudgetType.LIMIT,
+            com.example.domain.model.BudgetType.EXPECTED -> monthlyTransactions
+                .filter { it.type == TransactionType.EXPENSE && it.categoryId in targetCategoryIds }
+                .sumOf { effectiveTxAmountInKzt(it) }
+        }
+    }
+
+    val dailyAllowanceSummary: com.example.domain.model.DailyAllowanceSummary
+        get() {
+            val activeBudgets = budgets
+                .filter { it.monthKey == currentMonthKey || it.monthKey.isBlank() }
+                .ifEmpty { budgets }
+            return com.example.domain.model.DailyAllowanceCalculator.calculateMonthlySummary(
+                budgets = activeBudgets,
+                spentForBudget = ::spentForBudget
+            )
+        }
+
+    val contributionHeatmapDays: List<com.example.domain.model.ContributionDay>
+        get() {
+            val locale = when (appLanguage) {
+                com.example.presentation.localization.AppLanguage.KAZAKH -> Locale("kk", "KZ")
+                com.example.presentation.localization.AppLanguage.RUSSIAN -> Locale("ru", "RU")
+                com.example.presentation.localization.AppLanguage.ENGLISH -> Locale.US
+            }
+            return com.example.domain.model.ContributionHeatmapBuilder.build(
+                transactions = transactions,
+                weeks = 26,
+                locale = locale,
+                amountInKzt = ::txAmountInKzt
+            )
+        }
 }
 
 private data class RepoData(
@@ -552,7 +603,9 @@ private data class RepoData(
     val budgets: List<Budget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
     val goals: List<Goal> = emptyList(),
-    val pendingCooldowns: List<ImpulseCooldown> = emptyList()
+    val pendingCooldowns: List<ImpulseCooldown> = emptyList(),
+    val smartRules: List<SmartRule> = emptyList(),
+    val balanceHistory: List<BalanceSnapshot> = emptyList()
 )
 
 class MainViewModel(
@@ -562,6 +615,7 @@ class MainViewModel(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MainUiState())
+    private val promoteMutex = Mutex()
 
     init {
         currencyRateService?.let { service ->
@@ -590,32 +644,44 @@ class MainViewModel(
         val accounts: List<Account>,
         val transactions: List<Transaction>,
         val categories: List<Category>,
-        val subcategories: List<Subcategory>
+        val subcategories: List<Subcategory>,
+        val balanceHistory: List<BalanceSnapshot>
     )
 
     private data class PlanningRepoData(
         val budgets: List<Budget>,
         val recurringRules: List<RecurringRule>,
         val goals: List<Goal>,
-        val cooldowns: List<ImpulseCooldown>
+        val cooldowns: List<ImpulseCooldown>,
+        val smartRules: List<SmartRule>
     )
 
     private val coreFlow = combine(
         repository.allAccounts,
         repository.allTransactions,
         repository.allCategories,
-        repository.allSubcategories
-    ) { accs, txs, cats, subs -> CoreRepoData(accs, txs, cats, subs) }
+        repository.allSubcategories,
+        repository.observeBalanceHistory()
+    ) { accs, txs, cats, subs, history -> CoreRepoData(accs, txs, cats, subs, history) }
 
     private val planningFlow = combine(
         repository.allBudgets,
         repository.allRecurringRules,
         repository.allGoals,
-        repository.pendingImpulseCooldowns
-    ) { buds, recurs, goals, cooldowns -> PlanningRepoData(buds, recurs, goals, cooldowns) }
+        repository.pendingImpulseCooldowns,
+        repository.allSmartRules
+    ) { buds, recurs, goals, cooldowns, smartRules ->
+        PlanningRepoData(
+            buds,
+            recurs,
+            goals,
+            cooldowns,
+            smartRules.sortedWith(compareByDescending<SmartRule> { it.priority }.thenBy { it.id })
+        )
+    }
 
     private val repoDataFlow = combine(coreFlow, planningFlow) { core, plan ->
-        RepoData(core.accounts, core.transactions, core.categories, core.subcategories, plan.budgets, plan.recurringRules, plan.goals, plan.cooldowns)
+        RepoData(core.accounts, core.transactions, core.categories, core.subcategories, plan.budgets, plan.recurringRules, plan.goals, plan.cooldowns, plan.smartRules, core.balanceHistory)
     }
 
     val uiState: StateFlow<MainUiState> = combine(
@@ -636,6 +702,8 @@ class MainViewModel(
             budgets = repoData.budgets,
             recurringRules = repoData.recurringRules,
             goals = repoData.goals,
+            smartRules = repoData.smartRules,
+            balanceHistory = repoData.balanceHistory,
             pendingImpulseCooldowns = repoData.pendingCooldowns,
             splitRefundCandidates = splitCandidates,
             isNotificationListenerEnabled = isConnected,
@@ -1619,7 +1687,8 @@ class MainViewModel(
         type: com.example.domain.model.AccountType,
         balance: Double,
         bankBrand: BankBrand,
-        lastFour: String?
+        lastFour: String?,
+        coverStyle: com.example.domain.model.CoverStyle = com.example.domain.model.CoverStyle.defaultFor(bankBrand)
     ) {
         viewModelScope.launch {
             val acc = Account(
@@ -1629,11 +1698,25 @@ class MainViewModel(
                 currency = "KZT",
                 bankBrand = bankBrand,
                 colorHex = bankBrand.defaultColorHex,
-                lastFourDigits = lastFour
+                lastFourDigits = lastFour,
+                coverStyle = coverStyle
             )
             repository.insertAccount(acc)
             toggleAddAccountDialog(false)
             showNotificationMessage("Account '${acc.name}' added")
+        }
+    }
+
+    fun openEditAccountCover(account: Account?) {
+        _uiState.update { it.copy(accountToEditCover = account) }
+    }
+
+    fun updateAccountCover(accountId: Long, coverStyle: com.example.domain.model.CoverStyle) {
+        viewModelScope.launch {
+            val account = repository.getAccountById(accountId) ?: return@launch
+            repository.updateAccount(account.copy(coverStyle = coverStyle))
+            _uiState.update { it.copy(accountToEditCover = null) }
+            showNotificationMessage("Cover updated: ${coverStyle.name}")
         }
     }
 
@@ -1651,15 +1734,22 @@ class MainViewModel(
     fun addBudget(
         categoryId: Long,
         amountLimit: Double,
-        rolloverAmount: Double = 0.0
+        rolloverAmount: Double = 0.0,
+        budgetType: com.example.domain.model.BudgetType = com.example.domain.model.BudgetType.LIMIT,
+        title: String = "",
+        categoryIds: List<Long> = listOf(categoryId)
     ) {
         viewModelScope.launch {
             val monthKey = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
+            val effectiveIds = categoryIds.ifEmpty { listOf(categoryId) }.distinct()
             val budget = Budget(
-                categoryId = categoryId,
+                categoryId = effectiveIds.first(),
                 amountLimit = amountLimit,
                 rolloverAmount = rolloverAmount,
-                monthKey = monthKey
+                monthKey = monthKey,
+                budgetType = budgetType,
+                title = title.trim(),
+                categoryIds = effectiveIds
             )
             repository.insertOrUpdateBudget(budget)
             toggleAddBudgetDialog(false)
@@ -1672,6 +1762,30 @@ class MainViewModel(
             repository.deleteBudget(id)
             showNotificationMessage("Budget removed")
         }
+    }
+
+    fun toggleEditWidgetsSheet(show: Boolean) {
+        _uiState.update { it.copy(showEditWidgetsSheet = show) }
+    }
+
+    fun setGlassmorphismEnabled(enabled: Boolean) {
+        userProfileManager.setGlassmorphismEnabled(enabled)
+    }
+
+    fun updateDashboardWidgetOrder(order: List<com.example.data.local.DashboardWidget>) {
+        userProfileManager.updateDashboardWidgetOrder(order)
+    }
+
+    fun toggleDashboardWidgetVisibility(widget: com.example.data.local.DashboardWidget, visible: Boolean) {
+        userProfileManager.toggleDashboardWidgetVisibility(widget, visible)
+    }
+
+    fun resetDashboardLayout() {
+        userProfileManager.resetDashboardLayout()
+    }
+
+    fun setSpotlightTutorialCompleted(completed: Boolean) {
+        userProfileManager.setSpotlightTutorialCompleted(completed)
     }
 
     fun addRecurringRule(
@@ -1740,6 +1854,52 @@ class MainViewModel(
         viewModelScope.launch {
             repository.deleteRecurringRule(id)
             showNotificationMessage("Recurring rule cancelled")
+        }
+    }
+
+    fun promoteSubscriptionToRecurringRule(sub: DetectedSubscription) {
+        viewModelScope.launch {
+            promoteMutex.withLock {
+                val normalizedMerchant = sub.merchant.lowercase().trim().replace(Regex("\\s+"), " ")
+                val existingRules = repository.getAllRecurringRulesSync()
+                val alreadyExists = existingRules.any {
+                    it.title.lowercase().trim().replace(Regex("\\s+"), " ") == normalizedMerchant
+                }
+                if (alreadyExists) {
+                    showNotificationMessage("Подписка «${sub.merchant}» уже есть в календаре")
+                    return@withLock
+                }
+
+                val accounts = repository.getAllAccountsSync()
+                if (accounts.isEmpty()) return@withLock
+                val accountId = accounts.firstOrNull { !it.isArchived }?.id ?: accounts.first().id
+
+                val frequency = when {
+                    sub.cycleDays <= 10 -> RecurringFrequency.WEEKLY
+                    sub.cycleDays <= 45 -> RecurringFrequency.MONTHLY
+                    else -> RecurringFrequency.YEARLY
+                }
+                val nextDue = if (sub.nextPaymentTimestamp > 0L) {
+                    sub.nextPaymentTimestamp
+                } else {
+                    System.currentTimeMillis() + sub.cycleDays.coerceAtLeast(1) * 86_400_000L
+                }
+                val categoryId = sub.categoryId
+                    ?: repository.getAllCategoriesSync().firstOrNull { it.type == TransactionType.EXPENSE }?.id
+                    ?: 0L
+
+                val rule = RecurringRule(
+                    accountId = accountId,
+                    title = sub.merchant.trim(),
+                    amount = sub.averageAmount,
+                    frequency = frequency,
+                    nextDueDate = nextDue,
+                    categoryId = categoryId,
+                    isAutoRecord = false
+                )
+                repository.insertRecurringRule(rule)
+                showNotificationMessage("«${sub.merchant}» добавлено в регулярные платежи")
+            }
         }
     }
 
@@ -2184,6 +2344,100 @@ class MainViewModel(
             lower.contains("netflix") || lower.contains("subscription") -> 8L
             else -> 4L
         }
+    }
+
+    // --- Smart Rules ("When -> Then") ---
+
+    private val smartRulesMutex = Mutex()
+
+    fun saveSmartRule(rule: SmartRule) {
+        viewModelScope.launch {
+            smartRulesMutex.withLock {
+                val existing = repository.getAllSmartRulesSync()
+                if (rule.id == 0L) {
+                    val assignedPriority = if (rule.priority == 0) {
+                        maxOf(1, (existing.maxOfOrNull { it.priority } ?: 0) + 1)
+                    } else {
+                        rule.priority
+                    }
+                    repository.insertSmartRule(rule.copy(priority = assignedPriority))
+                } else {
+                    val latestMatchCount = existing.find { it.id == rule.id }?.matchCount ?: rule.matchCount
+                    repository.updateSmartRule(rule.copy(matchCount = latestMatchCount))
+                }
+            }
+        }
+    }
+
+    fun toggleSmartRule(rule: SmartRule) {
+        viewModelScope.launch {
+            smartRulesMutex.withLock {
+                val latest = repository.getAllSmartRulesSync().find { it.id == rule.id } ?: rule
+                repository.updateSmartRule(latest.copy(isEnabled = !latest.isEnabled))
+            }
+        }
+    }
+
+    fun deleteSmartRule(ruleId: Long) {
+        viewModelScope.launch {
+            smartRulesMutex.withLock {
+                repository.deleteSmartRule(ruleId)
+            }
+        }
+    }
+
+    fun moveSmartRuleUp(ruleId: Long) {
+        moveSmartRule(ruleId, delta = -1)
+    }
+
+    fun moveSmartRuleDown(ruleId: Long) {
+        moveSmartRule(ruleId, delta = 1)
+    }
+
+    private fun moveSmartRule(ruleId: Long, delta: Int) {
+        viewModelScope.launch {
+            smartRulesMutex.withLock {
+                val current = repository.getAllSmartRulesSync()
+                    .sortedWith(compareByDescending<SmartRule> { it.priority }.thenBy { it.id })
+                val index = current.indexOfFirst { it.id == ruleId }
+                val targetIndex = index + delta
+                if (index < 0 || targetIndex !in current.indices) return@withLock
+
+                val n = current.size
+                val normalized = current.mapIndexed { idx, r -> r.copy(priority = n - idx) }.toMutableList()
+                val prioA = normalized[index].priority
+                val prioB = normalized[targetIndex].priority
+                normalized[index] = normalized[index].copy(priority = prioB)
+                normalized[targetIndex] = normalized[targetIndex].copy(priority = prioA)
+
+                normalized.forEachIndexed { idx, updated ->
+                    if (updated.priority != current[idx].priority) {
+                        repository.updateSmartRule(updated)
+                    }
+                }
+            }
+        }
+    }
+
+    fun evaluateSmartRulesSandbox(
+        amount: Double,
+        merchant: String,
+        bankBrand: BankBrand,
+        smsText: String,
+        timestamp: Long = System.currentTimeMillis()
+    ): RuleEvaluationResult {
+        val notification = ParsedNotificationResult(
+            bankBrand = bankBrand,
+            amount = amount,
+            currency = "KZT",
+            type = TransactionType.EXPENSE,
+            merchant = merchant,
+            cardLastFour = null,
+            suggestedCategoryId = 1L,
+            rawText = smsText,
+            timestamp = timestamp
+        )
+        return SmartRulesEngine.evaluate(notification, uiState.value.smartRules)
     }
 }
 

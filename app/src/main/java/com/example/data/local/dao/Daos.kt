@@ -353,3 +353,51 @@ interface ImpulseCooldownDao {
     suspend fun deleteAllCooldowns()
 }
 
+@Dao
+interface SmartRuleDao {
+    @Query("SELECT * FROM smart_rules ORDER BY priority DESC, id ASC")
+    fun getAllRules(): Flow<List<com.example.data.local.entity.SmartRuleEntity>>
+
+    @Query("SELECT * FROM smart_rules ORDER BY priority DESC, id ASC")
+    suspend fun getAllRulesSync(): List<com.example.data.local.entity.SmartRuleEntity>
+
+    @Query("SELECT * FROM smart_rules WHERE isEnabled = 1 ORDER BY priority DESC, id ASC")
+    suspend fun getEnabledRulesSync(): List<com.example.data.local.entity.SmartRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRule(rule: com.example.data.local.entity.SmartRuleEntity): Long
+
+    @Update
+    suspend fun updateRule(rule: com.example.data.local.entity.SmartRuleEntity)
+
+    @Query("DELETE FROM smart_rules WHERE id = :id")
+    suspend fun deleteRuleById(id: Long)
+
+    @Query("UPDATE smart_rules SET matchCount = matchCount + 1 WHERE id = :id")
+    suspend fun incrementMatchCount(id: Long)
+
+    @Query("DELETE FROM smart_rules")
+    suspend fun deleteAllRules()
+}
+
+@Dao
+interface BalanceHistoryDao {
+    @Query("SELECT * FROM balance_snapshots ORDER BY timestamp ASC, id ASC")
+    fun getAllSnapshots(): Flow<List<com.example.data.local.entity.BalanceSnapshotEntity>>
+
+    @Query("SELECT * FROM balance_snapshots WHERE accountId = :accountId ORDER BY timestamp ASC, id ASC")
+    fun getSnapshotsForAccount(accountId: Long): Flow<List<com.example.data.local.entity.BalanceSnapshotEntity>>
+
+    @Query("SELECT * FROM balance_snapshots ORDER BY timestamp ASC, id ASC")
+    suspend fun getAllSnapshotsSync(): List<com.example.data.local.entity.BalanceSnapshotEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSnapshot(snapshot: com.example.data.local.entity.BalanceSnapshotEntity): Long
+
+    @Query("DELETE FROM balance_snapshots WHERE accountId = :accountId")
+    suspend fun deleteSnapshotsByAccount(accountId: Long)
+
+    @Query("DELETE FROM balance_snapshots")
+    suspend fun deleteAllSnapshots()
+}
+

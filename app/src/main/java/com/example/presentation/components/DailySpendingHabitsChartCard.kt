@@ -156,16 +156,15 @@ fun DailySpendingHabitsChartCard(
     }
 
     // Animation progress on range or mode change
-    var animTrigger by remember { mutableFloatStateOf(0f) }
+    val chartAnim = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(spendingRange, rechartsMode) {
-        animTrigger = 0f
-        animTrigger = 1f
+        chartAnim.snapTo(0f)
+        chartAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
+        )
     }
-    val chartProgress by animateFloatAsState(
-        targetValue = animTrigger,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-        label = "chartProgress"
-    )
+    val chartProgress = chartAnim.value
 
     BentoCard(
         modifier = modifier
@@ -532,14 +531,20 @@ fun DailySpendingHabitsChartCard(
                         val isLow = day.expense < (avgExpense * 0.75) && day.expense > 10.0
                         val isZero = day.expense <= 10.0
 
+                        val tooltipShape = RoundedCornerShape(12.dp)
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shape = tooltipShape,
+                            color = Color.Transparent,
                             shadowElevation = 6.dp,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .offset { IntOffset(0, 8) }
+                                .clip(tooltipShape)
+                                .dapterGlass(
+                                    shape = tooltipShape,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    tintAlpha = 0.82f
+                                )
                                 .testTag("recharts_tooltip")
                         ) {
                             Column(

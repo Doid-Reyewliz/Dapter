@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -215,12 +216,27 @@ fun M3ExpressiveWeeklyRhythmChart(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    val rhythmAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+                    LaunchedEffect(isExpanded, weekDays.size) {
+                        if (isExpanded) {
+                            rhythmAnim.snapTo(0f)
+                            rhythmAnim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = androidx.compose.animation.core.tween(
+                                    durationMillis = 650,
+                                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                                )
+                            )
+                        }
+                    }
+                    val drawProgress = rhythmAnim.value.coerceAtLeast(0.01f)
+
                     // 7 Rows for Days (Image 1 style)
                     weekDays.forEachIndexed { idx, day ->
                         val dayOfWeekLabel = strings.daysOfWeekShort.getOrElse(idx % 7) { "D$idx" }
                         val isWeekend = (idx % 7) >= 5
                         val isSelected = selectedDayIdx == idx
-                        val ratio = if (maxDayExpense > 0) (day.expense / maxDayExpense).toFloat().coerceIn(0.05f, 1f) else 0.05f
+                        val ratio = (if (maxDayExpense > 0) (day.expense / maxDayExpense).toFloat().coerceIn(0.05f, 1f) else 0.05f) * drawProgress
 
                         val activeColor = when {
                             isSelected -> primaryTeal
@@ -257,9 +273,9 @@ fun M3ExpressiveWeeklyRhythmChart(
                                     .clip(RoundedCornerShape(9.dp))
                                     .background(trackBg)
                             ) {
-                                val s1Ratio = (ratio * 0.45f).coerceAtLeast(0.02f)
-                                val s2Ratio = (ratio * 0.35f).coerceAtLeast(0.02f)
-                                val s3Ratio = (ratio * 0.20f).coerceAtLeast(0.02f)
+                                val s1Ratio = (ratio * 0.45f).coerceAtLeast(0.005f)
+                                val s2Ratio = (ratio * 0.35f).coerceAtLeast(0.005f)
+                                val s3Ratio = (ratio * 0.20f).coerceAtLeast(0.005f)
 
                                 Box(
                                     modifier = Modifier

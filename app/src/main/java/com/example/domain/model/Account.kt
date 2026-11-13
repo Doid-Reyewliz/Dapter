@@ -22,6 +22,42 @@ enum class BankBrand(val displayName: String, val defaultColorHex: String, val p
     OTHER("Other Bank", "#546E7A", null)
 }
 
+enum class CoverStyle(val primaryHex: String, val secondaryHex: String, val tertiaryHex: String) {
+    NONE("#2B313C", "#1E242E", "#12161E"),
+    AURORA("#FF5E57", "#FF8F6B", "#7B1FA2"),
+    WAVE("#00C896", "#00897B", "#004D40"),
+    MESH("#00B4D8", "#0077B6", "#48CAE4"),
+    SUNSET("#FF6B6B", "#FFA502", "#FF4757"),
+    OCEAN("#0288D1", "#00ACC1", "#0D47A1"),
+    FOREST("#2E7D32", "#00897B", "#1B5E20"),
+    LAVENDER_MIST("#8E24AA", "#BA68C8", "#4A148C"),
+    MIDNIGHT("#1A237E", "#311B92", "#0D1B2A"),
+    ROSE_GOLD("#D81B60", "#F48FB1", "#880E4F"),
+    NORTHERN_LIGHTS("#00E5FF", "#00C853", "#6200EA");
+
+    companion object {
+        fun defaultFor(bankBrand: BankBrand): CoverStyle = when (bankBrand) {
+            BankBrand.KASPI -> AURORA
+            BankBrand.HALYK -> WAVE
+            BankBrand.FREEDOM -> MESH
+            BankBrand.FORTE -> LAVENDER_MIST
+            BankBrand.BEREKE -> FOREST
+            BankBrand.BCC -> OCEAN
+            BankBrand.JUSAN -> SUNSET
+            BankBrand.EUBANK -> MIDNIGHT
+            BankBrand.HCB -> ROSE_GOLD
+            BankBrand.SIMPLY -> SUNSET
+            BankBrand.CASH -> NORTHERN_LIGHTS
+            BankBrand.OTHER -> OCEAN
+        }
+
+        fun fromRaw(raw: String?, bankBrand: BankBrand): CoverStyle {
+            if (raw.isNullOrBlank()) return defaultFor(bankBrand)
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: defaultFor(bankBrand)
+        }
+    }
+}
+
 data class Account(
     val id: Long = 0,
     val name: String,
@@ -31,5 +67,6 @@ data class Account(
     val bankBrand: BankBrand,
     val colorHex: String,
     val lastFourDigits: String? = null,
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    val coverStyle: CoverStyle = CoverStyle.defaultFor(bankBrand)
 )

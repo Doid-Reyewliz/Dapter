@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +57,7 @@ import com.example.domain.model.TransactionGroup
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.BentoCard
 import com.example.presentation.components.CategoryVisualRegistry
+import com.example.presentation.components.dapterGlass
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.presentation.localization.LocalAppStrings
@@ -126,15 +128,23 @@ fun AddToGroupBottomSheet(
         TransactionGroup.calculateNetAmount(targetParent, selectedChildTxs)
     }
 
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = Color.Transparent,
+        shape = sheetShape,
         dragHandle = null
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(sheetShape)
+                .dapterGlass(
+                    shape = sheetShape,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tintAlpha = 0.88f
+                )
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {

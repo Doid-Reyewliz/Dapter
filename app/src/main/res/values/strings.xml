@@ -6,4 +6,9 @@
     <string name="shortcut_analytics_long">Аналитика и тренды</string>
     <string name="shortcut_scan_short">Чек</string>
     <string name="shortcut_scan_long">Сканировать чек</string>
+    <string name="widget_daily_budget_title">Дневной бюджет</string>
+    <string name="widget_daily_budget_description">Оставшийся дневной бюджет и быстрый ввод расхода</string>
+    <string name="widget_daily_budget_quick_add">+ Расход</string>
+    <string name="widget_daily_budget_refresh">Обновить</string>
+    <string name="widget_daily_budget_no_budget">Бюджет не задан</string>
 </resources>

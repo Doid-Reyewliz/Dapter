@@ -56,6 +56,7 @@ import com.example.domain.model.TransactionGroup
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.BentoCard
 import com.example.presentation.components.CategoryVisualRegistry
+import com.example.presentation.components.dapterGlass
 import com.example.presentation.components.formatCurrencyAmount
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
@@ -102,15 +103,23 @@ fun GroupTransactionsBottomSheet(
         TransactionGroup.calculateNetAmount(parentTransaction, childTransactions)
     }
 
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = Color.Transparent,
+        shape = sheetShape,
         dragHandle = null
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(sheetShape)
+                .dapterGlass(
+                    shape = sheetShape,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tintAlpha = 0.88f
+                )
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp)
                 .verticalScroll(rememberScrollState())

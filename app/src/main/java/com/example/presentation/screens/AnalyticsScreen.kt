@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,23 +43,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.domain.model.CashFlowDay
 import com.example.domain.model.TransactionType
+import com.example.presentation.components.AnimatedCounterText
 import com.example.presentation.components.BentoCard
-import com.example.presentation.components.CashFlowHeatmapCard
 import com.example.presentation.components.CashflowForecastCard
+import com.example.presentation.components.ContributionHeatmapCard
 import com.example.presentation.components.M3LinearLoadingIndicator
 import com.example.presentation.components.MonthlyComparisonBarChartCard
 import com.example.presentation.components.SpendingDistributionChartCard
+import com.example.presentation.components.dapterGlass
+import com.example.presentation.components.dapterHazeSource
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.presentation.viewmodel.MainUiState
 import com.example.ui.theme.ExpenseRose
 import com.example.ui.theme.IncomeEmerald
+import dev.chrisbanes.haze.rememberHazeState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,10 +72,11 @@ fun AnalyticsScreen(
     onMonthSelected: (String) -> Unit = {},
     onCategorySelected: (Long?) -> Unit = {},
     onToggleDarkMode: () -> Unit = {},
+    onPromoteSubscription: (com.example.domain.heuristics.DetectedSubscription) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedDay by remember { mutableStateOf<CashFlowDay?>(null) }
     val tactile = rememberTactileFeedback()
+    val topBarHazeState = rememberHazeState()
 
     val isDark = when (state.userProfile.themeMode) {
         "DARK" -> true
@@ -132,88 +138,53 @@ fun AnalyticsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                modifier = Modifier.dapterGlass(
+                    shape = RectangleShape,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    tintAlpha = 0.78f,
+                    borderWidth = 0.dp,
+                    hazeState = topBarHazeState
                 )
             )
         },
         containerColor = Color.Transparent,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            M3LinearLoadingIndicator(visible = state.isLoading)
-
+        Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .dapterHazeSource(topBarHazeState)
                     .padding(horizontal = 16.dp)
                     .testTag("analytics_screen"),
+                contentPadding = PaddingValues(top = innerPadding.calculateTopPadding() + 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                item {
+                item(key = "top_spacer") {
                     Spacer(modifier = Modifier.height(2.dp))
                 }
-        item {
+        item(key = "net_worth_history") {
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Cash Flow Heatmap Card
-            CashFlowHeatmapCard(
-                cashFlowDays = state.cashFlowDays,
-                onDayClick = { selectedDay = it }
+            com.example.presentation.components.NetWorthHistoryCard(
+                snapshots = state.balanceHistory,
+                accounts = state.accounts,
+                exchangeRates = state.exchangeRates
             )
         }
 
-        // Selected Day Details popup / card
-        selectedDay?.let { day ->
-            item {
-                BentoCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerSize = 24.dp,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "DAY: ${day.dateString}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Income: +${formatKzt(day.income)} • Spent: -${formatKzt(day.expense)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (day.netFlow >= 0) IncomeEmerald.copy(alpha = 0.2f) else ExpenseRose.copy(alpha = 0.2f),
-                            contentColor = if (day.netFlow >= 0) IncomeEmerald else ExpenseRose
-                        ) {
-                            Text(
-                                text = (if (day.netFlow >= 0) "+" else "") + formatKzt(day.netFlow),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
+        item(key = "contribution_heatmap") {
+            // GitHub-style Contribution Heatmap Card (26 weeks)
+            ContributionHeatmapCard(
+                days = state.contributionHeatmapDays
+            )
         }
 
         // Savings Rate Bento Card
-        item {
+        item(key = "savings_rate") {
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerSize = 28.dp,
@@ -229,8 +200,9 @@ fun AnalyticsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "${state.savingsRate.toInt()}%",
+                    AnimatedCounterText(
+                        value = state.savingsRate.toInt(),
+                        suffix = "%",
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = if (state.savingsRate >= 0) MaterialTheme.colorScheme.primary else ExpenseRose
                     )
@@ -245,14 +217,14 @@ fun AnalyticsScreen(
         }
 
         // Cashflow & Burn-Rate Forecast Bento Card
-        item {
+        item(key = "cashflow_forecast") {
             CashflowForecastCard(
                 forecast = state.cashflowForecast
             )
         }
 
         // Monthly Comparison Bar Chart (6-Month Trends with Interactive Bar Tooltip & Cross-Filter)
-        item {
+        item(key = "monthly_comparison") {
             MonthlyComparisonBarChartCard(
                 monthlyData = state.sixMonthComparison,
                 selectedMonthKey = activeMonthKey,
@@ -262,7 +234,7 @@ fun AnalyticsScreen(
         }
 
         // Interactive Spending Distribution Donut & Tooltip Card (Cross-Filtered by Selected Month)
-        item {
+        item(key = "spending_distribution") {
             SpendingDistributionChartCard(
                 items = distributionItems,
                 subcategoryItems = subcategoryDistributionItems,
@@ -274,7 +246,7 @@ fun AnalyticsScreen(
         }
 
         // Top Merchants Leaderboard
-        item {
+        item(key = "top_merchants") {
             BentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerSize = 30.dp,
@@ -341,17 +313,27 @@ fun AnalyticsScreen(
         }
 
         // Feature 9: Leak Hunter (Subscriptions & Habit Cost Extrapolations)
-        item {
+        item(key = "leak_hunter_and_calendar") {
             val leakHunterReport = remember(state.transactions, state.categories) {
                 com.example.domain.heuristics.LeakHunterEngine.analyze(state.transactions) { catId ->
                     state.categories.find { it.id == catId }?.name ?: "Прочее"
                 }
             }
-            com.example.presentation.components.LeakHunterCard(report = leakHunterReport)
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                com.example.presentation.components.LeakHunterCard(
+                    report = leakHunterReport,
+                    onPromoteSubscription = onPromoteSubscription
+                )
+                com.example.presentation.components.RecurringCalendarCard(
+                    subscriptions = leakHunterReport.subscriptions,
+                    rules = state.recurringRules,
+                    onPromoteSubscription = onPromoteSubscription
+                )
+            }
         }
 
         // Feature 12: Scenario Sandbox ("What If?" Budget Simulator)
-        item {
+        item(key = "scenario_sandbox") {
             com.example.presentation.components.ScenarioSandboxCard(
                 transactions = state.transactions,
                 categories = state.categories,
@@ -359,10 +341,14 @@ fun AnalyticsScreen(
             )
         }
 
-        item {
+        item(key = "bottom_spacer") {
             Spacer(modifier = Modifier.height(90.dp))
         }
     }
+            M3LinearLoadingIndicator(
+                visible = state.isLoading,
+                modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
+            )
         }
     }
 }

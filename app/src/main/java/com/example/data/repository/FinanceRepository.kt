@@ -1,26 +1,31 @@
 package com.example.data.repository
 
 import com.example.data.local.dao.AccountDao
+import com.example.data.local.dao.BalanceHistoryDao
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
 import com.example.data.local.dao.GoalDao
 import com.example.data.local.dao.ImpulseCooldownDao
 import com.example.data.local.dao.P2PRuleDao
 import com.example.data.local.dao.RecurringRuleDao
+import com.example.data.local.dao.SmartRuleDao
 import com.example.data.local.dao.SubcategoryDao
 import com.example.data.local.dao.TransactionDao
 import com.example.data.local.dao.UserSettingsDao
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.BalanceSnapshotEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.GoalEntity
 import com.example.data.local.entity.ImpulseCooldownEntity
 import com.example.data.local.entity.P2PRuleEntity
 import com.example.data.local.entity.RecurringRuleEntity
+import com.example.data.local.entity.SmartRuleEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.UserSettingsEntity
 import com.example.domain.model.Account
+import com.example.domain.model.BalanceSnapshot
 import com.example.domain.model.Budget
 import com.example.domain.model.Category
 import com.example.domain.model.Goal
@@ -30,7 +35,9 @@ import com.example.domain.model.RecurringRule
 import com.example.domain.model.Subcategory
 import com.example.domain.model.Transaction
 import com.example.domain.model.TransactionType
+import com.example.domain.rules.SmartRule
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 class FinanceRepository(
@@ -43,7 +50,9 @@ class FinanceRepository(
     private val userSettingsDao: UserSettingsDao,
     private val goalDao: GoalDao,
     private val p2pRuleDao: P2PRuleDao? = null,
-    private val impulseCooldownDao: ImpulseCooldownDao? = null
+    private val impulseCooldownDao: ImpulseCooldownDao? = null,
+    private val smartRuleDao: SmartRuleDao? = null,
+    private val balanceHistoryDao: BalanceHistoryDao? = null
 ) {
     // Accounts
     val allAccounts: Flow<List<Account>> = accountDao.getAllAccounts().map { entities ->
@@ -63,6 +72,7 @@ class FinanceRepository(
 
     suspend fun deleteAccount(id: Long) {
         transactionDao.deleteTransactionsByAccount(id)
+        balanceHistoryDao?.deleteSnapshotsByAccount(id)
         accountDao.deleteAccountById(id)
     }
 
@@ -279,6 +289,8 @@ class FinanceRepository(
     suspend fun insertOrUpdateBudget(budget: Budget): Long =
         budgetDao.insertBudget(BudgetEntity.fromDomain(budget))
 
+    suspend fun insertBudget(budget: Budget): Long = insertOrUpdateBudget(budget)
+
     suspend fun deleteBudget(id: Long) = budgetDao.deleteBudgetById(id)
 
     // Recurring Rules
@@ -299,6 +311,42 @@ class FinanceRepository(
 
     suspend fun getAllRecurringRulesSync(): List<RecurringRule> =
         recurringRuleDao.getAllRulesSync().map { it.toDomain() }
+
+    suspend fun promoteSubscriptionToRecurringRule(
+        subscription: com.example.domain.heuristics.DetectedSubscription,
+        accountId: Long,
+        defaultCategoryId: Long = 1L,
+        isAutoRecord: Boolean = false
+    ): Long {
+        val normalizedMerchant = subscription.merchant.trim()
+        val existing = getAllRecurringRulesSync().firstOrNull {
+            it.title.trim().equals(normalizedMerchant, ignoreCase = true)
+        }
+        if (existing != null) return existing.id
+
+        val frequency = when {
+            subscription.cycleDays <= 1 -> com.example.domain.model.RecurringFrequency.DAILY
+            subscription.cycleDays <= 10 -> com.example.domain.model.RecurringFrequency.WEEKLY
+            subscription.cycleDays >= 360 -> com.example.domain.model.RecurringFrequency.YEARLY
+            else -> com.example.domain.model.RecurringFrequency.MONTHLY
+        }
+        val nextDueDate = if (subscription.nextPaymentTimestamp > 0L) {
+            subscription.nextPaymentTimestamp
+        } else {
+            System.currentTimeMillis() + subscription.cycleDays.coerceAtLeast(1) * 86_400_000L
+        }
+        return insertRecurringRule(
+            RecurringRule(
+                accountId = accountId,
+                title = normalizedMerchant,
+                amount = subscription.averageAmount,
+                frequency = frequency,
+                nextDueDate = nextDueDate,
+                categoryId = subscription.categoryId ?: defaultCategoryId,
+                isAutoRecord = isAutoRecord
+            )
+        )
+    }
 
     // Goals (Savings / Piggy Bank)
     val allGoals: Flow<List<Goal>> = goalDao.getAllGoals().map { entities ->
@@ -357,7 +405,11 @@ class FinanceRepository(
                     descenderDepth = entity.headerDescenderDepth,
                     fontSizeSp = entity.headerFontSizeSp,
                     lineHeightRatio = entity.headerLineHeightRatio
-                )
+                ),
+                enableGlassmorphism = entity.enableGlassmorphism,
+                dashboardWidgetOrder = com.example.data.local.DashboardWidget.decodeOrder(entity.dashboardWidgetOrder),
+                hiddenDashboardWidgets = com.example.data.local.DashboardWidget.decodeSet(entity.hiddenDashboardWidgets),
+                hasCompletedSpotlightTutorial = entity.hasCompletedSpotlightTutorial
             )
         } else {
             com.example.data.local.UserProfile()
@@ -378,7 +430,11 @@ class FinanceRepository(
                 descenderDepth = entity.headerDescenderDepth,
                 fontSizeSp = entity.headerFontSizeSp,
                 lineHeightRatio = entity.headerLineHeightRatio
-            )
+            ),
+            enableGlassmorphism = entity.enableGlassmorphism,
+            dashboardWidgetOrder = com.example.data.local.DashboardWidget.decodeOrder(entity.dashboardWidgetOrder),
+            hiddenDashboardWidgets = com.example.data.local.DashboardWidget.decodeSet(entity.hiddenDashboardWidgets),
+            hasCompletedSpotlightTutorial = entity.hasCompletedSpotlightTutorial
         )
     }
 
@@ -395,7 +451,11 @@ class FinanceRepository(
                 headerWidthScale = profile.headerConfig.widthScale,
                 headerDescenderDepth = profile.headerConfig.descenderDepth,
                 headerFontSizeSp = profile.headerConfig.fontSizeSp,
-                headerLineHeightRatio = profile.headerConfig.lineHeightRatio
+                headerLineHeightRatio = profile.headerConfig.lineHeightRatio,
+                enableGlassmorphism = profile.enableGlassmorphism,
+                dashboardWidgetOrder = com.example.data.local.DashboardWidget.encodeList(profile.dashboardWidgetOrder),
+                hiddenDashboardWidgets = com.example.data.local.DashboardWidget.encodeSet(profile.hiddenDashboardWidgets),
+                hasCompletedSpotlightTutorial = profile.hasCompletedSpotlightTutorial
             )
         )
     }
@@ -468,6 +528,64 @@ class FinanceRepository(
         transactionDao.clearSplitChildren(parentId)
     }
 
+    // Smart Rules
+    val allSmartRules: Flow<List<SmartRule>> = smartRuleDao?.getAllRules()?.map { list ->
+        list.map { it.toDomain() }
+    } ?: flowOf(emptyList())
+
+    fun observeSmartRules(): Flow<List<SmartRule>> = allSmartRules
+
+    suspend fun getAllSmartRulesSync(): List<SmartRule> =
+        smartRuleDao?.getAllRulesSync()?.map { it.toDomain() } ?: emptyList()
+
+    suspend fun getEnabledSmartRulesSync(): List<SmartRule> =
+        smartRuleDao?.getEnabledRulesSync()?.map { it.toDomain() } ?: emptyList()
+
+    suspend fun insertSmartRule(rule: SmartRule): Long =
+        smartRuleDao?.insertRule(SmartRuleEntity.fromDomain(rule)) ?: -1L
+
+    suspend fun updateSmartRule(rule: SmartRule) {
+        smartRuleDao?.updateRule(SmartRuleEntity.fromDomain(rule))
+    }
+
+    suspend fun deleteSmartRule(id: Long) {
+        smartRuleDao?.deleteRuleById(id)
+    }
+
+    suspend fun incrementSmartRuleMatchCount(id: Long) {
+        smartRuleDao?.incrementMatchCount(id)
+    }
+
+    // Balance History Snapshots
+    fun observeBalanceHistory(): Flow<List<BalanceSnapshot>> =
+        balanceHistoryDao?.getAllSnapshots()?.map { list ->
+            list.map { it.toDomain() }
+        } ?: flowOf(emptyList())
+
+    fun observeAccountBalanceHistory(accountId: Long): Flow<List<BalanceSnapshot>> =
+        balanceHistoryDao?.getSnapshotsForAccount(accountId)?.map { list ->
+            list.map { it.toDomain() }
+        } ?: flowOf(emptyList())
+
+    suspend fun getBalanceHistorySync(): List<BalanceSnapshot> =
+        balanceHistoryDao?.getAllSnapshotsSync()?.map { it.toDomain() } ?: emptyList()
+
+    suspend fun recordBalanceSnapshot(
+        accountId: Long,
+        balance: Double,
+        currency: String = "KZT",
+        source: String = "notification",
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = balanceHistoryDao?.insertSnapshot(
+        BalanceSnapshotEntity(
+            accountId = accountId,
+            balance = balance,
+            currency = currency.trim().ifBlank { "KZT" },
+            timestamp = timestamp,
+            source = source
+        )
+    ) ?: -1L
+
     // Complete Offline Wipe (Zero telemetry, 100% device local)
     // Categories are preserved as schema and classification rules (do not delete on wipe)
     suspend fun deleteAllData() {
@@ -479,5 +597,7 @@ class FinanceRepository(
         userSettingsDao.clearSettings()
         p2pRuleDao?.deleteAllRules()
         impulseCooldownDao?.deleteAllCooldowns()
+        smartRuleDao?.deleteAllRules()
+        balanceHistoryDao?.deleteAllSnapshots()
     }
 }

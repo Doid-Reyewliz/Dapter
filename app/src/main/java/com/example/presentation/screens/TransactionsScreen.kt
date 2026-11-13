@@ -1376,7 +1376,7 @@ fun TransactionsScreen(
                                             color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                         Text(
-                                            text = if (state.isRecategorizing) "Идет распределение...",
+                                            text = if (state.isRecategorizing) "Идет распределение..." else strings.recategorizeAction,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                         )

@@ -20,13 +20,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.CheckCircle
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -101,6 +105,7 @@ import com.example.presentation.components.M3ButtonGroupItem
 import com.example.presentation.components.M3ExpressiveConnectedButtonGroup
 import com.example.presentation.components.MiniBankDot
 import com.example.presentation.components.rememberTactileFeedback
+import com.example.presentation.components.spotlightTarget
 import com.example.presentation.components.UqypPageHeader
 import com.example.presentation.localization.AppLanguage
 import com.example.presentation.localization.LocalAppStrings
@@ -144,6 +149,9 @@ fun SettingsScreen(
     onUpdateSmartRoundUpSettings: (enabled: Boolean, step: Int, targetGoalId: Long?) -> Unit = { _, _, _ -> },
     onTransferRoundUpToGoal: (targetGoalId: Long, sourceAccountId: Long) -> Unit = { _, _ -> },
     onAutoRecategorize: () -> Unit = {},
+    onToggleGlassmorphism: (Boolean) -> Unit = {},
+    onReplayTutorial: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -199,6 +207,7 @@ fun SettingsScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp)
@@ -543,6 +552,179 @@ fun SettingsScreen(
             }
         }
 
+        // Glassmorphism Blur Toggle Card
+        item {
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerSize = 24.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.tertiaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BlurOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.glassmorphismTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = strings.glassmorphismSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Switch(
+                        checked = state.userProfile.enableGlassmorphism,
+                        onCheckedChange = {
+                            tactile.onToggle()
+                            onToggleGlassmorphism(it)
+                        },
+                        modifier = Modifier.testTag("glassmorphism_switch")
+                    )
+                }
+            }
+        }
+
+        // Replay Spotlight Tutorial Card
+        item {
+            BentoCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("replay_tutorial_card"),
+                cornerSize = 24.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                onClick = {
+                    tactile.onClick()
+                    onReplayTutorial()
+                }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.replayTutorialTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = strings.replayTutorialSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // On-Device AI Assistant Card
+        item {
+            BentoCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_ai_assistant_card"),
+                cornerSize = 24.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                onClick = {
+                    tactile.onClick()
+                    onNavigateTab(NavTab.AI_ASSISTANT)
+                }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "AI-ассистент (On-Device)",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Офлайн-аналитика и Qwen 2.5",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
         // Category Management Section
         item {
             Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
@@ -668,7 +850,10 @@ fun SettingsScreen(
 
         item {
             BentoCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("time_cost_lens_card")
+                    .spotlightTarget("spotlight_time_cost"),
                 cornerSize = 24.dp,
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {

@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -259,11 +260,24 @@ fun M3ExpressiveColumnBarChart(
                         )
                     }
             ) {
+                val drawAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(selectedPeriod, displayDays.size) {
+                    drawAnim.snapTo(0f)
+                    drawAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = 650,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing
+                        )
+                    )
+                }
+
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val chartWidth = size.width
                     val chartHeight = size.height - 24.dp.toPx()
                     val step = chartWidth / displayDays.size.toFloat()
                     val barWidth = (step * 0.56f).coerceIn(8.dp.toPx(), 28.dp.toPx())
+                    val drawProgress = drawAnim.value
 
                     // 1. Draw dashed Reference Line at AVG
                     if (maxExpense > 0 && avgExpense > 0) {
@@ -285,7 +299,7 @@ fun M3ExpressiveColumnBarChart(
                         val barCenterX = (i * step) + (step / 2f)
 
                         val rawRatio = if (maxExpense > 0) (day.expense / maxExpense).toFloat() else 0f
-                        val barHeight = (rawRatio * (chartHeight * 0.88f)).coerceAtLeast(6.dp.toPx())
+                        val barHeight = (rawRatio * (chartHeight * 0.88f) * drawProgress).coerceAtLeast(6.dp.toPx() * drawProgress)
                         val topY = chartHeight - barHeight
 
                         // Colors
@@ -308,7 +322,7 @@ fun M3ExpressiveColumnBarChart(
                         drawRoundRect(
                             brush = brush,
                             topLeft = Offset(barCenterX - (barWidth / 2f), topY),
-                            size = Size(barWidth, barHeight),
+                            size = Size(barWidth, barHeight.coerceAtLeast(1f)),
                             cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
                         )
 
@@ -317,7 +331,7 @@ fun M3ExpressiveColumnBarChart(
                             drawRoundRect(
                                 color = Color.White.copy(alpha = 0.9f),
                                 topLeft = Offset(barCenterX - (barWidth / 2f) - 1.5.dp.toPx(), topY - 1.5.dp.toPx()),
-                                size = Size(barWidth + 3.dp.toPx(), barHeight + 3.dp.toPx()),
+                                size = Size(barWidth + 3.dp.toPx(), barHeight.coerceAtLeast(1f) + 3.dp.toPx()),
                                 cornerRadius = CornerRadius((barWidth + 3.dp.toPx()) / 2f, (barWidth + 3.dp.toPx()) / 2f),
                                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
                             )
@@ -329,14 +343,20 @@ fun M3ExpressiveColumnBarChart(
                 selectedIndex?.let { idx ->
                     if (idx in displayDays.indices) {
                         val day = displayDays[idx]
+                        val tooltipShape = RoundedCornerShape(14.dp)
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shape = tooltipShape,
+                            color = Color.Transparent,
                             shadowElevation = 8.dp,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .offset { IntOffset(0, -6) }
+                                .clip(tooltipShape)
+                                .dapterGlass(
+                                    shape = tooltipShape,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    tintAlpha = 0.82f
+                                )
                                 .testTag("column_chart_tooltip")
                         ) {
                             Column(
