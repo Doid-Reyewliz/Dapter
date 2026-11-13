@@ -14,6 +14,45 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
+enum class DashboardWidget {
+    ACCOUNTS,
+    NET_WORTH_HISTORY,
+    DAILY_ALLOWANCE_AND_BUDGETS,
+    RECENT_ACTIVITY,
+    SPENDING_DISTRIBUTION,
+    CONTRIBUTION_HEATMAP,
+    CASHFLOW_FORECAST,
+    LEAK_HUNTER,
+    IMPULSE_COOLDOWN,
+    FINANCIAL_HEALTH;
+
+    companion object {
+        val DEFAULT_ORDER: List<DashboardWidget> = entries.toList()
+
+        fun encodeList(widgets: List<DashboardWidget>): String =
+            widgets.distinct().joinToString(",") { it.name }
+
+        fun decodeOrder(raw: String?): List<DashboardWidget> {
+            if (raw.isNullOrBlank()) return DEFAULT_ORDER
+            val parsed = raw.split(",")
+                .mapNotNull { token -> entries.firstOrNull { it.name == token.trim() } }
+                .distinct()
+            val missing = entries.filter { it !in parsed }
+            return parsed + missing
+        }
+
+        fun encodeSet(widgets: Set<DashboardWidget>): String =
+            widgets.joinToString(",") { it.name }
+
+        fun decodeSet(raw: String?): Set<DashboardWidget> {
+            if (raw.isNullOrBlank()) return emptySet()
+            return raw.split(",")
+                .mapNotNull { token -> entries.firstOrNull { it.name == token.trim() } }
+                .toSet()
+        }
+    }
+}
+
 data class UserProfile(
     val name: String = "Alihan",
     val photoUri: String? = null,
@@ -31,7 +70,11 @@ data class UserProfile(
     val roundUpTargetGoalId: Long? = null,
     val virtualRoundUpSaved: Double = 0.0,
     val totalImpulseSaved: Double = 0.0,
-    val lastCashReconciledTime: Long = 0L
+    val lastCashReconciledTime: Long = 0L,
+    val enableGlassmorphism: Boolean = true,
+    val dashboardWidgetOrder: List<DashboardWidget> = DashboardWidget.DEFAULT_ORDER,
+    val hiddenDashboardWidgets: Set<DashboardWidget> = emptySet(),
+    val hasCompletedSpotlightTutorial: Boolean = false
 )
 
 class UserProfileManager(
@@ -80,7 +123,11 @@ class UserProfileManager(
                         roundUpTargetGoalId = entity.roundUpTargetGoalId,
                         virtualRoundUpSaved = entity.virtualRoundUpSaved,
                         totalImpulseSaved = entity.totalImpulseSaved,
-                        lastCashReconciledTime = entity.lastCashReconciledTime
+                        lastCashReconciledTime = entity.lastCashReconciledTime,
+                        enableGlassmorphism = entity.enableGlassmorphism,
+                        dashboardWidgetOrder = DashboardWidget.decodeOrder(entity.dashboardWidgetOrder),
+                        hiddenDashboardWidgets = DashboardWidget.decodeSet(entity.hiddenDashboardWidgets),
+                        hasCompletedSpotlightTutorial = entity.hasCompletedSpotlightTutorial
                     )
                     _profileFlow.value = roomProfile
 
@@ -136,7 +183,11 @@ class UserProfileManager(
             roundUpTargetGoalId = if (prefs.contains("round_up_target_goal_id")) prefs.getLong("round_up_target_goal_id", -1L).takeIf { it != -1L } else null,
             virtualRoundUpSaved = prefs.getFloat("virtual_round_up_saved", 0f).toDouble(),
             totalImpulseSaved = prefs.getFloat("total_impulse_saved", 0f).toDouble(),
-            lastCashReconciledTime = prefs.getLong("last_cash_reconciled_time", 0L)
+            lastCashReconciledTime = prefs.getLong("last_cash_reconciled_time", 0L),
+            enableGlassmorphism = prefs.getBoolean("enable_glassmorphism", true),
+            dashboardWidgetOrder = DashboardWidget.decodeOrder(prefs.getString("dashboard_widget_order", null)),
+            hiddenDashboardWidgets = DashboardWidget.decodeSet(prefs.getString("hidden_dashboard_widgets", null)),
+            hasCompletedSpotlightTutorial = prefs.getBoolean("has_completed_spotlight_tutorial", false)
         )
     }
 
@@ -227,7 +278,11 @@ class UserProfileManager(
                     roundUpTargetGoalId = profile.roundUpTargetGoalId,
                     virtualRoundUpSaved = profile.virtualRoundUpSaved,
                     totalImpulseSaved = profile.totalImpulseSaved,
-                    lastCashReconciledTime = profile.lastCashReconciledTime
+                    lastCashReconciledTime = profile.lastCashReconciledTime,
+                    enableGlassmorphism = profile.enableGlassmorphism,
+                    dashboardWidgetOrder = DashboardWidget.encodeList(profile.dashboardWidgetOrder),
+                    hiddenDashboardWidgets = DashboardWidget.encodeSet(profile.hiddenDashboardWidgets),
+                    hasCompletedSpotlightTutorial = profile.hasCompletedSpotlightTutorial
                 )
             )
         }
@@ -431,6 +486,54 @@ class UserProfileManager(
     fun setLastCashReconciledTime(time: Long) {
         prefs.edit().putLong("last_cash_reconciled_time", time).apply()
         val updated = _profileFlow.value.copy(lastCashReconciledTime = time)
+        _profileFlow.value = updated
+        persistToRoom(updated)
+    }
+
+    fun setGlassmorphismEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("enable_glassmorphism", enabled).apply()
+        val updated = _profileFlow.value.copy(enableGlassmorphism = enabled)
+        _profileFlow.value = updated
+        persistToRoom(updated)
+    }
+
+    fun updateDashboardWidgetOrder(order: List<DashboardWidget>) {
+        val normalized = DashboardWidget.decodeOrder(DashboardWidget.encodeList(order))
+        prefs.edit().putString("dashboard_widget_order", DashboardWidget.encodeList(normalized)).apply()
+        val updated = _profileFlow.value.copy(dashboardWidgetOrder = normalized)
+        _profileFlow.value = updated
+        persistToRoom(updated)
+    }
+
+    fun toggleDashboardWidgetVisibility(widget: DashboardWidget, visible: Boolean) {
+        val currentHidden = _profileFlow.value.hiddenDashboardWidgets.toMutableSet()
+        if (visible) {
+            currentHidden.remove(widget)
+        } else {
+            currentHidden.add(widget)
+        }
+        prefs.edit().putString("hidden_dashboard_widgets", DashboardWidget.encodeSet(currentHidden)).apply()
+        val updated = _profileFlow.value.copy(hiddenDashboardWidgets = currentHidden)
+        _profileFlow.value = updated
+        persistToRoom(updated)
+    }
+
+    fun resetDashboardLayout() {
+        prefs.edit()
+            .remove("dashboard_widget_order")
+            .remove("hidden_dashboard_widgets")
+            .apply()
+        val updated = _profileFlow.value.copy(
+            dashboardWidgetOrder = DashboardWidget.DEFAULT_ORDER,
+            hiddenDashboardWidgets = emptySet()
+        )
+        _profileFlow.value = updated
+        persistToRoom(updated)
+    }
+
+    fun setSpotlightTutorialCompleted(completed: Boolean) {
+        prefs.edit().putBoolean("has_completed_spotlight_tutorial", completed).apply()
+        val updated = _profileFlow.value.copy(hasCompletedSpotlightTutorial = completed)
         _profileFlow.value = updated
         persistToRoom(updated)
     }

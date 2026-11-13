@@ -12,10 +12,15 @@ import com.example.domain.model.AccountType
 import com.example.domain.model.BankBrand
 import com.example.domain.model.Transaction
 import com.example.domain.parser.CategoryClassifier
+import com.example.domain.rules.SmartRulesEngine
+import com.example.widget.DailyBudgetGlanceWidget
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -35,7 +40,9 @@ class FinOfflineApp : Application() {
             database.userSettingsDao(),
             database.goalDao(),
             database.p2pRuleDao(),
-            database.impulseCooldownDao()
+            database.impulseCooldownDao(),
+            database.smartRuleDao(),
+            database.balanceHistoryDao()
         )
     }
 
@@ -45,6 +52,10 @@ class FinOfflineApp : Application() {
             userSettingsDao = database.userSettingsDao(),
             coroutineScope = applicationScope
         )
+    }
+
+    val llmEngine: com.example.domain.ai.LocalLlmEngine by lazy {
+        com.example.data.ai.MediaPipeLlmEngine(this)
     }
 
     private val lastCalibratedTimestamps = ConcurrentHashMap<Long, Long>()
@@ -74,6 +85,20 @@ class FinOfflineApp : Application() {
             com.example.data.worker.RecurringPaymentWorker.schedulePeriodicWork(this)
         } catch (e: Throwable) {
             Log.e("FinFlowApp", "Failed to schedule RecurringPaymentWorker", e)
+        }
+
+        // Refresh Glance home screen widget whenever transactions or budgets change
+        applicationScope.launch {
+            combine(repository.allTransactions, repository.allBudgets) { _, _ -> }
+                .drop(1)
+                .conflate()
+                .collect {
+                    try {
+                        DailyBudgetGlanceWidget.refreshAll(this@FinOfflineApp)
+                    } catch (e: Throwable) {
+                        Log.e("FinFlowApp", "Failed to refresh DailyBudgetGlanceWidget", e)
+                    }
+                }
         }
 
         // Auto-reconcile existing transactions whose bank tag doesn't match their assigned account
@@ -131,6 +156,16 @@ class FinOfflineApp : Application() {
         applicationScope.launch {
             BankNotificationBus.incomingNotifications.collect { notification ->
                 try {
+                    val enabledRules = repository.getEnabledSmartRulesSync()
+                    val ruleResult = SmartRulesEngine.evaluate(notification, enabledRules)
+                    for (ruleId in ruleResult.matchedRuleIds) {
+                        repository.incrementSmartRuleMatchCount(ruleId)
+                    }
+                    if (ruleResult.isBlocked) {
+                        Log.d("FinFlowNotification", "Notification blocked by SmartRulesEngine (rules=${ruleResult.matchedRuleIds})")
+                        return@collect
+                    }
+
                     val accounts = repository.allAccounts.first()
                     // 1. Try to find existing account with matching bankBrand and matching card digits
                     var targetAccount = if (notification.cardLastFour != null) {
@@ -174,6 +209,7 @@ class FinOfflineApp : Application() {
                     }
 
                     // 4. If account doesn't exist for this bank brand (and not OTHER/CASH), auto-create it!
+                    var autoCreatedWithBalance = false
                     if (targetAccount == null && notification.bankBrand != BankBrand.OTHER && notification.bankBrand != BankBrand.CASH) {
                         val newAccount = Account(
                             name = notification.bankBrand.displayName,
@@ -186,6 +222,17 @@ class FinOfflineApp : Application() {
                         )
                         val insertedId = repository.insertAccount(newAccount)
                         targetAccount = newAccount.copy(id = insertedId)
+                        if (notification.accountBalance != null) {
+                            repository.recordBalanceSnapshot(
+                                accountId = insertedId,
+                                balance = notification.accountBalance,
+                                currency = notification.currency,
+                                source = "notification",
+                                timestamp = notification.timestamp
+                            )
+                            lastCalibratedTimestamps[insertedId] = notification.timestamp
+                            autoCreatedWithBalance = true
+                        }
                         Log.d("FinFlowNotification", "Auto-created account '${newAccount.name}' for brand ${notification.bankBrand}")
                     }
 
@@ -218,22 +265,55 @@ class FinOfflineApp : Application() {
                                 cashAccount = repository.getAccountById(cashAccId)
                             }
 
+                            val atmDefaultCategoryId = currentCats.find {
+                                it.name.contains("Перевод", ignoreCase = true) || it.name.contains("Финансы", ignoreCase = true)
+                            }?.id ?: 9L
+                            val atmCategoryId = ruleResult.overrideCategoryId ?: atmDefaultCategoryId
+                            val atmSubcategoryId = if (ruleResult.overrideCategoryId != null) ruleResult.overrideSubcategoryId else null
+                            val atmBaseNote = "Авто-перевод в буфер наличных"
+                            val atmNote = if (ruleResult.appendedNotes.isNotEmpty()) {
+                                "$atmBaseNote | ${ruleResult.appendedNotes.joinToString("; ")}"
+                            } else {
+                                atmBaseNote
+                            }
+
                             val transferTx = Transaction(
                                 accountId = targetAccount.id,
                                 toAccountId = cashAccount?.id,
                                 amount = notification.amount,
                                 currency = notification.currency,
                                 type = com.example.domain.model.TransactionType.TRANSFER,
-                                categoryId = currentCats.find { it.name.contains("Перевод", ignoreCase = true) || it.name.contains("Финансы", ignoreCase = true) }?.id ?: 9L,
+                                categoryId = atmCategoryId,
+                                subcategoryId = atmSubcategoryId,
                                 merchant = "Снятие наличных в банкомате",
                                 timestamp = notification.timestamp,
-                                note = "Авто-перевод в буфер наличных",
+                                note = atmNote,
                                 tags = listOf("cash_buffer", "atm", notification.bankBrand.name.lowercase(), "auto_captured"),
                                 isAutoCaptured = true,
                                 rawNotificationText = notification.rawText
                             )
                             val insertedId = repository.insertTransaction(transferTx)
                             Log.d("FinFlowNotification", "ATM cash withdrawal diverted to 'Наличные в кармане', txId=$insertedId")
+
+                            val atmBalance = notification.accountBalance
+                            if (atmBalance != null && targetAccount.type != AccountType.CREDIT_CARD) {
+                                if (autoCreatedWithBalance) {
+                                    repository.setAccountBalance(targetAccount.id, atmBalance)
+                                } else {
+                                    val lastTimestamp = lastCalibratedTimestamps[targetAccount.id] ?: 0L
+                                    if (notification.timestamp >= lastTimestamp) {
+                                        repository.setAccountBalance(targetAccount.id, atmBalance)
+                                        repository.recordBalanceSnapshot(
+                                            accountId = targetAccount.id,
+                                            balance = atmBalance,
+                                            currency = notification.currency,
+                                            source = "notification",
+                                            timestamp = notification.timestamp
+                                        )
+                                        lastCalibratedTimestamps[targetAccount.id] = notification.timestamp
+                                    }
+                                }
+                            }
 
                             val updatedCashAcc = cashAccount?.id?.let { repository.getAccountById(it) }
                             NotificationHelper.showCashWithdrawalCapturedNotification(
@@ -252,16 +332,18 @@ class FinOfflineApp : Application() {
                             repository.findP2PRuleForContact(p2pContact)
                         } else null
 
-                        val finalCategoryId: Long
-                        val finalSubcategoryId: Long?
+                        val classifiedCategoryId: Long
+                        val classifiedSubcategoryId: Long?
                         val finalMerchant: String
 
                         if (matchedP2PRule != null) {
-                            finalCategoryId = matchedP2PRule.categoryId
-                            finalSubcategoryId = matchedP2PRule.subcategoryId
+                            classifiedCategoryId = matchedP2PRule.categoryId
+                            classifiedSubcategoryId = matchedP2PRule.subcategoryId
                             finalMerchant = if (matchedP2PRule.merchantOverride.isNotBlank()) matchedP2PRule.merchantOverride else notification.merchant
-                            repository.incrementP2PMatchCount(matchedP2PRule.id)
-                            Log.d("FinFlowNotification", "Applied P2P learned rule for '$p2pContact': cat=$finalCategoryId, merchant='$finalMerchant'")
+                            if (ruleResult.overrideCategoryId == null) {
+                                repository.incrementP2PMatchCount(matchedP2PRule.id)
+                            }
+                            Log.d("FinFlowNotification", "Applied P2P learned rule for '$p2pContact': cat=$classifiedCategoryId, merchant='$finalMerchant'")
                         } else {
                             val classRes = CategoryClassifier.classifyWithSubcategories(
                                 notification.merchant,
@@ -271,9 +353,22 @@ class FinOfflineApp : Application() {
                                 currentSubs,
                                 currentTxs
                             )
-                            finalCategoryId = classRes.categoryId ?: notification.suggestedCategoryId
-                            finalSubcategoryId = classRes.subcategoryId
+                            classifiedCategoryId = classRes.categoryId ?: notification.suggestedCategoryId
+                            classifiedSubcategoryId = classRes.subcategoryId
                             finalMerchant = notification.merchant
+                        }
+
+                        val finalCategoryId = ruleResult.overrideCategoryId ?: classifiedCategoryId
+                        val finalSubcategoryId = if (ruleResult.overrideCategoryId != null) {
+                            ruleResult.overrideSubcategoryId
+                        } else {
+                            classifiedSubcategoryId
+                        }
+                        val baseNote = "Auto-captured from ${notification.bankBrand.displayName}"
+                        val finalNote = if (ruleResult.appendedNotes.isNotEmpty()) {
+                            "$baseNote | ${ruleResult.appendedNotes.joinToString("; ")}"
+                        } else {
+                            baseNote
                         }
 
                         val newTx = Transaction(
@@ -285,7 +380,7 @@ class FinOfflineApp : Application() {
                             subcategoryId = finalSubcategoryId,
                             merchant = finalMerchant,
                             timestamp = notification.timestamp,
-                            note = "Auto-captured from ${notification.bankBrand.displayName}",
+                            note = finalNote,
                             tags = listOf(notification.bankBrand.name.lowercase(), "auto_captured"),
                             isAutoCaptured = true,
                             rawNotificationText = notification.rawText
@@ -311,15 +406,27 @@ class FinOfflineApp : Application() {
                         if (notificationBalance != null) {
                             // 1. Guard against Credit Cards / Loans (where "Доступно" is credit limit)
                             if (targetAccount.type != AccountType.CREDIT_CARD) {
-                                // 2. Guard against out-of-order / delayed pushes
-                                val lastTimestamp = lastCalibratedTimestamps[targetAccount.id] ?: 0L
-                                if (notification.timestamp >= lastTimestamp) {
+                                if (autoCreatedWithBalance) {
                                     repository.setAccountBalance(targetAccount.id, notificationBalance)
-                                    lastCalibratedTimestamps[targetAccount.id] = notification.timestamp
                                     calibratedBalance = notificationBalance
-                                    Log.d("FinFlowNotification", "Calibrated account '${targetAccount.name}' balance to $notificationBalance ${targetAccount.currency}")
                                 } else {
-                                    Log.d("FinFlowNotification", "Skipped balance calibration for '${targetAccount.name}': push timestamp ${notification.timestamp} is older than last calibrated $lastTimestamp")
+                                    // 2. Guard against out-of-order / delayed pushes
+                                    val lastTimestamp = lastCalibratedTimestamps[targetAccount.id] ?: 0L
+                                    if (notification.timestamp >= lastTimestamp) {
+                                        repository.setAccountBalance(targetAccount.id, notificationBalance)
+                                        repository.recordBalanceSnapshot(
+                                            accountId = targetAccount.id,
+                                            balance = notificationBalance,
+                                            currency = notification.currency,
+                                            source = "notification",
+                                            timestamp = notification.timestamp
+                                        )
+                                        lastCalibratedTimestamps[targetAccount.id] = notification.timestamp
+                                        calibratedBalance = notificationBalance
+                                        Log.d("FinFlowNotification", "Calibrated account '${targetAccount.name}' balance to $notificationBalance ${targetAccount.currency}")
+                                    } else {
+                                        Log.d("FinFlowNotification", "Skipped balance calibration for '${targetAccount.name}': push timestamp ${notification.timestamp} is older than last calibrated $lastTimestamp")
+                                    }
                                 }
                             } else {
                                 Log.d("FinFlowNotification", "Skipped balance calibration for credit card '${targetAccount.name}'")

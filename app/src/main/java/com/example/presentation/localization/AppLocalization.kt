@@ -1105,6 +1105,12 @@ class AppStrings(val language: AppLanguage) {
         AppLanguage.ENGLISH -> "Apply"
     }
 
+    val saveWord: String = when (language) {
+        AppLanguage.KAZAKH -> "Сақтау"
+        AppLanguage.RUSSIAN -> "Сохранить"
+        AppLanguage.ENGLISH -> "Save"
+    }
+
     val cancelWord: String = when (language) {
         AppLanguage.KAZAKH -> "Бас тарту"
         AppLanguage.RUSSIAN -> "Отмена"
@@ -1557,6 +1563,340 @@ class AppStrings(val language: AppLanguage) {
                 "другое", "басқа" -> "Other"
                 else -> trimmed
             }
+        }
+    }
+
+    // --- 1. Aurora & Mesh Account Covers ---
+    val cardCoverLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Карта мұқабасы"
+        AppLanguage.RUSSIAN -> "Обложка карты"
+        AppLanguage.ENGLISH -> "Card Cover"
+    }
+
+    val editCardCoverTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Шот мұқабасын таңдау"
+        AppLanguage.RUSSIAN -> "Выбрать обложку счёта"
+        AppLanguage.ENGLISH -> "Choose Account Cover"
+    }
+
+    fun coverStyleLabel(style: com.example.domain.model.CoverStyle): String = when (style) {
+        com.example.domain.model.CoverStyle.NONE -> when (language) {
+            AppLanguage.KAZAKH -> "Классика"
+            AppLanguage.RUSSIAN -> "Классика"
+            AppLanguage.ENGLISH -> "Classic"
+        }
+        com.example.domain.model.CoverStyle.AURORA -> "Aurora"
+        com.example.domain.model.CoverStyle.WAVE -> "Wave"
+        com.example.domain.model.CoverStyle.MESH -> "Mesh"
+        com.example.domain.model.CoverStyle.SUNSET -> "Sunset"
+        com.example.domain.model.CoverStyle.OCEAN -> "Ocean"
+        com.example.domain.model.CoverStyle.FOREST -> "Forest"
+        com.example.domain.model.CoverStyle.LAVENDER_MIST -> "Lavender"
+        com.example.domain.model.CoverStyle.MIDNIGHT -> "Midnight"
+        com.example.domain.model.CoverStyle.ROSE_GOLD -> "Rose Gold"
+        com.example.domain.model.CoverStyle.NORTHERN_LIGHTS -> "Northern"
+    }
+
+    // --- 2. Glassmorphism / Haze ---
+    val glassmorphismTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Шыны эффектісі (Blur)"
+        AppLanguage.RUSSIAN -> "Эффект стекла (Blur)"
+        AppLanguage.ENGLISH -> "Glassmorphism (Blur)"
+    }
+
+    val glassmorphismSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Төменгі панель, тақырып және терезелер астындағы бұлыңғырлық"
+        AppLanguage.RUSSIAN -> "Живое размытие фона под панелями и модальными окнами"
+        AppLanguage.ENGLISH -> "Frosted background blur behind bars, sheets & tooltips"
+    }
+
+    // --- 3. Contribution Heatmap ---
+    val contributionHeatmapTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Шығындар жылу картасы"
+        AppLanguage.RUSSIAN -> "Тепловая карта расходов"
+        AppLanguage.ENGLISH -> "Spending Heatmap"
+    }
+
+    val contributionHeatmapSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Соңғы 26 аптадағы күнделікті қаржылық тәртіп"
+        AppLanguage.RUSSIAN -> "Ежедневная финансовая дисциплина за 26 недель"
+        AppLanguage.ENGLISH -> "Daily financial discipline over 26 weeks"
+    }
+
+    val heatmapModeExpenses: String = when (language) {
+        AppLanguage.KAZAKH -> "Шығындар"
+        AppLanguage.RUSSIAN -> "Расходы"
+        AppLanguage.ENGLISH -> "Expenses"
+    }
+
+    val heatmapModeNetFlow: String = when (language) {
+        AppLanguage.KAZAKH -> "Таза ағын"
+        AppLanguage.RUSSIAN -> "Нетто"
+        AppLanguage.ENGLISH -> "Net Flow"
+    }
+
+    val heatmapLess: String = when (language) {
+        AppLanguage.KAZAKH -> "Аз"
+        AppLanguage.RUSSIAN -> "Меньше"
+        AppLanguage.ENGLISH -> "Less"
+    }
+
+    val heatmapMore: String = when (language) {
+        AppLanguage.KAZAKH -> "Көп"
+        AppLanguage.RUSSIAN -> "Больше"
+        AppLanguage.ENGLISH -> "More"
+    }
+
+    val heatmapTapHint: String = when (language) {
+        AppLanguage.KAZAKH -> "Күнді таңдау үшін торды басыңыз"
+        AppLanguage.RUSSIAN -> "Нажмите на ячейку для деталей дня"
+        AppLanguage.ENGLISH -> "Tap a cell to inspect that day"
+    }
+
+    val heatmapNoActivity: String = when (language) {
+        AppLanguage.KAZAKH -> "Операциялар жоқ"
+        AppLanguage.RUSSIAN -> "Операций нет"
+        AppLanguage.ENGLISH -> "No transactions"
+    }
+
+    // --- 4. Budget Types & Daily Allowance ---
+    val dailyAllowanceTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Күндік лимит қалдығы"
+        AppLanguage.RUSSIAN -> "Дневной остаток"
+        AppLanguage.ENGLISH -> "Daily Allowance"
+    }
+
+    fun dailyAllowanceSafePrefix(): String = when (language) {
+        AppLanguage.KAZAKH -> "Бүгін жұмсауға болады:"
+        AppLanguage.RUSSIAN -> "Можно тратить сегодня:"
+        AppLanguage.ENGLISH -> "Safe to spend today:"
+    }
+
+    val perDayUnit: String = when (language) {
+        AppLanguage.KAZAKH -> "/күн"
+        AppLanguage.RUSSIAN -> "/день"
+        AppLanguage.ENGLISH -> "/day"
+    }
+
+    fun daysLeftInMonth(days: Int): String = when (language) {
+        AppLanguage.KAZAKH -> "Ай соңына $days күн"
+        AppLanguage.RUSSIAN -> "$days дн. до конца месяца"
+        AppLanguage.ENGLISH -> "$days days left"
+    }
+
+    val budgetTypeLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Бюджет түрі"
+        AppLanguage.RUSSIAN -> "Тип бюджета"
+        AppLanguage.ENGLISH -> "Budget Type"
+    }
+
+    val budgetTitleOptional: String = when (language) {
+        AppLanguage.KAZAKH -> "Топ атауы (міндетті емес)"
+        AppLanguage.RUSSIAN -> "Название группы (необязательно)"
+        AppLanguage.ENGLISH -> "Group Title (optional)"
+    }
+
+    val budgetCategoriesLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Санаттар"
+        AppLanguage.RUSSIAN -> "Категории"
+        AppLanguage.ENGLISH -> "Categories"
+    }
+
+    fun budgetTypeName(type: com.example.domain.model.BudgetType): String = when (type) {
+        com.example.domain.model.BudgetType.LIMIT -> when (language) {
+            AppLanguage.KAZAKH -> "Шектеу (Limit)"
+            AppLanguage.RUSSIAN -> "Лимит (Limit)"
+            AppLanguage.ENGLISH -> "Limit"
+        }
+        com.example.domain.model.BudgetType.TARGET -> when (language) {
+            AppLanguage.KAZAKH -> "Мақсат (Target)"
+            AppLanguage.RUSSIAN -> "Цель (Target)"
+            AppLanguage.ENGLISH -> "Target"
+        }
+        com.example.domain.model.BudgetType.EXPECTED -> when (language) {
+            AppLanguage.KAZAKH -> "Күтілетін (Expected)"
+            AppLanguage.RUSSIAN -> "Ожидаемые (Expected)"
+            AppLanguage.ENGLISH -> "Expected"
+        }
+    }
+
+    fun paceStatusLabel(status: com.example.domain.model.PaceStatus): String = when (status) {
+        com.example.domain.model.PaceStatus.ON_TRACK -> when (language) {
+            AppLanguage.KAZAKH -> "Қарқын қалыпты"
+            AppLanguage.RUSSIAN -> "В графике"
+            AppLanguage.ENGLISH -> "On track"
+        }
+        com.example.domain.model.PaceStatus.WARNING -> when (language) {
+            AppLanguage.KAZAKH -> "Қарқын жоғары"
+            AppLanguage.RUSSIAN -> "Чуть быстрее графика"
+            AppLanguage.ENGLISH -> "Slightly ahead"
+        }
+        com.example.domain.model.PaceStatus.OVER_PACE -> when (language) {
+            AppLanguage.KAZAKH -> "Лимиттен озуда"
+            AppLanguage.RUSSIAN -> "Опережение темпа"
+            AppLanguage.ENGLISH -> "Over pace"
+        }
+        com.example.domain.model.PaceStatus.EXCEEDED -> when (language) {
+            AppLanguage.KAZAKH -> "Асып кетті"
+            AppLanguage.RUSSIAN -> "Превышен"
+            AppLanguage.ENGLISH -> "Exceeded"
+        }
+        com.example.domain.model.PaceStatus.TARGET_MET -> when (language) {
+            AppLanguage.KAZAKH -> "Мақсат орындалды"
+            AppLanguage.RUSSIAN -> "Цель достигнута"
+            AppLanguage.ENGLISH -> "Target reached"
+        }
+        com.example.domain.model.PaceStatus.TARGET_BEHIND -> when (language) {
+            AppLanguage.KAZAKH -> "Мақсаттан қалуда"
+            AppLanguage.RUSSIAN -> "Отстаёт от плана"
+            AppLanguage.ENGLISH -> "Behind target"
+        }
+    }
+
+    // --- 5. Reorderable Bento Widgets ---
+    val customizeDashboardTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Басты экран виджеттері"
+        AppLanguage.RUSSIAN -> "Виджеты дашборда"
+        AppLanguage.ENGLISH -> "Customize Dashboard"
+    }
+
+    val customizeDashboardSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Тәртіпті өзгерту үшін тартыңыз немесе өшіріңіз"
+        AppLanguage.RUSSIAN -> "Перетаскивайте для сортировки или скройте лишнее"
+        AppLanguage.ENGLISH -> "Drag to reorder or toggle widget visibility"
+    }
+
+    val resetLayoutAction: String = when (language) {
+        AppLanguage.KAZAKH -> "Әдепкі күйге келтіру"
+        AppLanguage.RUSSIAN -> "Сбросить порядок"
+        AppLanguage.ENGLISH -> "Reset Order"
+    }
+
+    fun widgetTitle(widget: com.example.data.local.DashboardWidget): String = when (widget) {
+        com.example.data.local.DashboardWidget.ACCOUNTS -> when (language) {
+            AppLanguage.KAZAKH -> "Шоттар мен карталар"
+            AppLanguage.RUSSIAN -> "Счета и карты"
+            AppLanguage.ENGLISH -> "Accounts & Cards"
+        }
+        com.example.data.local.DashboardWidget.NET_WORTH_HISTORY -> when (language) {
+            AppLanguage.KAZAKH -> "Капитал тарихы (Net Worth)"
+            AppLanguage.RUSSIAN -> "История капитала (Net Worth)"
+            AppLanguage.ENGLISH -> "Net Worth History"
+        }
+        com.example.data.local.DashboardWidget.DAILY_ALLOWANCE_AND_BUDGETS -> dailyAllowanceTitle
+        com.example.data.local.DashboardWidget.RECENT_ACTIVITY -> when (language) {
+            AppLanguage.KAZAKH -> "Соңғы операциялар"
+            AppLanguage.RUSSIAN -> "Недавние операции"
+            AppLanguage.ENGLISH -> "Recent Activity"
+        }
+        com.example.data.local.DashboardWidget.SPENDING_DISTRIBUTION -> when (language) {
+            AppLanguage.KAZAKH -> "Шығындар құрылымы"
+            AppLanguage.RUSSIAN -> "Структура расходов"
+            AppLanguage.ENGLISH -> "Spending Breakdown"
+        }
+        com.example.data.local.DashboardWidget.CONTRIBUTION_HEATMAP -> contributionHeatmapTitle
+        com.example.data.local.DashboardWidget.CASHFLOW_FORECAST -> when (language) {
+            AppLanguage.KAZAKH -> "Ақша ағыны болжамы"
+            AppLanguage.RUSSIAN -> "Прогноз Cashflow"
+            AppLanguage.ENGLISH -> "Cashflow Forecast"
+        }
+        com.example.data.local.DashboardWidget.LEAK_HUNTER -> when (language) {
+            AppLanguage.KAZAKH -> "Шығын іздегіш (Leak Hunter)"
+            AppLanguage.RUSSIAN -> "Детектор утечек (Leak Hunter)"
+            AppLanguage.ENGLISH -> "Leak Hunter"
+        }
+        com.example.data.local.DashboardWidget.IMPULSE_COOLDOWN -> when (language) {
+            AppLanguage.KAZAKH -> "Импульс кідірісі"
+            AppLanguage.RUSSIAN -> "Заморозка импульсов"
+            AppLanguage.ENGLISH -> "Impulse Cooldown"
+        }
+        com.example.data.local.DashboardWidget.FINANCIAL_HEALTH -> when (language) {
+            AppLanguage.KAZAKH -> "Қаржылық индекс"
+            AppLanguage.RUSSIAN -> "Индекс финансового здоровья"
+            AppLanguage.ENGLISH -> "Financial Health Score"
+        }
+    }
+
+    // --- 7. Spotlight Tutorial ---
+    val replayTutorialTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Онбординг турын қайта бастау"
+        AppLanguage.RUSSIAN -> "Повторить интерактивный тур"
+        AppLanguage.ENGLISH -> "Replay Spotlight Tutorial"
+    }
+
+    val replayTutorialSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Inbox Zero, Жұмыс уақыты және Импульс кідірісі бойынша бағыттауыш"
+        AppLanguage.RUSSIAN -> "Пошаговая подсветка ключевых фишек Dapter"
+        AppLanguage.ENGLISH -> "Interactive walkthrough of Dapter's core tools"
+    }
+
+    val tutorialSkip: String = when (language) {
+        AppLanguage.KAZAKH -> "Өткізу"
+        AppLanguage.RUSSIAN -> "Пропустить"
+        AppLanguage.ENGLISH -> "Skip"
+    }
+
+    val tutorialBack: String = when (language) {
+        AppLanguage.KAZAKH -> "Артқа"
+        AppLanguage.RUSSIAN -> "Назад"
+        AppLanguage.ENGLISH -> "Back"
+    }
+
+    val tutorialNext: String = when (language) {
+        AppLanguage.KAZAKH -> "Келесі"
+        AppLanguage.RUSSIAN -> "Далее"
+        AppLanguage.ENGLISH -> "Next"
+    }
+
+    val tutorialFinish: String = when (language) {
+        AppLanguage.KAZAKH -> "Бастау"
+        AppLanguage.RUSSIAN -> "Готово"
+        AppLanguage.ENGLISH -> "Finish"
+    }
+
+    fun spotlightStepTitle(step: Int): String = when (step) {
+        0 -> when (language) {
+            AppLanguage.KAZAKH -> "Жылдам қосу"
+            AppLanguage.RUSSIAN -> "Быстрое добавление"
+            AppLanguage.ENGLISH -> "Quick Add"
+        }
+        1 -> when (language) {
+            AppLanguage.KAZAKH -> "Inbox Zero свайптары"
+            AppLanguage.RUSSIAN -> "Свайпы Inbox Zero"
+            AppLanguage.ENGLISH -> "Inbox Zero Swipes"
+        }
+        2 -> when (language) {
+            AppLanguage.KAZAKH -> "Импульсивті сатып алуды тоқтату"
+            AppLanguage.RUSSIAN -> "Заморозка импульсивных покупок"
+            AppLanguage.ENGLISH -> "Impulse Cooldown Vault"
+        }
+        else -> when (language) {
+            AppLanguage.KAZAKH -> "Жұмыс уақыты калькуляторы"
+            AppLanguage.RUSSIAN -> "Калькулятор рабочего времени"
+            AppLanguage.ENGLISH -> "Time-Cost Lens"
+        }
+    }
+
+    fun spotlightStepDescription(step: Int): String = when (step) {
+        0 -> when (language) {
+            AppLanguage.KAZAKH -> "Кірістерді, шығыстарды және аударымдарды бір түрту арқылы лезде тіркеңіз."
+            AppLanguage.RUSSIAN -> "Фиксируйте траты, доходы и переводы в одно касание прямо с дашборда."
+            AppLanguage.ENGLISH -> "Record expenses, income, and transfers in a single tap from your dashboard."
+        }
+        1 -> when (language) {
+            AppLanguage.KAZAKH -> "Автоматты түрде алынған операцияларды Tinder стилінде свайппен сұрыптаңыз."
+            AppLanguage.RUSSIAN -> "Разбирайте входящие банковские уведомления быстрыми свайпами влево и вправо."
+            AppLanguage.ENGLISH -> "Triage incoming bank notifications effortlessly with left/right swipes."
+        }
+        2 -> when (language) {
+            AppLanguage.KAZAKH -> "Қалаған затыңызды 24–72 сағатқа тоңазытып, артық шығыннан аулақ болыңыз."
+            AppLanguage.RUSSIAN -> "Отложите спонтанную покупку на 24–72 часа и посмотрите, останется ли желание."
+            AppLanguage.ENGLISH -> "Freeze tempting purchases for 24–72 hours before deciding if you really need them."
+        }
+        else -> when (language) {
+            AppLanguage.KAZAKH -> "Жалақыңызды енгізіңіз — сонда Dapter әр заттың бағасын сіздің жұмыс сағатыңызда көрсетеді."
+            AppLanguage.RUSSIAN -> "Укажите ставку, чтобы видеть цену каждой покупки не только в тенге, но и в часах работы."
+            AppLanguage.ENGLISH -> "Enter your income to see every purchase price translated into hours of your work."
         }
     }
 }

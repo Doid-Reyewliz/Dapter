@@ -1,6 +1,8 @@
 package com.example.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -36,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -292,6 +295,15 @@ fun SpendingDistributionChartCard(
                     )
                 }
             } else {
+                val sweepAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(distributionMode, displayItems.size, monthLabel) {
+                    sweepAnim.snapTo(0f)
+                    sweepAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
+                    )
+                }
+
                 // Interactive Donut Chart & Center Summary
                 Box(
                     modifier = Modifier
@@ -306,6 +318,7 @@ fun SpendingDistributionChartCard(
                         val arcSize = Size(diameter, diameter)
 
                         var startAngle = -90f
+                        val drawProgress = sweepAnim.value
 
                         displayItems.forEachIndexed { index, item ->
                             val isSelected = if (distributionMode == DistributionMode.CATEGORIES) {
@@ -323,7 +336,7 @@ fun SpendingDistributionChartCard(
 
                             val sweepAngle = (item.percentage / 100f) * 360f
                             val gap = if (displayItems.size > 1) 3f else 0f
-                            val actualSweep = (sweepAngle - gap).coerceAtLeast(1f)
+                            val actualSweep = (sweepAngle - gap).coerceAtLeast(1f) * drawProgress
 
                             val colorAlpha = if (isAnySelected && !isSelected) 0.35f else 1.0f
                             val effectiveStroke = if (isSelected) strokeWidth * 1.25f else strokeWidth
@@ -366,8 +379,8 @@ fun SpendingDistributionChartCard(
                                 )
                             }
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = formatKzt(selectedDisplayItem.amount),
+                            AnimatedCurrencyText(
+                                amount = selectedDisplayItem.amount,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -387,8 +400,8 @@ fun SpendingDistributionChartCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = formatKzt(totalExpense),
+                            AnimatedCurrencyText(
+                                amount = totalExpense,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = ExpenseRose
                             )

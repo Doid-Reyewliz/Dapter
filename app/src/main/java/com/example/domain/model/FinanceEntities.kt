@@ -17,13 +17,25 @@ data class Subcategory(
     val keywords: List<String> = emptyList()
 )
 
+enum class BudgetType {
+    LIMIT,
+    TARGET,
+    EXPECTED
+}
+
 data class Budget(
     val id: Long = 0,
     val categoryId: Long,
     val amountLimit: Double,
     val rolloverAmount: Double = 0.0,
-    val monthKey: String
-)
+    val monthKey: String,
+    val budgetType: BudgetType = BudgetType.LIMIT,
+    val title: String = "",
+    val categoryIds: List<Long> = emptyList()
+) {
+    val effectiveCategoryIds: List<Long>
+        get() = if (categoryIds.isNotEmpty()) categoryIds.distinct() else listOf(categoryId)
+}
 
 enum class RecurringFrequency(val label: String) {
     DAILY("Daily"),

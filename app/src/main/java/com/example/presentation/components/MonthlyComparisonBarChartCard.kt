@@ -1,9 +1,11 @@
 package com.example.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -39,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -348,6 +351,15 @@ fun MonthlyComparisonBarChartCard(
                     }
                 }
 
+                val revealAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(monthlyData.size) {
+                    revealAnim.snapTo(0f)
+                    revealAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
+                    )
+                }
+
                 // 6 Monthly Bars Row
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -360,7 +372,7 @@ fun MonthlyComparisonBarChartCard(
 
                         val rawRatio = if (maxExpense > 0) (monthItem.expense / maxExpense).toFloat() else 0f
                         // Minimum height representation so even 0-expense months have an interactable base
-                        val targetRatio = rawRatio.coerceIn(0.04f, 1.0f)
+                        val targetRatio = rawRatio.coerceIn(0.04f, 1.0f) * revealAnim.value
 
                         val animatedRatio by animateFloatAsState(
                             targetValue = targetRatio,

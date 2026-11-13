@@ -3,9 +3,13 @@ package com.example.presentation.dialogs
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
@@ -24,25 +29,35 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.domain.model.Account
 import com.example.domain.model.AccountType
 import com.example.domain.model.BankBrand
+import com.example.domain.model.BudgetType
 import com.example.domain.model.Category
+import com.example.domain.model.CoverStyle
 import com.example.domain.model.RecurringFrequency
 import com.example.domain.model.Subcategory
 import com.example.domain.model.TransactionType
+import com.example.presentation.components.AccountCoverBackground
+import com.example.presentation.components.CoverStylePicker
 import com.example.presentation.components.rememberTactileFeedback
+import com.example.presentation.localization.LocalStrings
 
 @Composable
 fun AddTransactionDialog(
@@ -312,7 +327,8 @@ fun AddAccountDialog(
         type: AccountType,
         balance: Double,
         bankBrand: BankBrand,
-        lastFour: String?
+        lastFour: String?,
+        coverStyle: CoverStyle
     ) -> Unit
 ) {
     val tactile = rememberTactileFeedback()
@@ -321,6 +337,7 @@ fun AddAccountDialog(
     var lastFour by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(AccountType.DEBIT_CARD) }
     var selectedBrand by remember { mutableStateOf(BankBrand.KASPI) }
+    var selectedCoverStyle by remember(selectedBrand) { mutableStateOf(CoverStyle.defaultFor(selectedBrand)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -329,7 +346,9 @@ fun AddAccountDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
@@ -389,6 +408,15 @@ fun AddAccountDialog(
                     }
                 }
 
+                CoverStylePicker(
+                    selectedStyle = selectedCoverStyle,
+                    fallbackColorHex = selectedBrand.defaultColorHex,
+                    onSelectStyle = {
+                        tactile.onToggle()
+                        selectedCoverStyle = it
+                    }
+                )
+
                 OutlinedTextField(
                     value = lastFour,
                     onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) lastFour = it },
@@ -410,7 +438,8 @@ fun AddAccountDialog(
                             selectedType,
                             bal,
                             selectedBrand,
-                            lastFour.ifBlank { null }
+                            lastFour.ifBlank { null },
+                            selectedCoverStyle
                         )
                     }
                 },
@@ -433,15 +462,123 @@ fun AddAccountDialog(
 }
 
 @Composable
+fun EditAccountCoverDialog(
+    account: Account,
+    onDismiss: () -> Unit,
+    onConfirm: (CoverStyle) -> Unit
+) {
+    val strings = LocalStrings.current
+    val tactile = rememberTactileFeedback()
+    var selectedStyle by remember(account.id) { mutableStateOf(account.coverStyle) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = strings.editCardCoverTitle,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AccountCoverBackground(
+                            coverStyle = selectedStyle,
+                            fallbackColorHex = account.colorHex,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(14.dp)
+                        ) {
+                            Text(
+                                text = account.name,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                            Text(
+                                text = buildString {
+                                    append(account.bankBrand.displayName)
+                                    if (!account.lastFourDigits.isNullOrBlank()) {
+                                        append(" •••• ${account.lastFourDigits}")
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+
+                CoverStylePicker(
+                    selectedStyle = selectedStyle,
+                    fallbackColorHex = account.colorHex,
+                    onSelectStyle = {
+                        tactile.onToggle()
+                        selectedStyle = it
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    tactile.onSuccess()
+                    onConfirm(selectedStyle)
+                },
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(strings.saveWord)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = {
+                    tactile.onClick()
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(strings.cancel)
+            }
+        },
+        shape = RoundedCornerShape(28.dp)
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun AddBudgetDialog(
     categories: List<Category>,
     onDismiss: () -> Unit,
-    onConfirm: (categoryId: Long, limit: Double, rollover: Double) -> Unit
+    onConfirm: (
+        categoryId: Long,
+        limit: Double,
+        rollover: Double,
+        budgetType: BudgetType,
+        title: String,
+        categoryIds: List<Long>
+    ) -> Unit
 ) {
+    val strings = LocalStrings.current
     val tactile = rememberTactileFeedback()
+    var title by remember { mutableStateOf("") }
     var limitText by remember { mutableStateOf("") }
     var rolloverText by remember { mutableStateOf("0") }
-    var selectedCategoryId by remember { mutableStateOf(categories.firstOrNull()?.id ?: 1L) }
+    var selectedBudgetType by remember { mutableStateOf(BudgetType.LIMIT) }
+    var selectedCategoryIds by remember(categories) {
+        mutableStateOf(setOf(categories.firstOrNull()?.id ?: 1L))
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -450,24 +587,59 @@ fun AddBudgetDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Category:", style = MaterialTheme.typography.labelMedium)
+                Text(strings.budgetTypeLabel, style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    categories.forEach { cat ->
+                    BudgetType.entries.forEach { type ->
                         FilterChip(
-                            selected = selectedCategoryId == cat.id,
+                            selected = selectedBudgetType == type,
                             onClick = {
                                 tactile.onToggle()
-                                selectedCategoryId = cat.id
+                                selectedBudgetType = type
                             },
-                            label = { Text(cat.name) },
+                            label = { Text(strings.budgetTypeName(type), fontSize = 12.sp) },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(strings.budgetTitleOptional) },
+                    shape = RoundedCornerShape(16.dp),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("${strings.budgetCategoriesLabel}:", style = MaterialTheme.typography.labelMedium)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    categories.forEach { cat ->
+                        val isSelected = cat.id in selectedCategoryIds
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                tactile.onToggle()
+                                selectedCategoryIds = if (isSelected && selectedCategoryIds.size > 1) {
+                                    selectedCategoryIds - cat.id
+                                } else {
+                                    selectedCategoryIds + cat.id
+                                }
+                            },
+                            label = { Text(strings.localizeCategory(cat.name)) },
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
@@ -497,12 +669,13 @@ fun AddBudgetDialog(
                 onClick = {
                     val limit = limitText.toDoubleOrNull() ?: 0.0
                     val rollover = rolloverText.toDoubleOrNull() ?: 0.0
-                    if (limit > 0) {
+                    if (limit > 0 && selectedCategoryIds.isNotEmpty()) {
                         tactile.onSuccess()
-                        onConfirm(selectedCategoryId, limit, rollover)
+                        val ids = selectedCategoryIds.toList()
+                        onConfirm(ids.first(), limit, rollover, selectedBudgetType, title.trim(), ids)
                     }
                 },
-                enabled = (limitText.toDoubleOrNull() ?: 0.0) > 0,
+                enabled = (limitText.toDoubleOrNull() ?: 0.0) > 0 && selectedCategoryIds.isNotEmpty(),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text("Save Budget")

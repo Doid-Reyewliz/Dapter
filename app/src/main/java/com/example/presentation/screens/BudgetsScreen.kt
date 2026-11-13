@@ -1,5 +1,6 @@
 package com.example.presentation.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,17 +53,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.Budget
+import com.example.domain.model.BudgetType
+import com.example.domain.model.DailyAllowanceCalculator
+import com.example.domain.model.DailyAllowanceSummary
 import com.example.domain.model.Goal
+import com.example.domain.model.PaceStatus
 import com.example.domain.model.RecurringRule
+import com.example.presentation.components.AnimatedCurrencyText
 import com.example.presentation.components.BentoCard
 import com.example.presentation.components.CategoryVisualRegistry
 import com.example.presentation.components.M3ButtonGroupItem
@@ -77,6 +85,7 @@ import com.example.ui.theme.incomeColor
 import com.example.presentation.components.UqypPageHeader
 import com.example.presentation.localization.LocalAppStrings
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -124,6 +133,7 @@ fun BudgetsScreen(
     onAddImpulseClick: () -> Unit = {},
     onImpulseSaved: (com.example.domain.model.ImpulseCooldown) -> Unit = {},
     onImpulsePurchased: (com.example.domain.model.ImpulseCooldown) -> Unit = {},
+    onPromoteSubscription: (com.example.domain.heuristics.DetectedSubscription) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -496,6 +506,14 @@ fun BudgetsScreen(
                 }
             }
         } else {
+            // Daily Allowance Hero Banner
+            val summary = state.dailyAllowanceSummary
+            if (summary.activeLimitBudgetsCount > 0 || state.budgets.isNotEmpty()) {
+                item {
+                    DailyAllowanceBannerCard(summary = summary)
+                }
+            }
+
             // Existing Smart Roll-over Budgets
             item {
                 // Smart Budget Header Banner
@@ -570,19 +588,50 @@ fun BudgetsScreen(
                     }
                 }
             } else {
+                val cal = Calendar.getInstance()
+                val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
+                val totalDaysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+
                 items(
                     items = state.budgets,
                     key = { it.id },
                     contentType = { "budget_card" }
                 ) { budget ->
-                    val category = categoryMap[budget.categoryId]
-                    val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
-                    val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
-                    val spent = state.categorySpendingMap[budget.categoryId] ?: 0.0
+                    val primaryCategory = categoryMap[budget.effectiveCategoryIds.firstOrNull() ?: budget.categoryId]
+                    val catColor = CategoryVisualRegistry.getColor(primaryCategory?.colorHex)
+                    val catIcon = CategoryVisualRegistry.getIcon(primaryCategory?.iconName)
+                    val spent = state.spentForBudget(budget)
+                    val paceInfo = remember(budget, spent, dayOfMonth, totalDaysInMonth) {
+                        DailyAllowanceCalculator.calculateBudgetPace(
+                            budget = budget,
+                            spentAmount = spent,
+                            dayOfMonth = dayOfMonth,
+                            totalDaysInMonth = totalDaysInMonth
+                        )
+                    }
                     val totalAllowance = budget.amountLimit + budget.rolloverAmount
-                    val progress = if (totalAllowance > 0) (spent / totalAllowance).toFloat().coerceIn(0f, 1f) else 0f
-                    val isOverspent = spent > totalAllowance
+                    val progress = paceInfo.actualProgress.coerceIn(0f, 1f)
+                    val isOverspent = spent > totalAllowance && budget.budgetType == BudgetType.LIMIT
                     val remaining = totalAllowance - spent
+
+                    val displayTitle = budget.title.ifBlank {
+                        budget.effectiveCategoryIds
+                            .mapNotNull { categoryMap[it] }
+                            .joinToString(", ") { strings.localizeCategory(it.name) }
+                            .ifBlank { "Category #${budget.categoryId}" }
+                    }
+
+                    val typeColor = when (budget.budgetType) {
+                        BudgetType.LIMIT -> catColor
+                        BudgetType.TARGET -> IncomeEmerald
+                        BudgetType.EXPECTED -> MaterialTheme.colorScheme.tertiary
+                    }
+
+                    val statusColor = when (paceInfo.status) {
+                        PaceStatus.ON_TRACK, PaceStatus.TARGET_MET -> IncomeEmerald
+                        PaceStatus.WARNING, PaceStatus.TARGET_BEHIND -> Color(0xFFFFA000)
+                        PaceStatus.OVER_PACE, PaceStatus.EXCEEDED -> ExpenseRose
+                    }
 
                     BentoCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -595,29 +644,68 @@ fun BudgetsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Box(
                                         modifier = Modifier
                                             .size(42.dp)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(catColor.copy(alpha = 0.16f))
-                                            .border(1.dp, catColor.copy(alpha = 0.32f), RoundedCornerShape(14.dp)),
+                                            .background(typeColor.copy(alpha = 0.16f))
+                                            .border(1.dp, typeColor.copy(alpha = 0.32f), RoundedCornerShape(14.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = catIcon,
-                                            contentDescription = category?.name ?: "Category",
-                                            tint = catColor,
+                                            contentDescription = displayTitle,
+                                            tint = typeColor,
                                             modifier = Modifier.size(22.dp)
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = strings.localizeCategory(category?.name ?: "Category #${budget.categoryId}"),
+                                            text = displayTitle,
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = typeColor.copy(alpha = 0.15f)
+                                            ) {
+                                                Text(
+                                                    text = strings.budgetTypeName(budget.budgetType),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.sp
+                                                    ),
+                                                    color = typeColor,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = statusColor.copy(alpha = 0.14f)
+                                            ) {
+                                                Text(
+                                                    text = strings.paceStatusLabel(paceInfo.status),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 10.sp
+                                                    ),
+                                                    color = statusColor,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                         if (budget.rolloverAmount > 0) {
                                             Text(
                                                 text = "+${formatKzt(budget.rolloverAmount)} rolled over",
@@ -646,35 +734,66 @@ fun BudgetsScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Progress Bar
-                            LinearProgressIndicator(
-                                progress = { progress },
+                            // Progress Bar with vertical Today pace marker for LIMIT budgets
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(8.dp),
-                                color = if (isOverspent) MaterialTheme.expenseColor else catColor,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                strokeCap = StrokeCap.Round
-                            )
+                                    .height(14.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp),
+                                    color = if (isOverspent) MaterialTheme.expenseColor else typeColor,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    strokeCap = StrokeCap.Round
+                                )
+                                if (budget.budgetType == BudgetType.LIMIT) {
+                                    val markerColor = MaterialTheme.colorScheme.onSurface
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val x = size.width * paceInfo.expectedProgress.coerceIn(0.02f, 0.98f)
+                                        drawLine(
+                                            color = markerColor.copy(alpha = 0.85f),
+                                            start = Offset(x, 0f),
+                                            end = Offset(x, size.height),
+                                            strokeWidth = 2.5.dp.toPx(),
+                                            cap = StrokeCap.Round
+                                        )
+                                    }
+                                }
+                            }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "${formatKzt(spent)} / ${formatKzt(totalAllowance)}",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                     color = if (isOverspent) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurface
                                 )
-                                Text(
-                                    text = if (isOverspent) "${strings.overspentWord}: ${formatKzt(-remaining)}" else "${formatKzt(remaining)} ${strings.leftWord}",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (isOverspent) MaterialTheme.expenseColor else MaterialTheme.incomeColor
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = if (isOverspent) "${strings.overspentWord}: ${formatKzt(-remaining)}"
+                                        else "${formatKzt(remaining.coerceAtLeast(0.0))} ${strings.leftWord}",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (isOverspent) MaterialTheme.expenseColor else MaterialTheme.incomeColor
+                                        )
                                     )
-                                )
+                                    if (budget.budgetType == BudgetType.LIMIT && paceInfo.remainingAmount > 0) {
+                                        Text(
+                                            text = "${formatKzt(paceInfo.dailyAllowance)}${strings.perDayUnit}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -724,6 +843,19 @@ fun BudgetsScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                val leakReport = remember(state.transactions, state.categories) {
+                    com.example.domain.heuristics.LeakHunterEngine.analyze(state.transactions) { catId ->
+                        state.categories.find { it.id == catId }?.name ?: "Прочее"
+                    }
+                }
+                com.example.presentation.components.RecurringCalendarCard(
+                    subscriptions = leakReport.subscriptions,
+                    rules = state.recurringRules,
+                    onPromoteSubscription = onPromoteSubscription
+                )
             }
 
             if (state.recurringRules.isEmpty()) {
@@ -853,6 +985,113 @@ fun BudgetsScreen(
                     onItemSaved = onImpulseSaved,
                     onItemPurchased = onImpulsePurchased
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun DailyAllowanceBannerCard(
+    summary: DailyAllowanceSummary,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    val isHealthy = summary.remainingBudget >= 0.0
+    val accent = if (isHealthy) IncomeEmerald else ExpenseRose
+
+    BentoCard(
+        modifier = modifier.fillMaxWidth(),
+        cornerSize = 26.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        borderColor = accent.copy(alpha = 0.28f),
+        onClick = onClick
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.dailyAllowanceTitle.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        ),
+                        color = accent
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = strings.daysLeftInMonth(summary.remainingDaysInMonth),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = strings.dailyAllowanceSafePrefix(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            AnimatedCurrencyText(
+                amount = summary.dailyAllowance,
+                suffix = strings.perDayUnit,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.5).sp
+                ),
+                color = if (isHealthy) MaterialTheme.colorScheme.onSurface else ExpenseRose
+            )
+
+            if (summary.totalLimitBudget > 0.0) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val progress = (summary.totalSpentOnLimits / summary.totalLimitBudget).toFloat().coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp),
+                    color = accent,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    strokeCap = StrokeCap.Round
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${formatKzt(summary.totalSpentOnLimits)} / ${formatKzt(summary.totalLimitBudget)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${strings.leftWord}: ${formatKzt(summary.remainingBudget)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = accent
+                    )
+                }
             }
         }
     }

@@ -118,6 +118,10 @@ object BackupManager {
             userObj.put("avatarPreset", profile.avatarPreset)
             userObj.put("useDynamicColor", profile.useDynamicColor)
             userObj.put("themeMode", profile.themeMode)
+            userObj.put("enableGlassmorphism", profile.enableGlassmorphism)
+            userObj.put("dashboardWidgetOrder", com.example.data.local.DashboardWidget.encodeList(profile.dashboardWidgetOrder))
+            userObj.put("hiddenDashboardWidgets", com.example.data.local.DashboardWidget.encodeSet(profile.hiddenDashboardWidgets))
+            userObj.put("hasCompletedSpotlightTutorial", profile.hasCompletedSpotlightTutorial)
 
             // Encode photo to Base64 if present
             if (!profile.photoUri.isNullOrBlank()) {
@@ -155,6 +159,7 @@ object BackupManager {
                 obj.put("colorHex", acc.colorHex)
                 obj.put("lastFourDigits", acc.lastFourDigits ?: "")
                 obj.put("isArchived", acc.isArchived)
+                obj.put("coverStyle", acc.coverStyle)
                 accountsArray.put(obj)
             }
             root.put("accounts", accountsArray)
@@ -239,6 +244,9 @@ object BackupManager {
                 obj.put("amountLimit", b.amountLimit)
                 obj.put("rolloverAmount", b.rolloverAmount)
                 obj.put("monthKey", b.monthKey)
+                obj.put("budgetType", b.budgetType)
+                obj.put("title", b.title)
+                obj.put("categoryIdsString", b.categoryIdsString)
                 budgetsArray.put(obj)
             }
             root.put("budgets", budgetsArray)
@@ -337,6 +345,22 @@ object BackupManager {
                 if (userObj.has("avatarPreset")) {
                     userProfileManager.updateAvatarPreset(userObj.getString("avatarPreset"))
                 }
+                if (userObj.has("enableGlassmorphism")) {
+                    userProfileManager.setGlassmorphismEnabled(userObj.optBoolean("enableGlassmorphism", true))
+                }
+                if (userObj.has("dashboardWidgetOrder")) {
+                    val order = com.example.data.local.DashboardWidget.decodeOrder(userObj.optString("dashboardWidgetOrder", ""))
+                    userProfileManager.updateDashboardWidgetOrder(order)
+                }
+                if (userObj.has("hiddenDashboardWidgets")) {
+                    val hidden = com.example.data.local.DashboardWidget.decodeSet(userObj.optString("hiddenDashboardWidgets", ""))
+                    com.example.data.local.DashboardWidget.entries.forEach { widget ->
+                        userProfileManager.toggleDashboardWidgetVisibility(widget, widget !in hidden)
+                    }
+                }
+                if (userObj.has("hasCompletedSpotlightTutorial")) {
+                    userProfileManager.setSpotlightTutorialCompleted(userObj.optBoolean("hasCompletedSpotlightTutorial", false))
+                }
                 if (userObj.has("photoBase64")) {
                     val base64 = userObj.getString("photoBase64")
                     if (base64.isNotBlank()) {
@@ -366,7 +390,8 @@ object BackupManager {
                             bankBrand = obj.optString("bankBrand", "OTHER"),
                             colorHex = obj.optString("colorHex", "#00639B"),
                             lastFourDigits = obj.optString("lastFourDigits").ifBlank { null },
-                            isArchived = obj.optBoolean("isArchived", false)
+                            isArchived = obj.optBoolean("isArchived", false),
+                            coverStyle = obj.optString("coverStyle", "")
                         )
                     )
                 }
@@ -488,7 +513,10 @@ object BackupManager {
                             categoryId = obj.getLong("categoryId"),
                             amountLimit = obj.getDouble("amountLimit"),
                             rolloverAmount = obj.optDouble("rolloverAmount", 0.0),
-                            monthKey = obj.getString("monthKey")
+                            monthKey = obj.getString("monthKey"),
+                            budgetType = obj.optString("budgetType", "LIMIT"),
+                            title = obj.optString("title", ""),
+                            categoryIdsString = obj.optString("categoryIdsString", "")
                         )
                     )
                 }

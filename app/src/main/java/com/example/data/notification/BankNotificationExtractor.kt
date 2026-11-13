@@ -278,7 +278,7 @@ object BankNotificationExtractor {
 
         // Strip out balance/available limits first so they do not compete with the transaction amount
         val balanceRegex = Regex(
-            """(?:доступно|остаток|баланс|лимит|қалдық|қалдығы|қолжетімді|dostupno|ostatok|balans|limit)[:\s]*[+-]?[0-9\s\u00A0]+(?:[.,][0-9]{1,2})?\s*(?:₸|KZT|тенге|USD|EUR|RUB|\$|€|₽)?""",
+            """(?:доступный\s+остаток|доступный\s+баланс|доступный\s+лимит|доступно|остаток|баланс|лимит|қолжетімді\s+қалдық|қалдығы|қалдық|қолжетімді|dostupno|ostatok|balans|limit)[:\s]*[+-]?\s*(?:[0-9]{1,3}(?:[\s\u00A0,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(?:₸|KZT|тенге|тг\.?|USD|EUR|RUB|\$|€|₽)?""",
             RegexOption.IGNORE_CASE
         )
         val textWithoutBalances = actualText.replace(balanceRegex, "")
@@ -286,19 +286,19 @@ object BankNotificationExtractor {
 
         // Pattern A: Transaction verb + amount
         val verbAmountRegex = Regex(
-            """(?:оплата\s+карты|оплата\s+картой|оплата\s+с\s+карты|покупка|списание|оплата|төлем|төлемі|пополнение|толықтыру|перевод|аударым|зачисление|снятие|кешбэк|кэшбэк|бонус|vozvrat|возврат|қайтару|отмена|отменено|otmena|cancellation|spisanie|pokupka|oplata|perevod|zachislenie|popolnenie|снято|оплачено|төленді|переведено|поступило)\s*(?:за|на|в|от|покупки|списания|операции)?[:\s]+[+-]?([0-9]{1,3}(?:[\s\u00A0,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(₸|KZT|тенге|USD|EUR|RUB|\$|€|₽)?""",
+            """(?:оплата\s+карты|оплата\s+картой|оплата\s+с\s+карты|покупка|списание|оплата|төлем|төлемі|пополнение|толықтыру|перевод|аударым|зачисление|снятие|кешбэк|кэшбэк|бонус|vozvrat|возврат|қайтару|отмена|отменено|otmena|cancellation|spisanie|pokupka|oplata|perevod|zachislenie|popolnenie|снято|оплачено|төленді|переведено|поступило)\s*(?:за|на|в|от|покупки|списания|операции)?[:\s]+[+-]?([0-9]{1,3}(?:[\s\u00A0,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(₸|KZT|тенге|тг\.?|USD|EUR|RUB|\$|€|₽)?""",
             RegexOption.IGNORE_CASE
         )
 
         // Pattern B: Signed amount e.g. "-1 290 ₸", "+38,7 ₸"
         val signedAmountRegex = Regex(
-            """[+-]\s*([0-9]{1,3}(?:[\s\u00A0,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(₸|KZT|тенге|USD|EUR|RUB|\$|€|₽)?""",
+            """[+-]\s*([0-9]{1,3}(?:[\s\u00A0,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(₸|KZT|тенге|тг\.?|USD|EUR|RUB|\$|€|₽)?""",
             RegexOption.IGNORE_CASE
         )
 
         // Pattern C: Explicit amount with currency symbol
         val explicitAmountRegex = Regex(
-            """([0-9]{1,3}(?:[\s\u00A0,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(₸|KZT|тенге|USD|EUR|RUB|\$|€|₽)""",
+            """([0-9]{1,3}(?:[\s\u00A0,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(₸|KZT|тенге|тг\.?|USD|EUR|RUB|\$|€|₽)""",
             RegexOption.IGNORE_CASE
         )
 
@@ -371,20 +371,41 @@ object BankNotificationExtractor {
 
     fun extractAvailableBalance(text: String): Double? {
         val balanceExtractRegex = Regex(
-            """(?:^|[^\p{L}\p{N}])(доступно|остаток|баланс|қалдық|қалдығы|қолжетімді|dostupno|ostatok|balans)[:\s]+([+-]?[0-9]{1,3}(?:[\s\u00A0,][0-9]{3})+(?:[.,][0-9]{1,2})?|[+-]?[0-9]+(?:[.,][0-9]{1,2})?)\s*(?:₸|KZT|тенге|USD|EUR|RUB|\$|€|₽)?""",
+            """(?:^|[^\p{L}\p{N}])(доступный\s+остаток|доступный\s+баланс|доступно|остаток|баланс|қолжетімді\s+қалдық|қалдығы|қалдық|қолжетімді|dostupno|ostatok|balans)[:\s]+([+-]?\s*(?:[0-9]{1,3}(?:[\s\u00A0,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?))\s*(?:₸|KZT|тенге|тг\.?|USD|EUR|RUB|\$|€|₽)?""",
             RegexOption.IGNORE_CASE
         )
         val match = balanceExtractRegex.find(text) ?: return null
 
-        // Ensure it is not preceded by "кредит" or followed by "лимит"
+        // Ensure it is not preceded or followed by credit / limit indicators
         val matchStart = match.range.first
-        val prefix = text.substring(0, matchStart).lowercase().takeLast(25)
-        if (prefix.contains("кредит") || prefix.contains("credit")) {
+        val prefix = text.substring(0, matchStart).lowercase().takeLast(60)
+        val immediateClause = prefix
+            .substringAfterLast('.')
+            .substringAfterLast(';')
+            .substringAfterLast('\n')
+        val hasCreditLimitPhraseInPrefix =
+            prefix.contains("кредитный лимит") ||
+                prefix.contains("кредитная карта") ||
+                prefix.contains("кредитной карт") ||
+                prefix.contains("credit limit") ||
+                prefix.contains("credit card") ||
+                prefix.contains("credit line") ||
+                prefix.contains("available credit") ||
+                prefix.contains("лимит") ||
+                prefix.contains("limit") ||
+                prefix.contains("овердрафт") ||
+                prefix.contains("overdraft") ||
+                prefix.contains("рассрочк")
+        val hasCreditInImmediateClause =
+            immediateClause.contains("кредит") || immediateClause.contains("credit")
+        if (hasCreditLimitPhraseInPrefix || hasCreditInImmediateClause) {
             return null
         }
         val matchEnd = match.range.last
-        val suffix = text.substring((matchEnd + 1).coerceAtMost(text.length)).lowercase().take(20)
-        if (suffix.contains("лимит") || suffix.contains("limit")) {
+        val suffix = text.substring((matchEnd + 1).coerceAtMost(text.length)).lowercase().take(25)
+        if (suffix.contains("лимит") || suffix.contains("limit") ||
+            suffix.contains("кредит") || suffix.contains("credit")
+        ) {
             return null
         }
 

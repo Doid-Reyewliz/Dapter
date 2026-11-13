@@ -191,7 +191,37 @@ fun CashflowForecastCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            val runwayAnim = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+            val targetRunwayFraction = (forecast.currentRunwayDays / 90f).coerceIn(0.04f, 1f)
+            androidx.compose.runtime.LaunchedEffect(forecast.currentRunwayDays) {
+                runwayAnim.snapTo(0f)
+                runwayAnim.animateTo(
+                    targetValue = targetRunwayFraction,
+                    animationSpec = androidx.compose.animation.core.tween(
+                        durationMillis = 700,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing
+                    )
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(runwayAnim.value)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(statusColor)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Advice Banner
             Surface(

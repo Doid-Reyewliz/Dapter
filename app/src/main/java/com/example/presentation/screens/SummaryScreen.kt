@@ -1210,6 +1210,7 @@ fun RechartsDonutChart(
 
     val animationProgress = remember { Animatable(0f) }
     LaunchedEffect(slices) {
+        animationProgress.snapTo(0f)
         animationProgress.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing)
@@ -1304,11 +1305,10 @@ fun RechartsDonutChart(
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = formatKzt(selectedSlice.amount),
+                com.example.presentation.components.AnimatedCurrencyText(
+                    amount = selectedSlice.amount,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, fontSize = 20.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 val pctCenterVal = selectedSlice.ratio * 100
@@ -1333,14 +1333,13 @@ fun RechartsDonutChart(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = formatKzt(totalAmount),
+                com.example.presentation.components.AnimatedCurrencyText(
+                    amount = totalAmount,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 20.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -1369,6 +1368,11 @@ fun RechartsBarChart(
     modifier: Modifier = Modifier
 ) {
     val topAmount = slices.maxOfOrNull { it.amount } ?: 1.0
+    val barReveal = remember { Animatable(0f) }
+    LaunchedEffect(slices) {
+        barReveal.snapTo(0f)
+        barReveal.animateTo(1f, tween(durationMillis = 700, easing = FastOutSlowInEasing))
+    }
 
     Column(
         modifier = modifier
@@ -1378,7 +1382,7 @@ fun RechartsBarChart(
     ) {
         slices.take(6).forEach { slice ->
             val isSelected = selectedSliceId == slice.id
-            val normalizedRatio = (slice.amount / topAmount).toFloat()
+            val normalizedRatio = ((slice.amount / topAmount).toFloat()) * barReveal.value
             val animatedWidth by animateFloatAsState(
                 targetValue = normalizedRatio,
                 animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),

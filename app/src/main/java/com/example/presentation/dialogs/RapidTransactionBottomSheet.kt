@@ -62,6 +62,7 @@ import com.example.domain.model.Category
 import com.example.domain.model.Subcategory
 import com.example.domain.model.TransactionType
 import com.example.presentation.components.MiniBankDot
+import com.example.presentation.components.dapterGlass
 import com.example.presentation.components.formatKzt
 import com.example.presentation.components.rememberTactileFeedback
 import com.example.ui.theme.expenseColor
@@ -135,29 +136,36 @@ fun RapidTransactionBottomSheet(
         }
     }
 
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Surface(
-                modifier = Modifier
-                    .padding(vertical = 10.dp)
-                    .size(width = 36.dp, height = 4.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            ) {}
-        }
+        containerColor = Color.Transparent,
+        shape = sheetShape,
+        dragHandle = null
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(sheetShape)
+                .dapterGlass(
+                    shape = sheetShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tintAlpha = 0.88f
+                )
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
+                .padding(top = 12.dp, bottom = 24.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 10.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            )
             // Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
