@@ -51,11 +51,7 @@ import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.CategoryDistributionItem
 import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.ui.theme.BentoCardShape
-import app.dapter.finance.ui.theme.DeepPurple
-import app.dapter.finance.ui.theme.DeepPurpleDark
-import app.dapter.finance.ui.theme.LavenderHero
 import app.dapter.finance.ui.theme.SubCardShape
-import app.dapter.finance.ui.theme.VibrantPurple
 import java.util.Locale
 
 /**
@@ -148,7 +144,7 @@ fun CategoryDistributionDonutCard(
                             letterSpacing = 1.2.sp,
                             fontSize = 11.sp
                         ),
-                        color = DeepPurple
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -169,8 +165,8 @@ fun CategoryDistributionDonutCard(
                                 onSeeAllClick()
                             },
                             shape = RoundedCornerShape(12.dp),
-                            color = LavenderHero.copy(alpha = 0.7f),
-                            contentColor = DeepPurpleDark
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -296,7 +292,7 @@ fun CategoryDistributionDonutCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp
                                 ),
-                                color = DeepPurple,
+                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -340,12 +336,12 @@ fun CategoryDistributionDonutCard(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 18.sp
                                 ),
-                                color = DeepPurpleDark
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "${displayItems.size} ${strings.categoriesLabel}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = MaterialTheme.colorScheme.outline
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -369,8 +365,8 @@ fun CategoryDistributionDonutCard(
                                 }
                             },
                             shape = SubCardShape,
-                            color = if (isSelected) LavenderHero else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
-                            border = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, DeepPurple.copy(alpha = 0.5f)) else null,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("home_donut_legend_item_${item.categoryId}")
@@ -407,13 +403,13 @@ fun CategoryDistributionDonutCard(
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
                                             ),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1
                                         )
                                         Text(
                                             text = "${item.transactionCount} ${strings.entriesLabel}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -424,8 +420,8 @@ fun CategoryDistributionDonutCard(
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = if (isSelected) VibrantPurple else LavenderHero,
-                                        contentColor = if (isSelected) Color.White else DeepPurpleDark
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
                                     ) {
                                         Text(
                                             text = "${item.percentage.toInt()}%",
@@ -443,7 +439,7 @@ fun CategoryDistributionDonutCard(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
@@ -453,6 +449,31 @@ fun CategoryDistributionDonutCard(
             }
         }
     }
+        }
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Donut Distribution - Light", showBackground = true)
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Donut Distribution - Dark",
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES,
+    showBackground = true
+)
+@Composable
+private fun CategoryDistributionDonutCardPreview() {
+    app.dapter.finance.ui.theme.DapterTheme {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(16.dp)) {
+            CategoryDistributionDonutCard(
+                items = listOf(
+                    CategoryDistributionItem(1L, "Food & Dining", "#3B76EF", "restaurant", 84500.0, 48f, 12, 7041.67),
+                    CategoryDistributionItem(2L, "Transport", "#10B981", "directions_car", 42000.0, 24f, 8, 5250.0),
+                    CategoryDistributionItem(3L, "Subscriptions", "#7C8CF8", "subscriptions", 31500.0, 18f, 4, 7875.0),
+                    CategoryDistributionItem(4L, "Utilities", "#F59E0B", "bolt", 17500.0, 10f, 3, 5833.33)
+                ),
+                totalExpense = 175500.0,
+                monthLabel = "Nov 2026",
+                onSeeAllClick = {}
+            )
         }
     }
 }

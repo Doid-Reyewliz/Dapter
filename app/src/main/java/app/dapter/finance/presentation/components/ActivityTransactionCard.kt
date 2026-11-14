@@ -211,7 +211,7 @@ fun ActivityTransactionCard(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val isDark = isSystemInDarkTheme()
+    val isDark = app.dapter.finance.ui.theme.isDapterDarkTheme()
     val tactile = rememberTactileFeedback()
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
@@ -515,7 +515,7 @@ fun ActivityTransactionCard(
                                 fontSize = 11.sp,
                                 textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
                             ),
-                            color = if (isDark) Color(0xFF94A3B8).copy(alpha = 0.6f) else Color(0xFF64748B).copy(alpha = 0.6f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                         )
                     }
 
