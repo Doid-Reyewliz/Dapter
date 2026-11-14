@@ -225,15 +225,17 @@ fun ExpressiveAlertDialog(
 @Composable
 private fun ExpressiveAlertDialogPreview() {
     DapterTheme {
-        ExpressiveAlertDialog(
-            onDismissRequest = {},
-            title = "Delete Transaction?",
-            text = "Are you sure you want to delete this transaction? This action cannot be undone.",
-            confirmButtonText = "Delete",
-            onConfirm = {},
-            dismissButtonText = "Cancel",
-            onDismiss = {},
-            icon = Icons.Default.DeleteOutline
-        )
+        Surface(color = MaterialTheme.colorScheme.background) {
+            ExpressiveAlertDialog(
+                onDismissRequest = {},
+                title = "Delete Transaction?",
+                text = "Are you sure you want to delete this transaction? This action cannot be undone.",
+                confirmButtonText = "Delete",
+                onConfirm = {},
+                dismissButtonText = "Cancel",
+                onDismiss = {},
+                icon = Icons.Default.DeleteOutline
+            )
+        }
     }
 }

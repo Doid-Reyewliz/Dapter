@@ -24,7 +24,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -152,7 +151,7 @@ fun ExpressiveBottomNav(
     modifier: Modifier = Modifier
 ) {
     val tactile = rememberTactileFeedback()
-    val isDark = isSystemInDarkTheme()
+    val isDark = app.dapter.finance.ui.theme.isDapterDarkTheme()
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -274,12 +273,12 @@ fun ExpressiveBottomNav(
         }
     }
 
-    // Active Tab Pill Gradient
+    // Active Tab Pill Gradient (deepened stop preserves Blue-Violet identity with >= 4.5:1 white text contrast)
     val activeTabBrush = remember {
         Brush.horizontalGradient(
             colors = listOf(
-                Color(0xFF3B76EF), // Dapter Electric Azure Blue
-                Color(0xFF7C8CF8)  // Dapter Luminous Blue-Violet
+                Color(0xFF2563EB), // Dapter Primary Azure Blue
+                Color(0xFF5562F2)  // High-contrast Indigo-Violet
             )
         )
     }
@@ -550,11 +549,11 @@ fun ExpressiveBottomNav(
             val actionFabBrush = remember(showCloseState) {
                 if (showCloseState) {
                     Brush.linearGradient(
-                        colors = listOf(Color(0xFF2563EB), Color(0xFF06B6D4)) // Electric Blue to Neon Cyan
+                        colors = listOf(Color(0xFF1D4ED8), Color(0xFF0369A1)) // Electric Blue to Deep Sky Cyan (>=4.5:1 icon contrast)
                     )
                 } else {
                     Brush.linearGradient(
-                        colors = listOf(Color(0xFF3B76EF), Color(0xFF7C8CF8), Color(0xFF8FA3F9)) // Authentic Dapter Blue-Violet
+                        colors = listOf(Color(0xFF2563EB), Color(0xFF5562F2)) // Deep Dapter Blue-Violet (>=4.5:1 icon contrast)
                     )
                 }
             }

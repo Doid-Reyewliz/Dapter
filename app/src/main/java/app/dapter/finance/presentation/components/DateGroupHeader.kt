@@ -21,9 +21,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.AppStrings
+import app.dapter.finance.ui.theme.DapterTheme
 import app.dapter.finance.ui.theme.GoogleSansFlexFontFamily
-import app.dapter.finance.ui.theme.IncomeEmerald
-import app.dapter.finance.ui.theme.LightMint
+import app.dapter.finance.ui.theme.mintBadgeColor
+import app.dapter.finance.ui.theme.onMintBadgeColor
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -81,8 +82,8 @@ fun DateGroupHeader(
     val (netPillText, pillContainerColor, pillTextColor) = when {
         netBalance > 0.005 -> Triple(
             "+$formattedNet",
-            LightMint.copy(alpha = 0.22f),
-            IncomeEmerald
+            MaterialTheme.mintBadgeColor,
+            MaterialTheme.onMintBadgeColor
         )
         netBalance < -0.005 -> Triple(
             "-$formattedNet",
@@ -141,5 +142,23 @@ fun DateGroupHeader(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
             thickness = 0.8.dp
         )
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Date Header - Light", showBackground = true)
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Date Header - Dark",
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES,
+    showBackground = true
+)
+@Composable
+private fun DateGroupHeaderPreview() {
+    DapterTheme {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DateGroupHeader(dateTitle = "Today, Nov 11", netBalance = 24500.0)
+                DateGroupHeader(dateTitle = "Yesterday", netBalance = -18200.0)
+            }
+        }
     }
 }
