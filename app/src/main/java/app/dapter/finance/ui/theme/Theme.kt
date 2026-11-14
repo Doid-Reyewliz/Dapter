@@ -8,6 +8,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -136,25 +138,38 @@ val AdaptiveDynamicLightColorScheme = lightColorScheme(
     surfaceContainerHighest = DynamicSurfaceContainerHighestLight
 )
 
+val LocalDapterDarkTheme = compositionLocalOf<Boolean?> { null }
+
+@Composable
+fun isDapterDarkTheme(): Boolean = LocalDapterDarkTheme.current ?: isSystemInDarkTheme()
+
 /**
  * Material 3 Financial Semantic Color Accessors.
  * Provide high-contrast, theme-aware colors for financial income, expense, and positive/negative flow.
  */
 val MaterialTheme.incomeColor: Color
     @Composable
-    get() = if (isSystemInDarkTheme()) IncomeEmeraldDark else IncomeEmerald
+    get() = if (isDapterDarkTheme()) IncomeEmeraldDark else IncomeEmerald
 
 val MaterialTheme.expenseColor: Color
     @Composable
-    get() = if (isSystemInDarkTheme()) ExpenseRoseDark else ExpenseRose
+    get() = if (isDapterDarkTheme()) ExpenseRoseDark else ExpenseRose
 
 val MaterialTheme.mintBadgeColor: Color
     @Composable
-    get() = if (isSystemInDarkTheme()) LightMintDark else LightMint
+    get() = if (isDapterDarkTheme()) LightMintDark else LightMint
+
+val MaterialTheme.onMintBadgeColor: Color
+    @Composable
+    get() = if (isDapterDarkTheme()) LightMint else OnMintText
 
 val MaterialTheme.peachBadgeColor: Color
     @Composable
-    get() = if (isSystemInDarkTheme()) SoftPeachDark else SoftPeach
+    get() = if (isDapterDarkTheme()) SoftPeachDark else SoftPeach
+
+val MaterialTheme.onPeachBadgeColor: Color
+    @Composable
+    get() = if (isDapterDarkTheme()) SoftPeach else OnPeachText
 
 val MaterialTheme.heroContainerColor: Color
     @Composable
@@ -203,12 +218,14 @@ fun DapterTheme(
         createAppTypography(headerConfig)
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typography,
-        shapes = Shapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalDapterDarkTheme provides darkTheme) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = Shapes,
+            content = content
+        )
+    }
 }
 
 /**
