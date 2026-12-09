@@ -121,6 +121,13 @@ sealed class NavRoutes(
         isModal = true
     )
 
+    data object AiChat : NavRoutes(
+        route = ROUTE_AI_CHAT,
+        tab = NavTab.AI_CHAT,
+        showsBottomBar = false,
+        isHierarchical = true
+    )
+
     companion object {
         const val ROUTE_HOME = "home"
         const val ROUTE_DASHBOARD = "home"
@@ -135,6 +142,7 @@ sealed class NavRoutes(
         const val ROUTE_DEBTS = "debts"
         const val ROUTE_RECEIPT_SCANNER = "receipt_scanner"
         const val ROUTE_MONTHLY_RECAP = "monthly_recap"
+        const val ROUTE_AI_CHAT = "ai_chat"
 
         /**
          * Alias for Dashboard destination pointing to Home.
@@ -171,7 +179,8 @@ sealed class NavRoutes(
                 ParserRules,
                 Debts,
                 ReceiptScanner,
-                MonthlyRecap
+                MonthlyRecap,
+                AiChat
             )
 
         /**
@@ -193,6 +202,7 @@ sealed class NavRoutes(
                 "debts" -> Debts
                 "receipt_scanner" -> ReceiptScanner
                 "monthly_recap" -> MonthlyRecap
+                "ai_chat" -> AiChat
                 else -> Home
             }
         }
@@ -213,6 +223,7 @@ sealed class NavRoutes(
             NavTab.DEBTS -> Debts
             NavTab.RECEIPT_SCANNER -> ReceiptScanner
             NavTab.MONTHLY_RECAP -> MonthlyRecap
+            NavTab.AI_CHAT -> AiChat
         }
 
         fun toNavTab(route: String?): NavTab = fromRoute(route).tab ?: NavTab.DASHBOARD

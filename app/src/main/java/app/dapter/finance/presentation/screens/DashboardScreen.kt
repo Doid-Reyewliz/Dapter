@@ -234,6 +234,9 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier.padding(end = 12.dp)
                     ) {
+                        app.dapter.finance.presentation.components.AiChatHeaderButton(
+                            tab = NavTab.DASHBOARD
+                        )
                         ProfileAvatarButton(
                             userProfile = state.userProfile,
                             onClick = onProfileAvatarClick,

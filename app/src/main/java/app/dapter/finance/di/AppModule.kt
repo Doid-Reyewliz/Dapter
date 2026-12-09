@@ -1,11 +1,15 @@
 package app.dapter.finance.di
 
+import app.dapter.finance.core.ai.context.AiContextRepository
+import app.dapter.finance.core.ai.runtime.LiteRtLmBackendDelegate
+import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.data.local.UserProfileManager
 import app.dapter.finance.data.repository.FinanceRepository
 import app.dapter.finance.domain.parser.DefaultReceiptImageAnalyzer
 import app.dapter.finance.domain.parser.ReceiptImageAnalyzer
+import app.dapter.finance.presentation.chat.ChatViewModel
 import app.dapter.finance.presentation.viewmodel.MainUiStateHolder
 import app.dapter.finance.presentation.viewmodel.MainViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -62,7 +66,18 @@ val appModule = module {
 
     single { CurrencyRateService.getInstance(androidContext()) }
 
+    single { AiContextRepository() }
+
     single { MainUiStateHolder() }
+
+    single {
+        val context = androidContext()
+        LiteRtLmServiceImpl(
+            backendDelegate = LiteRtLmBackendDelegate(context = context),
+            fallbackDelegate = null,
+            scope = get()
+        )
+    }
 
     viewModel {
         val stateHolder = get<MainUiStateHolder>()
@@ -72,6 +87,16 @@ val appModule = module {
             currencyRateService = get(),
             database = get(),
             stateHolder = stateHolder
+        )
+    }
+
+    viewModel {
+        val stateHolder = get<MainUiStateHolder>()
+        ChatViewModel(
+            contextRepository = get(),
+            llmService = get(),
+            repository = get(),
+            uiStateProvider = { stateHolder.current() }
         )
     }
 }

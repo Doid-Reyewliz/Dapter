@@ -110,6 +110,8 @@ import app.dapter.finance.presentation.screens.CategoriesScreen
 import app.dapter.finance.presentation.screens.DashboardScreen
 import app.dapter.finance.presentation.screens.SettingsScreen
 import app.dapter.finance.presentation.screens.TransactionsScreen
+import app.dapter.finance.presentation.chat.ChatScreen
+import app.dapter.finance.presentation.chat.ChatViewModel
 import app.dapter.finance.presentation.viewmodel.MainViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import app.dapter.finance.presentation.viewmodel.NavTab
@@ -119,11 +121,13 @@ import app.dapter.finance.ui.theme.DapterTheme
 class MainActivity : FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModel()
+    private val chatViewModel: ChatViewModel by viewModel()
 
     private val authManager by lazy { BiometricAuthManager.getInstance(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        chatViewModel.uiStateProvider = { viewModel.uiState.value }
         enableEdgeToEdge()
 
         // Request maximum available display refresh rate (120Hz / high refresh rate)
@@ -183,7 +187,7 @@ class MainActivity : FragmentActivity() {
                         LocalAppStrings provides appStrings,
                         LocalPrivacyModeEnabled provides shakePrivacyHidden
                     ) {
-                        MainAppContent(viewModel = viewModel)
+                        MainAppContent(viewModel = viewModel, chatViewModel = chatViewModel)
                     }
 
                     if (isLocked) {
@@ -229,6 +233,9 @@ class MainActivity : FragmentActivity() {
             "analytics" -> {
                 viewModel.selectTab(NavTab.ANALYTICS)
             }
+            "ai_chat" -> {
+                viewModel.selectTab(NavTab.AI_CHAT)
+            }
         }
         val navTabExtra = intent?.getStringExtra("NAVIGATE_TAB")
         if (!navTabExtra.isNullOrBlank()) {
@@ -247,13 +254,15 @@ private val SECONDARY_FULL_SCREEN_TABS = setOf(
     NavTab.DEBTS,
     NavTab.RECEIPT_SCANNER,
     NavTab.ADD_TRANSACTION,
-    NavTab.MONTHLY_RECAP
+    NavTab.MONTHLY_RECAP,
+    NavTab.AI_CHAT
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MainAppContent(
-    viewModel: MainViewModel
+    viewModel: MainViewModel,
+    chatViewModel: ChatViewModel = remember { ChatViewModel() }
 ) {
     val chrome by viewModel.appChromeState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -354,6 +363,7 @@ fun MainAppContent(
             }
         }
     }
+    val onOpenAiChat = remember(viewModel) { viewModel::openAiChat }
     val onDismissFilterFabMenu = remember(viewModel) { { viewModel.toggleFilterFabMenu(false) } }
 
     BackHandler(enabled = chrome.showFilterFabMenu && activeTab == NavTab.TRANSACTIONS) {
@@ -393,6 +403,20 @@ fun MainAppContent(
         hasRenderedFirstFrame = true
     }
 
+    val aiChatVisible = !chrome.hasSelectedDetailTransaction &&
+        !isFullScreenSecondary &&
+        !(activeTab == NavTab.TRANSACTIONS && chrome.showFilterFabMenu)
+    val aiChatHeaderAction = remember(activeTab, aiChatVisible, onOpenAiChat) {
+        app.dapter.finance.presentation.components.AiChatHeaderAction(
+            activeTab = activeTab,
+            visible = aiChatVisible,
+            onOpenAiChat = onOpenAiChat
+        )
+    }
+
+    CompositionLocalProvider(
+        app.dapter.finance.presentation.components.LocalAiChatHeaderAction provides aiChatHeaderAction
+    ) {
     Scaffold(
                 snackbarHost = {
                     val snackbarBottomPadding = if (!chrome.hasSelectedDetailTransaction && !isFullScreenSecondary) {
@@ -479,6 +503,7 @@ fun MainAppContent(
                         isFullScreenSecondary = isFullScreenSecondary,
                         isDark = isDark,
                         viewModel = viewModel,
+                        chatViewModel = chatViewModel,
                         snackbarHostState = snackbarHostState,
                         coroutineScope = coroutineScope,
                         predictiveBackProgressProvider = { predictiveBackProgress },
@@ -560,6 +585,7 @@ fun MainAppContent(
                     )
                 }
             }
+    }
 
     MainDialogsHost(viewModel = viewModel)
 }
@@ -739,6 +765,7 @@ private fun SecondaryScreensOverlay(
     isFullScreenSecondary: Boolean,
     isDark: Boolean,
     viewModel: MainViewModel,
+    chatViewModel: ChatViewModel,
     snackbarHostState: SnackbarHostState,
     coroutineScope: kotlinx.coroutines.CoroutineScope,
     predictiveBackProgressProvider: () -> Float,
@@ -977,6 +1004,11 @@ private fun SecondaryScreensOverlay(
                                 )
                             }
                         }
+                    )
+
+                    NavTab.AI_CHAT -> ChatScreen(
+                        viewModel = chatViewModel,
+                        onBack = { viewModel.selectTab(previousTab) }
                     )
 
                     else -> Unit

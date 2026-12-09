@@ -95,3 +95,14 @@
 
 # --- Coil Image Loader ---
 -dontwarn coil.**
+
+# --- LiteRT-LM On-Device AI Runtime & JNI Callbacks ---
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keep interface com.google.ai.edge.litertlm.** { *; }
+-keepclassmembers class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
+
+# --- Gson (Transitive Dependency of LiteRT-LM) ---
+-keep class com.google.gson.** { *; }
+-keepclassmembers class com.google.gson.** { *; }
+-dontwarn com.google.gson.**

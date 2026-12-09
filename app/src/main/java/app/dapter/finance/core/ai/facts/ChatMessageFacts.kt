@@ -1,0 +1,312 @@
+package app.dapter.finance.core.ai.facts
+
+import kotlin.math.abs
+
+enum class FactViolation {
+    AMOUNT_NOT_IN_MESSAGE,
+    NOT_A_PAYMENT,
+    UNAPPROVED_STATE_CHANGE_CLAIM
+}
+
+data class FactCheckResult(
+    val isValid: Boolean,
+    val violations: Set<FactViolation> = emptySet(),
+    val extractedAmounts: List<Double> = emptyList(),
+    val reason: String? = null
+) {
+    val primaryViolation: FactViolation? get() = violations.firstOrNull()
+}
+
+/**
+ * Deterministic anti-hallucination verifier for on-device LLM tool calls and responses.
+ * Cross-checks proposed amounts, payment intent, and state-change claims against raw user text.
+ */
+object ChatMessageFacts {
+
+    const val MAX_REASONABLE_AMOUNT: Double = 1_000_000_000_000.0
+
+    private val MUTATING_TOOLS = setOf(
+        "add_transaction",
+        "add_transactions",
+        "update_transaction",
+        "delete_transaction"
+    )
+
+    private const val WB_START = """(?<![\p{L}\p{N}_])"""
+    private const val WB_END = """(?![\p{L}\p{N}_])"""
+
+    private val DATE_REGEX = Regex("""${WB_START}\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b""")
+    private val TIME_REGEX = Regex("""${WB_START}\d{1,2}:\d{2}(?::\d{2})?\b""")
+    private val PAN_REGEX = Regex("""${WB_START}\d{4}[\s\u00A0\u202F-]?\d{4}[\s\u00A0\u202F-]?\d{4}[\s\u00A0\u202F-]?\d{4}${WB_END}""")
+    private val MASKED_CARD_REGEX = Regex("""(?<!\d)\*{1,4}\d{4}${WB_END}""")
+
+    private val AMOUNT_TOKEN_REGEX = Regex(
+        pattern = """(?<![\d.,\-−])([\-−])?((?:\d{1,3}(?:[\s\u00A0\u202F]\d{3})+(?:[.,]\d{1,2})?)|(?:\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?)|(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?)|(?:\d+(?:[.,]\d{1,2})?))(?:\s*(тыс\.?|тысяч[аи]?|мың|млн\.?|миллион(?:ов|а)?|к|k|m|м)(?![\p{L}]))?""",
+        option = RegexOption.IGNORE_CASE
+    )
+
+    internal const val OTP_KEYWORD_PATTERN =
+        """(?:otp|отп|2fa|cvv2?|cvc2?|pin(?:\s*-?\s*код)?|пин(?:\s*-?\s*код)?|код\s*подтверждения|кодом\s*подтверждения|код\s*безопасности|код\s*авторизации|проверочный\s*код|разовый\s*код|одноразовый\s*(?:код|пароль)|код\s+из\s+смс|код\s+доступа|(?:ваш|твой)\s+код(?:\s+(?:подтверждения|безопасности|доступа|авторизации))?|verification\s*code|security\s*code|auth\s*code|passcode|one[\s-]*time\s*(?:code|password)|your\s+(?:verification\s+|security\s+|auth\s+|one[\s-]*time\s+)?code|смс[\s-]*код|сіздің\s+(?:растау\s+)?код(?:ы(?:ңыз|ң|м)?)?|растау\s*коды(?:ңыз|ң|м)?|бір\s*реттік\s*код(?:ы(?:ңыз|ң|м)?)?|никому\s*не\s*сообщайте|do\s+not\s+share|ешкімге\s+айтпаңыз)"""
+
+    internal const val BARE_OTP_KEYWORD_PATTERN =
+        """(?:код|code|pin|пин|растау\s*коды(?:ңыз|ң|м)?)"""
+
+    private const val BARE_OTP_WITH_DIGITS_PATTERN =
+        """(?:${WB_START}${BARE_OTP_KEYWORD_PATTERN}${WB_END}[:=\-#№/(\[)\]«»"'—– \t]+\d{4,8}${WB_END}(?!\s*(?:₸|\$|€|₽|£|kzt|usd|eur|rub|gbp|тг|тенге|теңге)${WB_END})|(?<!\d[-./])${WB_START}\d{4,8}(?!\s*(?:₸|\$|€|₽|£|kzt|usd|eur|rub|gbp|тг|тенге|теңге)${WB_END})${WB_END}(?:[ \t]*[)\]»"'])?[ \t]*(?:[—\-–:(/][ \t]*)?(?:(?:is|was|are|это|бұл)[ \t]+)?${WB_START}${BARE_OTP_KEYWORD_PATTERN}${WB_END})"""
+
+    internal val OTP_REGEX = Regex(
+        pattern = """(?iu)(?:${WB_START}${OTP_KEYWORD_PATTERN}${WB_END}|${BARE_OTP_WITH_DIGITS_PATTERN})"""
+    )
+    private val STANDALONE_CODE_ONLY_REGEX = Regex("""^\s*\d{4,6}\s*$""")
+
+    private val GREETING_ONLY_REGEX = Regex(
+        pattern = """(?iu)^\s*(?:привет|здравствуй(?:те)?|добрый\s+(?:день|вечер|утро)|доброе\s+утро|салем|сәлем|hello|hi|hey|good\s+(?:morning|afternoon|evening)|как\s+дела|кто\s+ты|что\s+ты\s+умеешь|спасибо|рахмет|thanks?|thank\s+you|пока|bye|ок|ok)\s*[!?.]*\s*$"""
+    )
+
+    private val NEGATED_USER_COMMAND_REGEX = Regex(
+        pattern = """(?iu)${WB_START}(?:не\s+(?:надо\s+|нужно\s+|стоит\s+)?(?:добавля(?:й(?:те)?|ть)|записыва(?:й(?:те)?|ть)|вноси(?:те)?|создава(?:й(?:те)?|ть)|удаля(?:й(?:те)?|ть)|убира(?:й(?:те)?|ть)|меня(?:й(?:те)?|ть)|изменя(?:й(?:те)?|ть)|обновля(?:й(?:те)?|ть)|поправля(?:й(?:те)?|ть)|сохраня(?:й(?:те)?|ть)|добав(?:ь(?:те)?|ить)|запиш(?:и(?:те)?|ать)|удал(?:и(?:те)?|ить)|измен(?:и(?:те)?|ить)|обнов(?:и(?:те)?|ить)|сохран(?:и(?:те)?|ить))|(?:don't|do\s+not|never)\s+(?:add|log|record|create|delete|remove|update|edit|change|save)|қоспа(?:ңыз)?|жазба(?:ңыз)?|өшірме(?:ңіз)?|өзгертпе(?:ңіз)?|сақтама(?:ңыз)?)${WB_END}"""
+    )
+
+    private val QUESTION_START_REGEX = Regex(
+        pattern = """(?iu)^\s*(?:(?:а|ну|и|но|кстати|hey|so|and|but|ал)[,\s]+)?(?:сколько|какой|какая|какие|каков|покажи|выведи|расскажи|подскажи|проанализируй|была\s+ли|есть\s+ли|хватит\s+ли|можно\s+ли|где|когда|почему|зачем|how\s+much|how\s+many|what\s+(?:is|are|was|were)|show(?:\s+me)?|list|tell\s+me|analyze|did\s+i|can\s+i|қанша|қалай|көрсет|бар\s+ма)${WB_END}"""
+    )
+
+    private val INTERROGATIVE_PHRASE_REGEX = Regex(
+        pattern = """(?iu)${WB_START}(?:сколько(?:\s+(?:я|мы|ты|вы|он|она|они|всего|уже|потратил\p{L}*|ушло|осталось|стоит|было))?|how\s+much|how\s+many|what\s+(?:is|are|was|were)\s+(?:my|the|total|spent|balance|limit)|did\s+i\s+spend|can\s+i\s+afford|қанша(?:\s+(?:жұмсадым|қалды|бар|болды))?|покажи|выведи|расскажи|подскажи|проанализируй|была\s+ли|есть\s+ли|хватит\s+ли|можно\s+ли|бар\s+ма)${WB_END}"""
+    )
+
+    private val COMMAND_MUTATION_VERB_REGEX = Regex(
+        pattern = """(?iu)${WB_START}(?:добавь(?:те)?|добавишь|добавить|запиши(?:те)?|записать|внеси(?:те)?|внести|создай(?:те)?|создать|удали(?:те)?|удалить|убери(?:те)?|убрать|измени(?:те)?|изменить|обнови(?:те)?|обновить|поправь(?:те)?|поправить|add|log|record|create|delete|remove|update|edit|қос|жаз|өшір|өзгерт)${WB_END}"""
+    )
+
+    private val REPORTED_PAYMENT_VERB_REGEX = Regex(
+        pattern = """(?iu)${WB_START}(?:потратил[аи]?|купил[аи]?|оплатил[аи]?|заплатил[аи]?|перев[её]л[аи]?|получил[аи]?|заработал[аи]?|пополнил[аи]?|списали|spent|paid|bought|earned|received|жұмсадым|төледім|алдым)${WB_END}"""
+    )
+
+    private val PAYMENT_CONTEXT_REGEX = Regex(
+        pattern = """(?iu)(?:₸|\$|€|₽|${WB_START}(?:kzt|тг|тенге|usd|eur|rub|руб|доллар(?:ов|а)?|евро|кофе|такси|обед|ужин|завтрак|продукты|магазин[еа]?|аптек[аеу]|чек|покупк[аиуе]|расход[ыа]?|доход[ыа]?|перевод[ыа]?|оплат[ауеы]|зарплат[ауы]|аванс|подписк[ауи]|долг[аи]?|coffee|lunch|dinner|taxi|groceries|payment|expense|income|transfer|salary)${WB_END})"""
+    )
+
+    private val NON_PAYMENT_UNIT_REGEX = Regex(
+        pattern = """(?iu)${WB_START}\d+(?:[.,]\d+)?\s*(?:час(?:а|ов)?|ч\.?|мин(?:ут[ы]?)?|сек(?:унд[ы]?)?|км|метр(?:ов|а)?|м|кг|грамм(?:ов)?|литр(?:ов|а)?|штук[аи]?|шт\.?|дн(?:ей|я)|недел[ьи]|месяц(?:а|ев)?|год(?:а|ов)?|лет|hours?|hrs?|mins?|minutes?|secs?|km|meters?|kg|liters?|days?|weeks?|years?|сағат|шақырым)${WB_END}"""
+    )
+
+    private val CLAUSE_SPLIT_REGEX = Regex(
+        pattern = """(?iu)(?:[.!?\n;]+|\s*[—–]\s+|,\s*(?:но|однако|хотя|зато|а\s+не|а\s+в|but|however|although|yet|though|бірақ|алайда|дегенмен)${WB_END}|\s+(?:но|однако|but|however|бірақ|алайда)${WB_END})"""
+    )
+
+    private val STATE_CHANGE_CLAIM_REGEX = Regex(
+        pattern = """(?iu)${WB_START}(?:добавил[аи]?|добавлен[аоы]?|сохранил[аи]?|сохран[её]н[аоы]?|удалил[аи]?|удал[её]н[аоы]?|изменил[аи]?|измен[её]н[аоы]?|обновил[аи]?|обновл[её]н[аоы]?|записал[аи]?|записан[аоы]?|вн[её]с(?:ла|ли)?|внес[её]н[аоы]?|провел[аи]?|провед[её]н[аоы]?|создал[аи]?|создан[аоы]?|убрал[аи]?|убран[аоы]?|исправил[аи]?|исправлен[аоы]?|поправил[аи]?|поправлен[аоы]?|зафиксировал[аи]?|зафиксирован[аоы]?|қосылды|қостым|сақталды|сақтадым|өшірілді|өшірдім|өзгертілді|жаңартылды|added|saved|recorded|logged|deleted|removed|updated|modified|changed|created)${WB_END}"""
+    )
+
+    private val NEGATED_CLAIM_REGEX = Regex(
+        pattern = """(?iu)${WB_START}(?:не|нет|без|нельзя|не\s+могу|не\s+удалось|не\s+была?|не\s+было|не\s+будет|ожидает|требует|подтвердите|чтобы|not|didn't|did\s+not|haven't|have\s+not|cannot|can't|won't|will\s+not|without|pending|awaiting|to)\s+(?:была?\s+|было?\s+|будет\s+|have\s+|been\s+|was\s+|were\s+)?(?:добав|сохран|удал|измен|обнов|запис|внес|провед|созда|убр|исправ|поправ|зафикс|қос|сақт|өшір|өзгерт|жаңарт|add|sav|record|log|delet|remov|updat|modif|chang|creat)"""
+    )
+
+    private val POST_VERB_NEGATED_CLAIM_REGEX = Regex(
+        pattern = """(?iu)${WB_START}(?:(?:добав|сохран|удал|измен|обнов|запис|внес|провед|созда|убр|исправ|поправ|зафикс)\p{L}*\s+не\s+(?:была?|было|были|будет|будут|может|стала?)|(?:қосыл|сақтал|өшіріл|өзгертіл|жаңартыл|қос|сақта|өшір|өзгерт|жаңарт)\p{L}*\s+(?:жоқ|емес))${WB_END}"""
+    )
+
+    private val MERCHANT_WORD_REGEX = Regex("""(?iu)[a-zа-яёәіңғүұқөһ]{2,}""")
+
+    private val FINANCE_OBJECT_OR_COMPLETION_REGEX = Regex(
+        pattern = """(?iu)(?:транзакц|операц|запис|расход|доход|платеж|платёж|покупк|перевод|баланс|счет|счёт|бюджет|долг|подписк|лимит|категор|сумм|мерчант|чек|тенге|тг|kzt|usd|eur|rub|₸|\$|€|₽|баз|готово|успешно|выполнено|сделано|transaction|expense|income|entry|record|payment|balance|budget|debt|subscription|category|amount|database|done|successfully|completed|орындалды|сәтті)"""
+    )
+
+    fun verifyToolCall(
+        userMessage: String,
+        toolName: String,
+        toolAmount: Double?,
+        isPaymentIntent: Boolean? = null
+    ): FactCheckResult {
+        val normalizedTool = toolName.trim().lowercase()
+        val isMutatingTool = normalizedTool in MUTATING_TOOLS
+        val extractedAmounts = extractAmounts(userMessage)
+        val violations = linkedSetOf<FactViolation>()
+        val reasons = mutableListOf<String>()
+
+        val resolvedPaymentIntent = isPaymentIntent ?: isPaymentOrMutationIntent(userMessage)
+
+        if (isMutatingTool && !resolvedPaymentIntent) {
+            violations += FactViolation.NOT_A_PAYMENT
+            reasons += "Сообщение не является запросом на платёж или операцию"
+        }
+
+        if (isMutatingTool) {
+            if (toolAmount != null) {
+                if (!toolAmount.isFinite() ||
+                    toolAmount <= 0.0 ||
+                    toolAmount > MAX_REASONABLE_AMOUNT ||
+                    !containsMatchingAmount(extractedAmounts, toolAmount)
+                ) {
+                    violations += FactViolation.AMOUNT_NOT_IN_MESSAGE
+                    reasons += "Сумма $toolAmount отсутствует в сообщении пользователя"
+                }
+            } else if (normalizedTool == "add_transaction" || normalizedTool == "add_transactions") {
+                violations += FactViolation.AMOUNT_NOT_IN_MESSAGE
+                reasons += "Для создания транзакции требуется сумма из сообщения"
+            }
+        } else if (toolAmount != null && !containsMatchingAmount(extractedAmounts, toolAmount)) {
+            violations += FactViolation.AMOUNT_NOT_IN_MESSAGE
+            reasons += "Сумма $toolAmount отсутствует в сообщении пользователя"
+        }
+
+        return FactCheckResult(
+            isValid = violations.isEmpty(),
+            violations = violations,
+            extractedAmounts = extractedAmounts,
+            reason = reasons.takeIf { it.isNotEmpty() }?.joinToString("; ")
+        )
+    }
+
+    fun claimsAChange(
+        assistantReply: String,
+        executedMutationCount: Int,
+        turnExecutedMutation: Boolean? = null,
+    ): Boolean {
+        val allowed = turnExecutedMutation ?: (executedMutationCount > 0)
+        if (allowed || assistantReply.isBlank()) {
+            return false
+        }
+        val clauses = assistantReply.split(CLAUSE_SPLIT_REGEX)
+        for (rawClause in clauses) {
+            val clause = rawClause.trim()
+            if (clause.isEmpty()) continue
+            if (!STATE_CHANGE_CLAIM_REGEX.containsMatchIn(clause)) continue
+            if (NEGATED_CLAIM_REGEX.containsMatchIn(clause) || POST_VERB_NEGATED_CLAIM_REGEX.containsMatchIn(clause)) {
+                continue
+            }
+
+            val wordCount = clause.split(Regex("""\s+""")).count { it.isNotBlank() }
+            if (FINANCE_OBJECT_OR_COMPLETION_REGEX.containsMatchIn(clause) || wordCount <= 6) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun verifyAssistantReply(
+        assistantReply: String,
+        executedMutationCount: Int,
+        turnExecutedMutation: Boolean? = null,
+    ): FactCheckResult {
+        val hallucinated = claimsAChange(assistantReply, executedMutationCount, turnExecutedMutation)
+        return if (hallucinated) {
+            FactCheckResult(
+                isValid = false,
+                violations = setOf(FactViolation.UNAPPROVED_STATE_CHANGE_CLAIM),
+                reason = "Модель заявила об изменении данных без подтверждённой мутации"
+            )
+        } else {
+            FactCheckResult(isValid = true)
+        }
+    }
+
+    fun isPaymentOrMutationIntent(userMessage: String): Boolean {
+        val trimmed = userMessage.trim()
+        if (trimmed.isEmpty()) return false
+        if (OTP_REGEX.containsMatchIn(trimmed)) return false
+        if (STANDALONE_CODE_ONLY_REGEX.matches(trimmed)) return false
+        if (GREETING_ONLY_REGEX.matches(trimmed)) return false
+        if (NEGATED_USER_COMMAND_REGEX.containsMatchIn(trimmed)) return false
+
+        val hasCommandVerb = COMMAND_MUTATION_VERB_REGEX.containsMatchIn(trimmed)
+        val hasReportedVerb = REPORTED_PAYMENT_VERB_REGEX.containsMatchIn(trimmed)
+        val hasMutationVerb = hasCommandVerb || hasReportedVerb
+        val isQuestion = trimmed.contains('?') ||
+            QUESTION_START_REGEX.containsMatchIn(trimmed) ||
+            INTERROGATIVE_PHRASE_REGEX.containsMatchIn(trimmed)
+        if (isQuestion && !hasCommandVerb) {
+            return false
+        }
+
+        val hasPaymentContext = PAYMENT_CONTEXT_REGEX.containsMatchIn(trimmed)
+        if (NON_PAYMENT_UNIT_REGEX.containsMatchIn(trimmed) && !hasMutationVerb && !hasPaymentContext) {
+            return false
+        }
+
+        if (hasMutationVerb || hasPaymentContext) {
+            return true
+        }
+
+        val extracted = extractAmounts(trimmed)
+        if (extracted.isNotEmpty()) {
+            return MERCHANT_WORD_REGEX.containsMatchIn(trimmed)
+        }
+
+        return false
+    }
+
+    fun extractAmounts(message: String): List<Double> {
+        if (message.isBlank()) return emptyList()
+        var cleaned = PAN_REGEX.replace(message, " ")
+        cleaned = MASKED_CARD_REGEX.replace(cleaned, " ")
+        cleaned = DATE_REGEX.replace(cleaned, " ")
+        cleaned = TIME_REGEX.replace(cleaned, " ")
+
+        val results = mutableListOf<Double>()
+        for (match in AMOUNT_TOKEN_REGEX.findAll(cleaned)) {
+            if (match.groupValues[1].isNotEmpty()) continue
+            val rawNumber = match.groupValues[2]
+            val suffix = match.groupValues.getOrNull(3)?.lowercase()?.trim().orEmpty()
+            val baseValue = parseNormalizedNumber(rawNumber) ?: continue
+            val multiplier = when {
+                suffix == "к" || suffix == "k" || suffix.startsWith("тыс") || suffix == "мың" -> 1_000.0
+                suffix == "m" || suffix == "м" || suffix.startsWith("млн") || suffix.startsWith("миллион") -> 1_000_000.0
+                else -> 1.0
+            }
+            val finalValue = baseValue * multiplier
+            if (finalValue.isFinite() && finalValue <= MAX_REASONABLE_AMOUNT) {
+                results += finalValue
+            }
+        }
+        return results
+    }
+
+    private fun parseNormalizedNumber(raw: String): Double? {
+        val noSpaces = raw.replace(Regex("""[\s\u00A0\u202F]+"""), "")
+        if (noSpaces.isEmpty()) return null
+
+        val lastComma = noSpaces.lastIndexOf(',')
+        val lastDot = noSpaces.lastIndexOf('.')
+
+        val normalized = when {
+            lastComma >= 0 && lastDot >= 0 -> {
+                if (lastComma > lastDot) {
+                    // Format like 1.000,50 -> dots are thousands, comma is decimal
+                    noSpaces.replace(".", "").replace(',', '.')
+                } else {
+                    // Format like 1,000.50 -> commas are thousands, dot is decimal
+                    noSpaces.replace(",", "")
+                }
+            }
+            lastComma >= 0 -> {
+                val afterComma = noSpaces.substring(lastComma + 1)
+                if (afterComma.length == 3 && noSpaces.substring(0, lastComma).all { it.isDigit() || it == ',' }) {
+                    // Format like 1,000 or 12,500
+                    noSpaces.replace(",", "")
+                } else {
+                    noSpaces.replace(',', '.')
+                }
+            }
+            lastDot >= 0 -> {
+                val dotCount = noSpaces.count { it == '.' }
+                val afterDot = noSpaces.substring(lastDot + 1)
+                if (dotCount > 1 || (afterDot.length == 3 && noSpaces.substring(0, lastDot).all { it.isDigit() || it == '.' })) {
+                    // Format like 1.000.000 or 1.000
+                    noSpaces.replace(".", "")
+                } else {
+                    noSpaces
+                }
+            }
+            else -> noSpaces
+        }
+
+        return normalized.toDoubleOrNull()
+    }
+
+    private fun containsMatchingAmount(candidates: List<Double>, target: Double): Boolean {
+        val tolerance = maxOf(0.01, abs(target) * 1e-6)
+        return candidates.any { abs(it - target) <= tolerance }
+    }
+}

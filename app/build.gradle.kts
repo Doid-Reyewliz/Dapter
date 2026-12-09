@@ -58,6 +58,9 @@ android {
     compose = true
     buildConfig = true
   }
+  androidResources {
+    noCompress += listOf("litertlm", "bin")
+  }
   testOptions { 
     unitTests { 
       isIncludeAndroidResources = true
@@ -242,6 +245,7 @@ dependencies {
   implementation(libs.mlkit.text.recognition)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.litertlm.android)
   implementation("com.tom-roush:pdfbox-android:2.0.27.0")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

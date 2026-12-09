@@ -82,7 +82,8 @@ enum class NavTab(val title: String, val icon: String) {
     DEBTS("Debts", "handshake"),
     RECEIPT_SCANNER("Receipt Scanner", "document_scanner"),
     ADD_TRANSACTION("Add Transaction", "add"),
-    MONTHLY_RECAP("Monthly Recap", "auto_awesome")
+    MONTHLY_RECAP("Monthly Recap", "auto_awesome"),
+    AI_CHAT("AI Assistant", "auto_awesome")
 }
 
 enum class DateRangeFilter(val displayName: String) {
@@ -1031,6 +1032,8 @@ class MainViewModel(
 
     fun openMonthlyRecap() = selectTab(NavTab.MONTHLY_RECAP)
 
+    fun openAiChat() = selectTab(NavTab.AI_CHAT)
+
     fun openTransactionDetail(tx: Transaction) {
         _uiState.update {
             it.copy(
@@ -1047,6 +1050,7 @@ class MainViewModel(
             current.selectedDetailTransaction != null -> selectDetailTransaction(null)
             current.currentTab == NavTab.ADD_TRANSACTION ||
                 current.currentTab == NavTab.MONTHLY_RECAP ||
+                current.currentTab == NavTab.AI_CHAT ||
                 current.currentTab == NavTab.SETTINGS -> selectTab(current.previousTab)
             current.currentTab in listOf(
                 NavTab.CATEGORIES,
