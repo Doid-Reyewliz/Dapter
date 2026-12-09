@@ -1,13 +1,15 @@
 package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,19 +22,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Category
-import java.util.Locale
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,24 +43,35 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import app.dapter.finance.presentation.localization.LocalAppStrings
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.MonthlyComparisonData
-import app.dapter.finance.ui.theme.ExpenseRose
+import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.HeroCardShape
+import app.dapter.finance.ui.theme.PillShape
+import app.dapter.finance.ui.theme.SubCardShape
 import app.dapter.finance.ui.theme.expenseColor
-import app.dapter.finance.ui.theme.IncomeEmerald
 import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.tabularMoney
+import java.util.Locale
 
 @Composable
 fun MonthlyComparisonBarChartCard(
@@ -111,18 +122,22 @@ fun MonthlyComparisonBarChartCard(
         } else null
     }
 
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val expenseInk = MaterialTheme.expenseColor
+    val incomeInk = MaterialTheme.incomeColor
+
     BentoCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("monthly_comparison_card"),
-        cornerSize = 28.dp,
+        shape = HeroCardShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             // Header: Title, Overline, and 6-Month Average Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -132,19 +147,23 @@ fun MonthlyComparisonBarChartCard(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.2.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = strings.categoryBreakdown,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 // 6-Month Monthly Average Badge
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = SubCardShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     contentColor = MaterialTheme.colorScheme.primary
                 ) {
@@ -155,11 +174,12 @@ fun MonthlyComparisonBarChartCard(
                         Text(
                             text = strings.avgLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                         AnimatedKztAmount(
                             amount = averageMonthlyExpense,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -170,18 +190,19 @@ fun MonthlyComparisonBarChartCard(
 
             // Trend Delta Banner
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+                shape = SubCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         val trendIcon = when {
                             momDeltaPercentage == null -> Icons.AutoMirrored.Rounded.TrendingFlat
@@ -191,8 +212,8 @@ fun MonthlyComparisonBarChartCard(
                         }
                         val trendColor = when {
                             momDeltaPercentage == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                            momDeltaPercentage > 2.0 -> MaterialTheme.expenseColor
-                            momDeltaPercentage < -2.0 -> MaterialTheme.incomeColor
+                            momDeltaPercentage > 2.0 -> expenseInk
+                            momDeltaPercentage < -2.0 -> incomeInk
                             else -> MaterialTheme.colorScheme.primary
                         }
 
@@ -209,15 +230,19 @@ fun MonthlyComparisonBarChartCard(
                                 momDeltaPercentage > 0 -> "+${momDeltaPercentage.toInt()}% vs ${prevMonth?.monthLabel}"
                                 else -> "${momDeltaPercentage.toInt()}% vs ${prevMonth?.monthLabel}"
                             },
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = trendColor
+                            style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
+                            color = trendColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Text(
                         text = "${strings.totalLabel}: ${formatKzt(total6MonthExpense)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -225,16 +250,33 @@ fun MonthlyComparisonBarChartCard(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Interactive Tooltip Callout anchored to the selected bar
+            val tooltipEnter = if (animatorsEnabled) {
+                fadeIn(ExpressiveMotionTokens.fastEffects()) + slideInVertically(
+                    animationSpec = ExpressiveMotionTokens.defaultSpatial(),
+                    initialOffsetY = { 10 }
+                )
+            } else {
+                EnterTransition.None
+            }
+            val tooltipExit = if (animatorsEnabled) {
+                fadeOut(ExpressiveMotionTokens.fastEffects()) + slideOutVertically(
+                    animationSpec = ExpressiveMotionTokens.fastSpatial(),
+                    targetOffsetY = { 10 }
+                )
+            } else {
+                ExitTransition.None
+            }
+
             AnimatedVisibility(
                 visible = selectedMonth != null,
-                enter = fadeIn() + androidx.compose.animation.slideInVertically(initialOffsetY = { 10 }),
-                exit = fadeOut() + androidx.compose.animation.slideOutVertically(targetOffsetY = { 10 })
+                enter = tooltipEnter,
+                exit = tooltipExit
             ) {
                 selectedMonth?.let { month ->
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = CardShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 12.dp)
@@ -244,29 +286,32 @@ fun MonthlyComparisonBarChartCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = "${month.monthLabel} ${month.year}",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     if (month.isCurrentMonth) {
                                         Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                            shape = ChipShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                         ) {
                                             Text(
                                                 text = strings.currentMonthLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                style = MaterialTheme.typography.labelSmallEmphasized.copy(fontSize = 9.sp),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -277,23 +322,27 @@ fun MonthlyComparisonBarChartCard(
                                     } else {
                                         "${if (month.topCategoryName != null) strings.localizeCategory(month.topCategoryName) else "-"} • ${month.transactionCount} ${strings.entriesLabel}"
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = formatKzt(month.expense),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = ExpenseRose
+                                    style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                    color = expenseInk,
+                                    maxLines = 1
                                 )
                                 if (momDeltaPercentage != null) {
                                     val isUp = momDeltaPercentage >= 0.0
                                     Text(
                                         text = "${if (isUp) "▲ +" else "▼ "}${String.format(Locale.US, "%.1f", momDeltaPercentage)}% MoM",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isUp) ExpenseRose else IncomeEmerald
+                                        style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                        color = if (isUp) expenseInk else incomeInk,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -303,7 +352,7 @@ fun MonthlyComparisonBarChartCard(
             }
 
             // Bar Chart Canvas Area with Average Guideline
-            val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            val outlineColor = MaterialTheme.colorScheme.outlineVariant
             val avgRatio = if (maxExpense > 0) (averageMonthlyExpense / maxExpense).toFloat().coerceIn(0f, 1f) else 0f
 
             BoxWithConstraints(
@@ -334,15 +383,16 @@ fun MonthlyComparisonBarChartCard(
                             .padding(top = labelYOffset.coerceAtLeast(0.dp))
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = ChipShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier.padding(end = 4.dp)
                         ) {
                             Text(
                                 text = strings.avgLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmallEmphasized.copy(fontSize = 9.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                maxLines = 1
                             )
                         }
                     }
@@ -362,12 +412,9 @@ fun MonthlyComparisonBarChartCard(
                         // Minimum height representation so even 0-expense months have an interactable base
                         val targetRatio = rawRatio.coerceIn(0.04f, 1.0f)
 
-                        val animatedRatio by animateFloatAsState(
+                        val animatedRatioState = animateFloatAsState(
                             targetValue = targetRatio,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessLow
-                            ),
+                            animationSpec = ExpressiveMotionTokens.effectsSpring(),
                             label = "bar_height_${monthItem.monthKey}"
                         )
 
@@ -376,6 +423,7 @@ fun MonthlyComparisonBarChartCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
+                                .heightIn(min = 48.dp)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = ripple(bounded = false, radius = 24.dp),
@@ -399,17 +447,15 @@ fun MonthlyComparisonBarChartCard(
                             ) {
                                 if (isSelected) {
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = ChipShape,
                                         color = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     ) {
                                         Text(
                                             text = formatKztCompact(monthItem.expense),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.ExtraBold
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                            style = MaterialTheme.typography.labelSmallEmphasized.copy(fontSize = 9.sp).tabularMoney(),
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -424,16 +470,16 @@ fun MonthlyComparisonBarChartCard(
                                     .weight(1f),
                                 contentAlignment = Alignment.BottomCenter
                             ) {
-                                // Background pill track
+                                // Background pill track (solid tonal)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                                        .clip(DapterShapes.small)
                                         .background(
                                             if (isSelected) {
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                                MaterialTheme.colorScheme.primaryContainer
                                             } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
+                                                MaterialTheme.colorScheme.surfaceContainerHighest
                                             }
                                         )
                                 )
@@ -441,26 +487,45 @@ fun MonthlyComparisonBarChartCard(
                                 // Filled Bar
                                 val barColor = when {
                                     isSelected -> MaterialTheme.colorScheme.primary
-                                    isCurrent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-                                    monthItem.expense > averageMonthlyExpense -> ExpenseRose.copy(alpha = 0.75f)
-                                    else -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+                                    isCurrent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                                    monthItem.expense > averageMonthlyExpense -> expenseInk.copy(alpha = 0.8f)
+                                    else -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
                                 }
 
+                                val selectedBorderColor = MaterialTheme.colorScheme.onPrimary
+                                val barPath = remember { Path() }
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .fillMaxHeight(animatedRatio)
-                                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                        .background(barColor)
-                                        .then(
-                                            if (isSelected) {
-                                                Modifier.border(
-                                                    width = 1.5.dp,
-                                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f),
-                                                    shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
+                                        .fillMaxSize()
+                                        .drawBehind {
+                                            val ratio = animatedRatioState.value.coerceIn(0f, 1.0f)
+                                            val barHeight = (size.height * ratio).coerceIn(0f, size.height)
+                                            if (barHeight > 0.5f) {
+                                                val topRadius = minOf(8.dp.toPx(), barHeight / 2f)
+                                                val bottomRadius = minOf(3.dp.toPx(), barHeight / 2f)
+                                                barPath.reset()
+                                                barPath.addRoundRect(
+                                                    RoundRect(
+                                                        left = 0f,
+                                                        top = size.height - barHeight,
+                                                        right = size.width,
+                                                        bottom = size.height,
+                                                        topLeftCornerRadius = CornerRadius(topRadius, topRadius),
+                                                        topRightCornerRadius = CornerRadius(topRadius, topRadius),
+                                                        bottomLeftCornerRadius = CornerRadius(bottomRadius, bottomRadius),
+                                                        bottomRightCornerRadius = CornerRadius(bottomRadius, bottomRadius)
+                                                    )
                                                 )
-                                            } else Modifier
-                                        )
+                                                drawPath(path = barPath, color = barColor)
+                                                if (isSelected) {
+                                                    drawPath(
+                                                        path = barPath,
+                                                        color = selectedBorderColor,
+                                                        style = Stroke(width = 1.5.dp.toPx())
+                                                    )
+                                                }
+                                            }
+                                        }
                                 )
                             }
 
@@ -479,7 +544,8 @@ fun MonthlyComparisonBarChartCard(
                                     MaterialTheme.colorScheme.onSurface
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                },
+                                maxLines = 1
                             )
 
                             // Current Month Pill Indicator
@@ -488,7 +554,7 @@ fun MonthlyComparisonBarChartCard(
                                     modifier = Modifier
                                         .padding(top = 2.dp)
                                         .size(4.dp)
-                                        .clip(CircleShape)
+                                        .clip(PillShape)
                                         .background(MaterialTheme.colorScheme.primary)
                                 )
                             } else {
@@ -504,30 +570,31 @@ fun MonthlyComparisonBarChartCard(
             // Selected Month Detailed Inspection Card
             selectedMonth?.let { month ->
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = DapterShapes.largeIncreased,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.BarChart,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -535,23 +602,24 @@ fun MonthlyComparisonBarChartCard(
 
                                 Text(
                                     text = "${month.monthLabel} ${month.year}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
 
                                 if (month.isCurrentMonth) {
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = ChipShape,
                                         color = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     ) {
                                         Text(
                                             text = strings.activeLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            style = MaterialTheme.typography.labelSmallEmphasized.copy(fontSize = 9.sp),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -559,8 +627,9 @@ fun MonthlyComparisonBarChartCard(
 
                             Text(
                                 text = formatKzt(month.expense),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (month.expense > 0) ExpenseRose else MaterialTheme.colorScheme.onSurface
+                                style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                                color = if (month.expense > 0) expenseInk else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
                             )
                         }
 
@@ -573,8 +642,8 @@ fun MonthlyComparisonBarChartCard(
                         ) {
                             // Top Category Pill
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
+                                shape = SubCardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
@@ -591,23 +660,26 @@ fun MonthlyComparisonBarChartCard(
                                         Text(
                                             text = strings.topExpense,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = if (month.topCategoryName != null) strings.localizeCategory(month.topCategoryName) else "-",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        style = MaterialTheme.typography.bodySmallEmphasized,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
 
                             // Transactions Count Pill
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
+                                shape = SubCardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier.weight(0.9f)
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
@@ -624,14 +696,18 @@ fun MonthlyComparisonBarChartCard(
                                         Text(
                                             text = strings.entriesLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "${month.transactionCount} ${strings.entriesLabel}",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        style = MaterialTheme.typography.bodySmallEmphasized.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -642,22 +718,25 @@ fun MonthlyComparisonBarChartCard(
                             } else 0.0
 
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
+                                shape = SubCardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier.weight(1.1f)
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text(
                                         text = strings.vsSixMoAvg,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    val vsAvgColor = if (vsAvgPct > 5.0) ExpenseRose else if (vsAvgPct < -5.0) IncomeEmerald else MaterialTheme.colorScheme.primary
+                                    val vsAvgColor = if (vsAvgPct > 5.0) expenseInk else if (vsAvgPct < -5.0) incomeInk else MaterialTheme.colorScheme.primary
                                     Text(
                                         text = if (vsAvgPct > 0) "+${vsAvgPct.toInt()}%" else "${vsAvgPct.toInt()}%",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                        color = vsAvgColor
+                                        style = MaterialTheme.typography.bodySmallEmphasized.tabularMoney(),
+                                        color = vsAvgColor,
+                                        maxLines = 1
                                     )
                                 }
                             }

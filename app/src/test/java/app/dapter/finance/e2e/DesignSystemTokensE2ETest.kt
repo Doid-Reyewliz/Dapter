@@ -1,12 +1,15 @@
 package app.dapter.finance.e2e
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.ui.theme.DapterBlue
 import app.dapter.finance.ui.theme.DapterCyan
 import app.dapter.finance.ui.theme.DapterIceBlue
 import app.dapter.finance.ui.theme.DapterIris
+import app.dapter.finance.ui.theme.DapterShapes
 import app.dapter.finance.ui.theme.DapterViolet
 import app.dapter.finance.ui.theme.DeepNavyDark
 import app.dapter.finance.ui.theme.FrostBg
@@ -18,6 +21,7 @@ import app.dapter.finance.ui.theme.FrostSurfaceContainerLow
 import app.dapter.finance.ui.theme.FrostSurfaceContainerLowest
 import app.dapter.finance.ui.theme.LightMint
 import app.dapter.finance.ui.theme.LuminousIceBlue
+import app.dapter.finance.ui.theme.M3ExpressiveShapes
 import app.dapter.finance.ui.theme.ObsidianBg
 import app.dapter.finance.ui.theme.ObsidianSurface
 import app.dapter.finance.ui.theme.ObsidianSurfaceContainer
@@ -32,6 +36,7 @@ import app.dapter.finance.ui.theme.OnPrimaryLight
 import app.dapter.finance.ui.theme.PrimaryContainerLight
 import app.dapter.finance.ui.theme.PrimaryLight
 import app.dapter.finance.ui.theme.SoftPeach
+import app.dapter.finance.ui.theme.Typography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -46,13 +51,21 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /**
- * Comprehensive opaque-box E2E test suite for Requirement R3:
- * Visual Design System Restoration, Clean Solid Surface Hygiene,
- * DapterBlue Brand Palette Retention & Contrast Compliance across Tiers 1-4.
+ * Comprehensive opaque-box E2E test suite for Material 3 Expressive Design System:
+ * Pure Solid Tonal Surface Hygiene, DapterBlue Electric-Cobalt Identity,
+ * 30-Style Typography, 8-Token Shapes, MaterialShapes, and WCAG AA/AAA Contrast Compliance.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DesignSystemTokensE2ETest {
+
+    private fun resolveModuleFile(relFromApp: String): File {
+        val fromApp = File(relFromApp)
+        if (fromApp.exists()) return fromApp
+        val fromRoot = File("app/$relFromApp")
+        if (fromRoot.exists()) return fromRoot
+        return fromApp
+    }
 
     // =========================================================================
     // WCAG Contrast Calculation Helpers (Opaque-box standard mathematical formulas)
@@ -83,7 +96,6 @@ class DesignSystemTokensE2ETest {
 
     @Test
     fun testDesign_dapterBlueCoreBrandToken() {
-        // DapterBlue must equal Color(0xFF3B76EF) as defined in PROJECT.md and Color.kt
         assertEquals("DapterBlue core token must be #3B76EF", Color(0xFF3B76EF), DapterBlue)
     }
 
@@ -105,34 +117,90 @@ class DesignSystemTokensE2ETest {
 
     @Test
     fun testDesign_absenceOfAtmosphericGlowMesh() {
-        val mainActivityFile = File("app/src/main/java/app/dapter/finance/MainActivity.kt")
-        if (mainActivityFile.exists()) {
-            val content = mainActivityFile.readText()
-            assertFalse(
-                "MainActivity must NOT contain .atmosphericBackgroundGlow modifier",
-                content.contains(".atmosphericBackgroundGlow")
-            )
-        }
+        // Verify M1/M2 Pure Tonal Surface policy in ui/theme/AtmosphericBackground.kt and MainActivity.kt
+        val bgFile = resolveModuleFile("src/main/java/app/dapter/finance/ui/theme/AtmosphericBackground.kt")
+        assertTrue("AtmosphericBackground.kt must exist", bgFile.exists())
+        val content = bgFile.readText()
+        assertFalse(
+            "AtmosphericBackground.kt must NOT render radialGradient glow orbs",
+            content.contains("radialGradient")
+        )
+        assertFalse(
+            "AtmosphericBackground.kt must NOT use drawWithCache glow mesh",
+            content.contains("drawWithCache")
+        )
+
+        val mainActivityFile = resolveModuleFile("src/main/java/app/dapter/finance/MainActivity.kt")
+        assertTrue("MainActivity.kt must exist", mainActivityFile.exists())
+        val mainContent = mainActivityFile.readText()
+        assertFalse(
+            "MainActivity.kt must NOT use .atmosphericBackgroundGlow",
+            mainContent.contains(".atmosphericBackgroundGlow")
+        )
+        assertFalse(
+            "MainActivity.kt must NOT use LocalHazeState",
+            mainContent.contains("LocalHazeState")
+        )
+        assertFalse(
+            "MainActivity.kt must NOT use rememberHazeState",
+            mainContent.contains("rememberHazeState")
+        )
+        assertFalse(
+            "MainActivity.kt must NOT use .hazeSource(",
+            mainContent.contains(".hazeSource(")
+        )
     }
 
     @Test
-    fun testDesign_cleanSurfacesInRestoredComponents() {
-        val targets = listOf(
-            "app/src/main/java/app/dapter/finance/presentation/components/HomeBalanceHeroCard.kt",
-            "app/src/main/java/app/dapter/finance/presentation/components/LockScreenOverlay.kt"
-        )
-        for (path in targets) {
-            val file = File(path)
-            if (file.exists()) {
-                val content = file.readText()
-                assertFalse("File $path must not contain .glassmorphic(", content.contains(".glassmorphic("))
-            }
-        }
+    fun testDesign_cleanSurfacesInThemeFoundation() {
+        // Verify M1/M2 Pure Tonal Surface policy in ui/theme/GlassTokens.kt, Theme.kt, and HomeBalanceHeroCard.kt
+        val glassFile = resolveModuleFile("src/main/java/app/dapter/finance/ui/theme/GlassTokens.kt")
+        assertTrue("GlassTokens.kt must exist", glassFile.exists())
+        val glassContent = glassFile.readText()
+        assertFalse("GlassTokens.kt must NOT invoke hazeEffect blur", glassContent.contains(".hazeEffect("))
+        assertFalse("GlassTokens.kt must NOT retain legacy lavender 0xDFD2C2F9", glassContent.contains("0xDFD2C2F9"))
+        assertFalse("GlassTokens.kt must NOT retain legacy violet-obsidian 0xDC241C3D", glassContent.contains("0xDC241C3D"))
+        assertFalse("GlassTokens.kt must NOT retain legacy lavender dock tint 0xE8F5F2FC", glassContent.contains("0xE8F5F2FC"))
+
+        val themeFile = resolveModuleFile("src/main/java/app/dapter/finance/ui/theme/Theme.kt")
+        assertTrue("Theme.kt must exist", themeFile.exists())
+        val themeContent = themeFile.readText()
+        assertTrue("Theme.kt must wire MaterialExpressiveTheme", themeContent.contains("MaterialExpressiveTheme("))
+        assertTrue("Theme.kt must wire MotionScheme.expressive()", themeContent.contains("MotionScheme.expressive()"))
+
+        val heroFile = resolveModuleFile("src/main/java/app/dapter/finance/presentation/components/HomeBalanceHeroCard.kt")
+        assertTrue("HomeBalanceHeroCard.kt must exist", heroFile.exists())
+        val heroContent = heroFile.readText()
+        assertFalse("HomeBalanceHeroCard.kt must NOT use .glassmorphicHero", heroContent.contains(".glassmorphicHero"))
+        assertFalse("HomeBalanceHeroCard.kt must NOT use .glassmorphic(", heroContent.contains(".glassmorphic("))
+        assertFalse("HomeBalanceHeroCard.kt must NOT reference GlassTokens", heroContent.contains("GlassTokens"))
+        assertFalse("HomeBalanceHeroCard.kt must NOT use .hazeEffect(", heroContent.contains(".hazeEffect("))
+    }
+
+    @Test
+    fun testDesign_expressiveTypographyAnd8TokenShapes() {
+        assertEquals("tnum", Typography.displayLarge.fontFeatureSettings)
+        assertEquals("tnum", Typography.displayLargeEmphasized.fontFeatureSettings)
+        assertEquals("tnum", Typography.bodyMedium.fontFeatureSettings)
+        assertEquals("tnum", Typography.bodyMediumEmphasized.fontFeatureSettings)
+        assertEquals("tnum", Typography.labelLargeEmphasized.fontFeatureSettings)
+
+        assertEquals(RoundedCornerShape(4.dp), DapterShapes.extraSmall)
+        assertEquals(RoundedCornerShape(8.dp), DapterShapes.small)
+        assertEquals(RoundedCornerShape(12.dp), DapterShapes.medium)
+        assertEquals(RoundedCornerShape(16.dp), DapterShapes.large)
+        assertEquals(RoundedCornerShape(20.dp), DapterShapes.largeIncreased)
+        assertEquals(RoundedCornerShape(28.dp), DapterShapes.extraLarge)
+        assertEquals(RoundedCornerShape(32.dp), DapterShapes.extraLargeIncreased)
+        assertEquals(RoundedCornerShape(48.dp), DapterShapes.extraExtraLarge)
+
+        assertNotNull(M3ExpressiveShapes.Cookie9Sided)
+        assertNotNull(M3ExpressiveShapes.Clover4Leaf)
+        assertNotNull(M3ExpressiveShapes.Sunny)
     }
 
     @Test
     fun testDesign_tonalHierarchyLevels() {
-        // Dark Obsidian container hierarchy must monotonically increase in relative luminance
         val lumLowest = relativeLuminance(ObsidianSurfaceContainerLowest)
         val lumLow = relativeLuminance(ObsidianSurfaceContainerLow)
         val lumContainer = relativeLuminance(ObsidianSurfaceContainer)
@@ -147,8 +215,7 @@ class DesignSystemTokensE2ETest {
 
     @Test
     fun testDesign_frostTonalHierarchyLevels() {
-        // Light Frost container hierarchy must step down or vary deterministically
-        val lumLowest = relativeLuminance(FrostSurfaceContainerLowest) // White
+        val lumLowest = relativeLuminance(FrostSurfaceContainerLowest)
         val lumHighest = relativeLuminance(FrostSurfaceContainerHighest)
 
         assertTrue("Lowest container (pure white) must have higher luminance than highest container tint", lumLowest > lumHighest)
@@ -160,39 +227,33 @@ class DesignSystemTokensE2ETest {
 
     @Test
     fun testDesign_wcagContrastOnPrimaryButton() {
-        // Text on Primary action button (OnPrimaryLight white on PrimaryLight #2563EB)
         val contrast = contrastRatio(OnPrimaryLight, PrimaryLight)
         assertTrue("Primary button contrast must satisfy WCAG AA >= 4.5:1 (actual=$contrast)", contrast >= 4.5)
     }
 
     @Test
     fun testDesign_wcagContrastOnIceBlueContainer() {
-        // Text on ice-blue hero container (DeepNavyDark on PrimaryContainerLight)
         val contrast = contrastRatio(OnPrimaryContainerLight, PrimaryContainerLight)
         assertTrue("Ice-blue container contrast must satisfy WCAG AAA >= 7.0:1 (actual=$contrast)", contrast >= 7.0)
     }
 
     @Test
     fun testDesign_wcagContrastDarkSurfaceText() {
-        // Text on obsidian dark surface (LuminousIceBlue on ObsidianSurface)
         val contrast = contrastRatio(LuminousIceBlue, ObsidianSurface)
         assertTrue("Obsidian surface text contrast must satisfy WCAG AAA >= 7.0:1 (actual=$contrast)", contrast >= 7.0)
     }
 
     @Test
     fun testDesign_semanticBadgeTextContrast() {
-        // Income badge (OnMintText on LightMint)
         val incomeContrast = contrastRatio(OnMintText, LightMint)
         assertTrue("Income badge contrast must satisfy WCAG AA >= 4.5:1 (actual=$incomeContrast)", incomeContrast >= 4.5)
 
-        // Expense badge (OnPeachText on SoftPeach)
         val expenseContrast = contrastRatio(OnPeachText, SoftPeach)
         assertTrue("Expense badge contrast must satisfy WCAG AA >= 4.5:1 (actual=$expenseContrast)", expenseContrast >= 4.5)
     }
 
     @Test
     fun testDesign_alphaCompositionsSafety() {
-        // Subtle outline border strokes outlineVariant.copy(0.25f) and copy(0.5f)
         val baseColor = DapterBlue
         val halfAlpha = baseColor.copy(alpha = 0.5f)
         val quarterAlpha = baseColor.copy(alpha = 0.25f)
@@ -222,7 +283,6 @@ class DesignSystemTokensE2ETest {
 
     @Test
     fun testDesign_interactionWithRecapExportHeader() {
-        // Recap export header uses DapterBlue as the brand signature
         val headerColor = DapterBlue
         val androidHeaderInt = headerColor.toArgb()
         val expectedInt = android.graphics.Color.parseColor("#3B76EF")
@@ -231,7 +291,6 @@ class DesignSystemTokensE2ETest {
 
     @Test
     fun testDesign_interactionWithBottomNavPill() {
-        // Bottom nav pill gradient uses DapterBlue -> DapterViolet
         val startColor = DapterBlue
         val endColor = DapterViolet
 
@@ -246,20 +305,16 @@ class DesignSystemTokensE2ETest {
 
     @Test
     fun testDesign_fullDesignSystemAudit() {
-        // Complete audit of Dapter Blue design tokens:
-        // 1. Core Brand Colors
         val brandColors = listOf(DapterBlue, DapterViolet, DapterIris, DapterCyan, DapterIceBlue)
         for (c in brandColors) {
             assertEquals("All brand colors must be fully opaque", 1.0f, c.alpha, 0.001f)
         }
 
-        // 2. Canvases
         assertEquals(Color(0xFF0B0F19), ObsidianBg)
         assertEquals(Color(0xFF111827), ObsidianSurface)
         assertEquals(Color(0xFFF4F7FC), FrostBg)
         assertEquals(Color(0xFFFFFFFF), FrostSurface)
 
-        // 3. Contrast verification across all primary text/surface pairs
         assertTrue(contrastRatio(OnPrimaryLight, PrimaryLight) >= 4.5)
         assertTrue(contrastRatio(OnPrimaryContainerLight, PrimaryContainerLight) >= 7.0)
         assertTrue(contrastRatio(LuminousIceBlue, ObsidianSurface) >= 7.0)

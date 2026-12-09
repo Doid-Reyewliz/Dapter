@@ -14,7 +14,7 @@ import app.dapter.finance.R
 
 /**
  * Material 3 Expressive Typography System
- * Implements M3 Type Scales (Display, Headline, Title, Body, Label)
+ * Implements all 30 M3 Expressive Type Scales (15 baseline + 15 *Emphasized)
  * and deep typography customization for products to feel cohesive and polished.
  * Default sans-serif typography is backed by local offline Google Sans Flex.
  */
@@ -100,7 +100,6 @@ fun getFontFamilyFromChoice(choice: M3FontFamilyChoice): FontFamily {
  */
 data class M3TypographyHarmonyConfig(
     val fontFamilyChoice: M3FontFamilyChoice = M3FontFamilyChoice.GOOGLE_SANS_FLEX,
-    // Display Style (Large/Medium/Small: reserved for short important numerals or hero titles)
     val displayWeight: Int = 800,
     val displayWidthScale: Float = 1.08f,
     val displayLetterSpacingSp: Float = -0.5f,
@@ -108,20 +107,14 @@ data class M3TypographyHarmonyConfig(
     val displayLineHeightRatio: Float = 1.22f,
     val displayIsItalic: Boolean = false,
     val displayIsUppercase: Boolean = false,
-
-    // Headline Style (Short high-emphasis text, section titles)
     val headlineWeight: Int = 700,
     val headlineLetterSpacingSp: Float = -0.2f,
-
-    // Body & Label Style
     val bodyTrackingSp: Float = 0.25f,
     val labelWeight: Int = 600,
     val labelIsUppercase: Boolean = false,
-
     val presetName: String = "Harmonic Custom"
 ) {
     companion object {
-        // Preset 1: Serafina Expressive (Directly from Photo 1 showcase: Italic Serif)
         val SERAFINA = M3TypographyHarmonyConfig(
             fontFamilyChoice = M3FontFamilyChoice.SERAFINA_SERIF,
             displayWeight = 850,
@@ -136,7 +129,6 @@ data class M3TypographyHarmonyConfig(
             presetName = "Serafina Expressive"
         )
 
-        // Preset 2: Condensed Tension (Directly from Photo 1 clock: Condensed Punch)
         val CONDENSED_TENSION = M3TypographyHarmonyConfig(
             fontFamilyChoice = M3FontFamilyChoice.CONDENSED_PUNCH,
             displayWeight = 900,
@@ -151,7 +143,6 @@ data class M3TypographyHarmonyConfig(
             presetName = "Condensed Tension"
         )
 
-        // Preset 3: Modern Neo-Grotesque
         val MODERN_NEO = M3TypographyHarmonyConfig(
             fontFamilyChoice = M3FontFamilyChoice.GEOMETRIC_NEO,
             displayWeight = 750,
@@ -166,7 +157,6 @@ data class M3TypographyHarmonyConfig(
             presetName = "Jakarta Neo"
         )
 
-        // Preset 4: Financial Monospace
         val FINANCIAL_PRO = M3TypographyHarmonyConfig(
             fontFamilyChoice = M3FontFamilyChoice.FINANCIAL_MONO,
             displayWeight = 700,
@@ -181,7 +171,6 @@ data class M3TypographyHarmonyConfig(
             presetName = "Financial Tabular"
         )
 
-        // Preset 5: Google Sans Flex Variable (Default M3 Expressive)
         val ROBOTO_EXPRESSIVE = M3TypographyHarmonyConfig(
             fontFamilyChoice = M3FontFamilyChoice.GOOGLE_SANS_FLEX,
             displayWeight = 800,
@@ -210,7 +199,11 @@ data class M3TypographyHarmonyConfig(
  * Creates an expressive Display text style matching the user's configuration
  */
 fun createExpressiveDisplayTextStyle(config: M3TypographyHarmonyConfig): TextStyle {
-    val family = getFontFamilyFromChoice(config.fontFamilyChoice)
+    val family = if (config.fontFamilyChoice == M3FontFamilyChoice.GOOGLE_SANS_FLEX) {
+        GoogleSansFlexRoundedFontFamily
+    } else {
+        getFontFamilyFromChoice(config.fontFamilyChoice)
+    }
     return TextStyle(
         fontFamily = family,
         fontWeight = FontWeight(config.displayWeight.coerceIn(100, 1000)),
@@ -218,6 +211,7 @@ fun createExpressiveDisplayTextStyle(config: M3TypographyHarmonyConfig): TextSty
         lineHeight = (config.displayFontSizeSp * config.displayLineHeightRatio).sp,
         letterSpacing = config.displayLetterSpacingSp.sp,
         fontStyle = if (config.displayIsItalic) FontStyle.Italic else FontStyle.Normal,
+        fontFeatureSettings = "tnum",
         textGeometricTransform = TextGeometricTransform(scaleX = config.displayWidthScale.coerceIn(0.7f, 1.4f)),
         lineHeightStyle = LineHeightStyle(
             alignment = LineHeightStyle.Alignment.Proportional,
@@ -230,98 +224,118 @@ fun createExpressiveDisplayTextStyle(config: M3TypographyHarmonyConfig): TextSty
  * Creates an expressive Headline text style matching the user's configuration
  */
 fun createExpressiveHeadlineTextStyle(config: M3TypographyHarmonyConfig): TextStyle {
-    val family = getFontFamilyFromChoice(config.fontFamilyChoice)
+    val family = if (config.fontFamilyChoice == M3FontFamilyChoice.GOOGLE_SANS_FLEX) {
+        GoogleSansFlexRoundedFontFamily
+    } else {
+        getFontFamilyFromChoice(config.fontFamilyChoice)
+    }
     return TextStyle(
         fontFamily = family,
         fontWeight = FontWeight(config.headlineWeight.coerceIn(100, 1000)),
         fontSize = (config.displayFontSizeSp * 0.8f).sp,
         lineHeight = (config.displayFontSizeSp * 0.8f * 1.25f).sp,
         letterSpacing = config.headlineLetterSpacingSp.sp,
-        fontStyle = if (config.displayIsItalic) FontStyle.Italic else FontStyle.Normal
+        fontStyle = if (config.displayIsItalic) FontStyle.Italic else FontStyle.Normal,
+        fontFeatureSettings = "tnum"
     )
 }
 
 /**
- * Dynamically builds the complete M3 Typography scale based on user's HeaderTypographyConfig.
- * This guarantees font customization impacts every headline, title, body, and label across the app.
+ * Dynamically builds the complete 30-style M3 Expressive Typography scale (15 baseline + 15 *Emphasized)
+ * based on user's [HeaderTypographyConfig], enforcing tabular numerals (`tnum`) across every role.
  */
 fun createAppTypography(config: HeaderTypographyConfig): Typography {
     val choice = try {
         M3FontFamilyChoice.valueOf(config.fontChoice)
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         M3FontFamilyChoice.GOOGLE_SANS_FLEX
     }
     val baseFamily = getFontFamilyFromChoice(choice)
+    val displayFamily = if (choice == M3FontFamilyChoice.GOOGLE_SANS_FLEX) {
+        GoogleSansFlexRoundedFontFamily
+    } else {
+        baseFamily
+    }
     val baseWeight = FontWeight(config.weight.coerceIn(100, 1000))
+    val emphasizedDisplayWeight = FontWeight((config.weight + 100).coerceIn(600, 1000))
+    val emphasizedHeadlineWeight = FontWeight((config.weight + 50).coerceIn(600, 1000))
     val fontStyle = if (config.isItalic) FontStyle.Italic else FontStyle.Normal
     val transform = TextGeometricTransform(
         scaleX = config.widthScale.coerceIn(0.75f, 1.35f),
         skewX = if (config.isItalic) -0.25f else 0.0f
     )
     val letterSpacing = config.letterSpacingSp.sp
+    val tightenedTracking = (config.letterSpacingSp - 0.2f).sp
 
     return Typography(
         displayLarge = TextStyle(
-            fontFamily = baseFamily,
+            fontFamily = displayFamily,
             fontWeight = baseWeight,
             fontSize = 54.sp,
             lineHeight = 62.sp,
             letterSpacing = letterSpacing,
             fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
             textGeometricTransform = transform
         ),
         displayMedium = TextStyle(
-            fontFamily = baseFamily,
+            fontFamily = displayFamily,
             fontWeight = baseWeight,
             fontSize = 42.sp,
             lineHeight = 50.sp,
             letterSpacing = letterSpacing,
             fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
             textGeometricTransform = transform
         ),
         displaySmall = TextStyle(
-            fontFamily = baseFamily,
+            fontFamily = displayFamily,
             fontWeight = baseWeight,
             fontSize = 34.sp,
             lineHeight = 42.sp,
             letterSpacing = letterSpacing,
             fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
             textGeometricTransform = transform
         ),
         headlineLarge = TextStyle(
-            fontFamily = baseFamily,
+            fontFamily = displayFamily,
             fontWeight = baseWeight,
             fontSize = 30.sp,
             lineHeight = 38.sp,
             letterSpacing = letterSpacing,
             fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
             textGeometricTransform = transform
         ),
         headlineMedium = TextStyle(
-            fontFamily = baseFamily,
-            fontWeight = FontWeight((config.weight - 50).coerceIn(400, 950)),
+            fontFamily = displayFamily,
+            fontWeight = FontWeight((config.weight - 50).coerceIn(300, config.weight.coerceIn(300, 950))),
             fontSize = 26.sp,
             lineHeight = 34.sp,
             letterSpacing = letterSpacing,
             fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
             textGeometricTransform = transform
         ),
         headlineSmall = TextStyle(
-            fontFamily = baseFamily,
-            fontWeight = FontWeight((config.weight - 50).coerceIn(400, 950)),
+            fontFamily = displayFamily,
+            fontWeight = FontWeight((config.weight - 50).coerceIn(300, config.weight.coerceIn(300, 950))),
             fontSize = 22.sp,
             lineHeight = 30.sp,
             letterSpacing = letterSpacing,
             fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
             textGeometricTransform = transform
         ),
         titleLarge = TextStyle(
-            fontFamily = baseFamily,
-            fontWeight = FontWeight((config.weight - 80).coerceIn(500, 950)),
+            fontFamily = displayFamily,
+            fontWeight = FontWeight((config.weight - 80).coerceIn(300, config.weight.coerceIn(300, 950))),
             fontSize = 20.sp,
             lineHeight = 26.sp,
             letterSpacing = (config.letterSpacingSp * 0.5f).sp,
             fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
             textGeometricTransform = transform
         ),
         titleMedium = TextStyle(
@@ -330,7 +344,8 @@ fun createAppTypography(config: HeaderTypographyConfig): Typography {
             fontSize = 16.sp,
             lineHeight = 24.sp,
             letterSpacing = 0.15.sp,
-            fontStyle = fontStyle
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum"
         ),
         titleSmall = TextStyle(
             fontFamily = baseFamily,
@@ -338,28 +353,32 @@ fun createAppTypography(config: HeaderTypographyConfig): Typography {
             fontSize = 14.sp,
             lineHeight = 20.sp,
             letterSpacing = 0.1.sp,
-            fontStyle = fontStyle
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum"
         ),
         bodyLarge = TextStyle(
             fontFamily = baseFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 16.sp,
             lineHeight = 24.sp,
-            letterSpacing = 0.4.sp
+            letterSpacing = 0.4.sp,
+            fontFeatureSettings = "tnum"
         ),
         bodyMedium = TextStyle(
             fontFamily = baseFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 14.sp,
             lineHeight = 20.sp,
-            letterSpacing = 0.25.sp
+            letterSpacing = 0.25.sp,
+            fontFeatureSettings = "tnum"
         ),
         bodySmall = TextStyle(
             fontFamily = baseFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 12.sp,
             lineHeight = 16.sp,
-            letterSpacing = 0.4.sp
+            letterSpacing = 0.4.sp,
+            fontFeatureSettings = "tnum"
         ),
         labelLarge = TextStyle(
             fontFamily = baseFamily,
@@ -367,21 +386,162 @@ fun createAppTypography(config: HeaderTypographyConfig): Typography {
             fontSize = 14.sp,
             lineHeight = 20.sp,
             letterSpacing = 0.1.sp,
-            fontStyle = fontStyle
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum"
         ),
         labelMedium = TextStyle(
             fontFamily = baseFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 12.sp,
             lineHeight = 16.sp,
-            letterSpacing = 0.5.sp
+            letterSpacing = 0.5.sp,
+            fontFeatureSettings = "tnum"
         ),
         labelSmall = TextStyle(
             fontFamily = baseFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 11.sp,
             lineHeight = 16.sp,
-            letterSpacing = 0.5.sp
+            letterSpacing = 0.5.sp,
+            fontFeatureSettings = "tnum"
+        ),
+        // Emphasized M3 Expressive Type Scale (15 styles)
+        displayLargeEmphasized = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = emphasizedDisplayWeight,
+            fontSize = 54.sp,
+            lineHeight = 62.sp,
+            letterSpacing = tightenedTracking,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
+            textGeometricTransform = transform
+        ),
+        displayMediumEmphasized = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = emphasizedDisplayWeight,
+            fontSize = 42.sp,
+            lineHeight = 50.sp,
+            letterSpacing = tightenedTracking,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
+            textGeometricTransform = transform
+        ),
+        displaySmallEmphasized = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = emphasizedDisplayWeight,
+            fontSize = 34.sp,
+            lineHeight = 42.sp,
+            letterSpacing = tightenedTracking,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
+            textGeometricTransform = transform
+        ),
+        headlineLargeEmphasized = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = emphasizedDisplayWeight,
+            fontSize = 30.sp,
+            lineHeight = 38.sp,
+            letterSpacing = tightenedTracking,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
+            textGeometricTransform = transform
+        ),
+        headlineMediumEmphasized = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = emphasizedHeadlineWeight,
+            fontSize = 26.sp,
+            lineHeight = 34.sp,
+            letterSpacing = tightenedTracking,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
+            textGeometricTransform = transform
+        ),
+        headlineSmallEmphasized = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = emphasizedHeadlineWeight,
+            fontSize = 22.sp,
+            lineHeight = 30.sp,
+            letterSpacing = tightenedTracking,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
+            textGeometricTransform = transform
+        ),
+        titleLargeEmphasized = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = emphasizedHeadlineWeight,
+            fontSize = 20.sp,
+            lineHeight = 26.sp,
+            letterSpacing = ((config.letterSpacingSp * 0.5f) - 0.1f).sp,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum",
+            textGeometricTransform = transform
+        ),
+        titleMediumEmphasized = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            letterSpacing = 0.15.sp,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum"
+        ),
+        titleSmallEmphasized = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.1.sp,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum"
+        ),
+        bodyLargeEmphasized = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            letterSpacing = 0.15.sp,
+            fontFeatureSettings = "tnum"
+        ),
+        bodyMediumEmphasized = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.25.sp,
+            fontFeatureSettings = "tnum"
+        ),
+        bodySmallEmphasized = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.4.sp,
+            fontFeatureSettings = "tnum"
+        ),
+        labelLargeEmphasized = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.1.sp,
+            fontStyle = fontStyle,
+            fontFeatureSettings = "tnum"
+        ),
+        labelMediumEmphasized = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.5.sp,
+            fontFeatureSettings = "tnum"
+        ),
+        labelSmallEmphasized = TextStyle(
+            fontFamily = baseFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.5.sp,
+            fontFeatureSettings = "tnum"
         )
     )
 }

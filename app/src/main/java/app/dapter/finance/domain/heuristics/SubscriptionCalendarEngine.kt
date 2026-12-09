@@ -4,6 +4,7 @@ import app.dapter.finance.domain.model.Debt
 import app.dapter.finance.domain.model.DebtType
 import app.dapter.finance.domain.model.RecurringFrequency
 import app.dapter.finance.domain.model.RecurringRule
+import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import java.util.Calendar
@@ -60,7 +61,92 @@ data class MonthCalendarProjection(
 object SubscriptionCalendarEngine {
 
     private const val DAY_MS = 86_400_000L
-    private val TITLE_CLEAN_REGEX = Regex("[^a-zа-яё0-9]")
+    const val DEFAULT_SUBSCRIPTIONS_SUBCATEGORY_ID = 25L
+
+    /**
+     * Resolves IDs of the "Подписки и стриминг" ("Подписки и стриминги") subcategory.
+     * Falls back to [DEFAULT_SUBSCRIPTIONS_SUBCATEGORY_ID] (25L from FinDatabase seed)
+     * when [subcategories] is empty.
+     */
+    fun findSubscriptionSubcategoryIds(subcategories: List<Subcategory>): Set<Long> {
+        if (subcategories.isEmpty()) return setOf(DEFAULT_SUBSCRIPTIONS_SUBCATEGORY_ID)
+        val matched = subcategories.filter { sub ->
+            val name = sub.name.trim().lowercase()
+            val icon = sub.iconName.trim().lowercase()
+            (name.contains("подписк") && name.contains("стриминг")) ||
+                (name.contains("subscription") && name.contains("stream")) ||
+                name == "подписки" ||
+                name == "subscriptions" ||
+                icon == "subscriptions"
+        }.map { it.id }.toSet()
+        return matched.ifEmpty { setOf(DEFAULT_SUBSCRIPTIONS_SUBCATEGORY_ID) }
+    }
+
+    /**
+     * Builds the subscription list strictly from expense transactions categorized under
+     * the "Подписки и стриминг" subcategory.
+     */
+    fun extractSubscriptionsFromSubcategory(
+        transactions: List<Transaction>,
+        subcategories: List<Subcategory> = emptyList()
+    ): List<DetectedSubscription> {
+        if (transactions.isEmpty()) return emptyList()
+        val targetSubcategoryIds = findSubscriptionSubcategoryIds(subcategories)
+        val subExpenses = transactions.filter { tx ->
+            tx.type == TransactionType.EXPENSE &&
+                !tx.isExcludedFromAnalytics &&
+                tx.subcategoryId != null &&
+                tx.subcategoryId in targetSubcategoryIds
+        }
+        if (subExpenses.isEmpty()) return emptyList()
+
+        val grouped = subExpenses.groupBy { tx ->
+            val rawLabel = tx.merchant.ifBlank { tx.note }.trim()
+            normalizeTitle(rawLabel).ifBlank { "sub_${tx.id}" }
+        }
+
+        val results = mutableListOf<DetectedSubscription>()
+        for ((_, txList) in grouped) {
+            val sorted = txList.sortedBy { it.timestamp }
+            val latest = sorted.last()
+            val displayMerchant = latest.merchant.ifBlank { latest.note }.trim().ifBlank { "Подписка" }
+            val avgAmount = ((sorted.map { it.amount }.average() * 100.0).roundToInt()) / 100.0
+
+            val (cycleDays, cycleDescription) = if (sorted.size >= 2) {
+                val intervalsDays = mutableListOf<Int>()
+                for (i in 0 until sorted.size - 1) {
+                    val diffDays = ((sorted[i + 1].timestamp - sorted[i].timestamp) / DAY_MS).toInt()
+                    if (diffDays > 0) intervalsDays.add(diffDays)
+                }
+                if (intervalsDays.isEmpty()) {
+                    30 to "Ежемесячно"
+                } else {
+                    val avgInterval = intervalsDays.average()
+                    when {
+                        abs(avgInterval - 7) <= 2 -> 7 to "Еженедельно"
+                        abs(avgInterval - 14) <= 3 -> 14 to "Раз в 2 недели"
+                        abs(avgInterval - 365) <= 15 -> 365 to "Ежегодно"
+                        else -> 30 to "Ежемесячно"
+                    }
+                }
+            } else {
+                30 to "Ежемесячно"
+            }
+
+            results.add(
+                DetectedSubscription(
+                    merchant = displayMerchant,
+                    averageAmount = avgAmount,
+                    currency = latest.currency.ifBlank { "KZT" },
+                    cycleDays = cycleDays,
+                    cycleDescription = cycleDescription,
+                    occurrenceCount = sorted.size
+                )
+            )
+        }
+
+        return results.sortedByDescending { it.averageAmount }
+    }
 
     val PRESETS: List<SubscriptionPreset> = listOf(
         SubscriptionPreset("Яндекс Плюс", 1490.0, RecurringFrequency.MONTHLY, "Подписки"),
@@ -89,7 +175,8 @@ object SubscriptionCalendarEngine {
         transactions: List<Transaction>,
         defaultCurrency: String = "KZT",
         nowMillis: Long = System.currentTimeMillis(),
-        detectedSubscriptions: List<DetectedSubscription>? = null
+        detectedSubscriptions: List<DetectedSubscription>? = null,
+        subcategories: List<Subcategory> = emptyList()
     ): MonthCalendarProjection {
         val monthStartCal = Calendar.getInstance().apply {
             set(Calendar.YEAR, year)
@@ -123,10 +210,10 @@ object SubscriptionCalendarEngine {
 
         // 1. Project RecurringRules onto matching days in (year, month)
         for (rule in recurringRules) {
-            val anchorCal = Calendar.getInstance().apply { timeInMillis = rule.nextDueDate }
-            val anchorDayOfMonth = anchorCal.get(Calendar.DAY_OF_MONTH)
-            val anchorDayOfWeek = anchorCal.get(Calendar.DAY_OF_WEEK)
-            val anchorMonth = anchorCal.get(Calendar.MONTH)
+            scratchCal.timeInMillis = rule.nextDueDate
+            val anchorDayOfMonth = scratchCal.get(Calendar.DAY_OF_MONTH)
+            val anchorDayOfWeek = scratchCal.get(Calendar.DAY_OF_WEEK)
+            val anchorMonth = scratchCal.get(Calendar.MONTH)
 
             val matchingDays = when (rule.frequency) {
                 RecurringFrequency.DAILY -> (1..daysInMonth).toList()
@@ -206,13 +293,19 @@ object SubscriptionCalendarEngine {
             }
         }
 
-        // 3. Auto-detect subscriptions from transactions via LeakHunterEngine and filter out already scheduled rules
+        // 3. Build subscriptions from "Подписки и стриминг" subcategory and filter out already scheduled rules
         val existingRuleTitlesNormalized = recurringRules.map { normalizeTitle(it.title) }.toSet()
-        val candidateSubs = detectedSubscriptions ?: if (transactions.isNotEmpty()) {
-            LeakHunterEngine.analyze(transactions).subscriptions
-        } else {
-            emptyList()
+        val subscriptionSubcategoryIds = findSubscriptionSubcategoryIds(subcategories)
+        val subcategoryTransactions = transactions.filter { tx ->
+            tx.type == TransactionType.EXPENSE &&
+                !tx.isExcludedFromAnalytics &&
+                tx.subcategoryId != null &&
+                tx.subcategoryId in subscriptionSubcategoryIds
         }
+        val candidateSubs = detectedSubscriptions ?: extractSubscriptionsFromSubcategory(
+            transactions = transactions,
+            subcategories = subcategories
+        )
         val unscheduledSubs = candidateSubs.filter { sub ->
             val normSub = normalizeTitle(sub.merchant)
             normSub.isNotBlank() && existingRuleTitlesNormalized.none { existing ->
@@ -220,42 +313,63 @@ object SubscriptionCalendarEngine {
             }
         }
 
-        // Project unscheduled detected subscriptions onto (year, month) based on last charge + cycleDays
-        for ((idx, sub) in unscheduledSubs.withIndex()) {
-            val lastTxMillis = findLatestTransactionTimestampForMerchant(transactions, sub.merchant)
-                ?: nowMillis
-            scratchCal.timeInMillis = lastTxMillis
-            val lastDay = scratchCal.get(Calendar.DAY_OF_MONTH)
-            val expectedDay = if (sub.cycleDays in 25..35) {
-                min(lastDay, daysInMonth)
-            } else {
-                val nextMillis = lastTxMillis + sub.cycleDays * DAY_MS
-                scratchCal.timeInMillis = nextMillis
-                if (scratchCal.get(Calendar.YEAR) == year && scratchCal.get(Calendar.MONTH) == month) {
-                    scratchCal.get(Calendar.DAY_OF_MONTH)
-                } else {
-                    min(lastDay, daysInMonth)
+        // Project unscheduled subscriptions from "Подписки и стриминг" onto (year, month)
+        if (unscheduledSubs.isNotEmpty()) {
+            val timestampSource = subcategoryTransactions.ifEmpty { transactions }
+            val (latestTimestamps, hasTimestamp) = findLatestTransactionTimestampsForMerchants(
+                transactions = timestampSource,
+                merchants = unscheduledSubs.map { it.merchant }
+            )
+            for ((idx, sub) in unscheduledSubs.withIndex()) {
+                val lastTxMillis = if (hasTimestamp[idx]) latestTimestamps[idx] else nowMillis
+                scratchCal.timeInMillis = lastTxMillis
+                val lastDay = scratchCal.get(Calendar.DAY_OF_MONTH)
+                val lastMonth = scratchCal.get(Calendar.MONTH)
+                val lastDayOfWeek = scratchCal.get(Calendar.DAY_OF_WEEK)
+
+                val expectedDays = when {
+                    sub.cycleDays >= 300 -> {
+                        if (lastMonth == month) listOf(min(lastDay, daysInMonth)) else emptyList()
+                    }
+                    sub.cycleDays <= 10 -> {
+                        val days = mutableListOf<Int>()
+                        val diff = (lastDayOfWeek - dayOfWeek + 7) % 7
+                        var d = 1 + diff
+                        while (d <= daysInMonth) {
+                            days.add(d)
+                            d += 7
+                        }
+                        days
+                    }
+                    else -> listOf(min(lastDay, daysInMonth))
+                }
+
+                for (expectedDay in expectedDays) {
+                    val dayStartMillis = getDayStartMillis(expectedDay)
+                    scratchCal.set(year, month, expectedDay, 12, 0, 0)
+                    val dueMillis = scratchCal.timeInMillis
+                    events.add(
+                        CalendarBillEvent(
+                            id = "detected_${idx}_${sub.merchant}_${year}_${month}_$expectedDay",
+                            sourceId = -(idx + 1L),
+                            title = sub.merchant,
+                            amount = sub.averageAmount,
+                            currency = sub.currency.ifBlank { defaultCurrency },
+                            dayOfMonth = expectedDay,
+                            dueDateMillis = dueMillis,
+                            source = CalendarBillSource.DETECTED_SUBSCRIPTION,
+                            frequency = when {
+                                sub.cycleDays <= 10 -> RecurringFrequency.WEEKLY
+                                sub.cycleDays >= 300 -> RecurringFrequency.YEARLY
+                                else -> RecurringFrequency.MONTHLY
+                            },
+                            isAutoRecord = false,
+                            isPaidOrElapsed = dayStartMillis < todayStartMillis,
+                            categoryHint = sub.cycleDescription
+                        )
+                    )
                 }
             }
-            val dayStartMillis = getDayStartMillis(expectedDay)
-            scratchCal.set(year, month, expectedDay, 12, 0, 0)
-            val dueMillis = scratchCal.timeInMillis
-            events.add(
-                CalendarBillEvent(
-                    id = "detected_${idx}_${sub.merchant}_${year}_${month}_$expectedDay",
-                    sourceId = -(idx + 1L),
-                    title = sub.merchant,
-                    amount = sub.averageAmount,
-                    currency = sub.currency.ifBlank { defaultCurrency },
-                    dayOfMonth = expectedDay,
-                    dueDateMillis = dueMillis,
-                    source = CalendarBillSource.DETECTED_SUBSCRIPTION,
-                    frequency = if (sub.cycleDays <= 10) RecurringFrequency.WEEKLY else RecurringFrequency.MONTHLY,
-                    isAutoRecord = false,
-                    isPaidOrElapsed = dayStartMillis < todayStartMillis,
-                    categoryHint = sub.cycleDescription
-                )
-            )
         }
 
         val sortedEvents = events.sortedWith(
@@ -418,24 +532,43 @@ object SubscriptionCalendarEngine {
     }
 
     private fun normalizeTitle(raw: String): String {
-        return raw.lowercase()
-            .replace(TITLE_CLEAN_REGEX, "")
-            .trim()
+        if (raw.isEmpty()) return ""
+        val lower = raw.lowercase()
+        val sb = StringBuilder(lower.length)
+        for (i in 0 until lower.length) {
+            val ch = lower[i]
+            if ((ch in 'a'..'z') || (ch in 'а'..'я') || ch == 'ё' || (ch in '0'..'9')) {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
     }
 
-    private fun findLatestTransactionTimestampForMerchant(
+    private fun findLatestTransactionTimestampsForMerchants(
         transactions: List<Transaction>,
-        merchant: String
-    ): Long? {
-        val normTarget = normalizeTitle(merchant)
-        if (normTarget.isBlank()) return null
-        return transactions
-            .asSequence()
-            .filter { it.type == TransactionType.EXPENSE }
-            .filter { tx ->
-                val normNote = normalizeTitle(tx.note ?: "")
-                normNote.contains(normTarget) || normTarget.contains(normNote)
+        merchants: List<String>
+    ): Pair<LongArray, BooleanArray> {
+        val latest = LongArray(merchants.size)
+        val found = BooleanArray(merchants.size)
+        if (merchants.isEmpty() || transactions.isEmpty()) return latest to found
+
+        val normTargets = Array(merchants.size) { i -> normalizeTitle(merchants[i]) }
+        for (tx in transactions) {
+            if (tx.type != TransactionType.EXPENSE) continue
+            val normMerchant = normalizeTitle(tx.merchant.ifBlank { tx.note })
+            if (normMerchant.isEmpty()) continue
+            val ts = tx.timestamp
+            for (i in normTargets.indices) {
+                val target = normTargets[i]
+                if (target.isEmpty()) continue
+                if (normMerchant.contains(target) || target.contains(normMerchant)) {
+                    if (!found[i] || ts > latest[i]) {
+                        latest[i] = ts
+                        found[i] = true
+                    }
+                }
             }
-            .maxOfOrNull { it.timestamp }
+        }
+        return latest to found
     }
 }

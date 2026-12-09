@@ -6,6 +6,7 @@ import app.dapter.finance.data.local.UserProfileManager
 import app.dapter.finance.data.repository.FinanceRepository
 import app.dapter.finance.domain.parser.DefaultReceiptImageAnalyzer
 import app.dapter.finance.domain.parser.ReceiptImageAnalyzer
+import app.dapter.finance.presentation.viewmodel.MainUiStateHolder
 import app.dapter.finance.presentation.viewmodel.MainViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,12 +62,16 @@ val appModule = module {
 
     single { CurrencyRateService.getInstance(androidContext()) }
 
+    single { MainUiStateHolder() }
+
     viewModel {
+        val stateHolder = get<MainUiStateHolder>()
         MainViewModel(
             repository = get(),
             userProfileManager = get(),
             currencyRateService = get(),
-            database = get()
+            database = get(),
+            stateHolder = stateHolder
         )
     }
 }

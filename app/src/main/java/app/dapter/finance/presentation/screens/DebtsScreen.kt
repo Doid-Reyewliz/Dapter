@@ -1,45 +1,43 @@
 package app.dapter.finance.presentation.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,7 +47,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,24 +56,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Debt
 import app.dapter.finance.domain.model.DebtType
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.util.MoneyMath
+import app.dapter.finance.presentation.components.ExpressiveDialog
+import app.dapter.finance.presentation.components.M3ButtonGroupItem
+import app.dapter.finance.presentation.components.M3ExpressiveConnectedButtonGroup
+import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.viewmodel.MainUiState
+import app.dapter.finance.ui.theme.BentoCardShape
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.tabularMoney
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -202,6 +203,8 @@ fun DebtsScreen(
         }
     }
 
+    val tactile = rememberTactileFeedback()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -215,10 +218,13 @@ fun DebtsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
-                onClick = onBack,
+                onClick = {
+                    tactile.onClick()
+                    onBack()
+                },
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(48.dp)
+                    .clip(DapterShapes.large)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .testTag("debts_back_btn")
             ) {
@@ -235,11 +241,7 @@ fun DebtsScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Долги и займы",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                        letterSpacing = (-0.4).sp
-                    ),
+                    style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -247,15 +249,24 @@ fun DebtsScreen(
                 Text(
                     text = "Учёт взаимных расчётов",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
+            Spacer(modifier = Modifier.width(8.dp))
+
             FilledTonalButton(
-                onClick = { showAddDialog = true },
-                modifier = Modifier.testTag("debts_add_btn"),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                onClick = {
+                    tactile.onClick()
+                    showAddDialog = true
+                },
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("debts_add_btn")
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
@@ -265,7 +276,9 @@ fun DebtsScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Добавить",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -285,26 +298,25 @@ fun DebtsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // KPI: Total Lent
-                    ElevatedCard(
+                    Surface(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("debts_kpi_lent"),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.elevatedCardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer
-                        )
+                        shape = DapterShapes.largeIncreased,
+                        color = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
                                 text = "Мне должны",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMediumEmphasized,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "${MoneyMath.formatMoney(totalLent)} ₸",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -312,33 +324,34 @@ fun DebtsScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "${activeLentDebts.size} активных",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
                     // KPI: Total Borrowed
-                    ElevatedCard(
+                    Surface(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("debts_kpi_borrowed"),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.elevatedCardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer
-                        )
+                        shape = DapterShapes.largeIncreased,
+                        color = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
                                 text = "Я должен",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMediumEmphasized,
                                 color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "${MoneyMath.formatMoney(totalBorrowed)} ₸",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -346,34 +359,35 @@ fun DebtsScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "${activeBorrowedDebts.size} активных",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
                     // KPI: Net Balance
-                    ElevatedCard(
+                    Surface(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("debts_kpi_net"),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.elevatedCardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
+                        shape = DapterShapes.largeIncreased,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
                                 text = "Сальдо",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.SemiBold
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             val prefix = if (netBalance > 0) "+" else ""
                             Text(
                                 text = "$prefix${MoneyMath.formatMoney(netBalance)} ₸",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                                 color = if (netBalance >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -382,72 +396,27 @@ fun DebtsScreen(
                             Text(
                                 text = if (netBalance >= 0) "В вашу пользу" else "К возврату",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
 
-            // Direction Tabs (Segmented pills)
+            // Direction Tabs (M3 Expressive Connected Button Group)
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val lentSelected = selectedTab == DebtType.LENT
-                    val borrowedSelected = selectedTab == DebtType.BORROWED
-
-                    Surface(
-                        onClick = { selectedTab = DebtType.LENT },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("debts_tab_lent"),
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (lentSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Мне должны (${activeLentDebts.size})",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (lentSelected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (lentSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = { selectedTab = DebtType.BORROWED },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("debts_tab_borrowed"),
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (borrowedSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Я должен (${activeBorrowedDebts.size})",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (borrowedSelected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (borrowedSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                M3ExpressiveConnectedButtonGroup(
+                    items = listOf(
+                        M3ButtonGroupItem(DebtType.LENT, "Мне должны (${activeLentDebts.size})", testTag = "debts_tab_lent"),
+                        M3ButtonGroupItem(DebtType.BORROWED, "Я должен (${activeBorrowedDebts.size})", testTag = "debts_tab_borrowed")
+                    ),
+                    selectedValue = selectedTab,
+                    onValueSelected = { selectedTab = it },
+                    height = 50.dp,
+                    showCheckmarkOnSelected = false
+                )
             }
 
             // Debts List
@@ -457,7 +426,7 @@ fun DebtsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 24.dp),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = BentoCardShape,
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                         )
@@ -485,7 +454,7 @@ fun DebtsScreen(
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 text = if (selectedTab == DebtType.LENT) "Вам никто не должен" else "Вы никому не должны",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(6.dp))
@@ -552,6 +521,7 @@ fun DebtsScreen(
 /**
  * Single Debt Card displaying person, amounts, progress, due date, note, and action buttons.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DebtCardItem(
     debt: Debt,
@@ -559,15 +529,14 @@ private fun DebtCardItem(
     onRepayClick: () -> Unit,
     onSettleClick: () -> Unit
 ) {
+    val tactile = rememberTactileFeedback()
     val linkedAccount = accounts.find { it.id == debt.linkedAccountId }
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
-    ElevatedCard(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        )
+        shape = DapterShapes.largeIncreased,
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             // Header Row: Person name + Status Pill
@@ -592,7 +561,7 @@ private fun DebtCardItem(
                     ) {
                         Text(
                             text = debt.personName.take(1).uppercase(),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                             color = if (debt.type == DebtType.LENT) MaterialTheme.colorScheme.onPrimaryContainer
                             else MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -600,10 +569,10 @@ private fun DebtCardItem(
 
                     Spacer(modifier = Modifier.width(12.dp))
 
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = debt.personName,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -611,14 +580,17 @@ private fun DebtCardItem(
                         Text(
                             text = if (debt.type == DebtType.LENT) "Должник" else "Займодавец",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 if (debt.isSettled) {
+                    Spacer(modifier = Modifier.width(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = ChipShape,
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Row(
@@ -634,7 +606,7 @@ private fun DebtCardItem(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Рассчитан",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmallEmphasized,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
@@ -650,7 +622,7 @@ private fun DebtCardItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Остаток долга",
                         style = MaterialTheme.typography.labelSmall,
@@ -658,20 +630,20 @@ private fun DebtCardItem(
                     )
                     Text(
                         text = "${MoneyMath.formatMoney(debt.currentAmount)} ₸",
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 24.sp
-                        ),
+                        style = MaterialTheme.typography.headlineSmallEmphasized.tabularMoney(),
                         color = if (debt.isSettled) MaterialTheme.colorScheme.onSurfaceVariant
                         else if (debt.type == DebtType.LENT) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 if (debt.currentAmount < debt.initialAmount) {
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "из ${MoneyMath.formatMoney(debt.initialAmount)} ₸",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tabularMoney(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -687,20 +659,20 @@ private fun DebtCardItem(
                     .height(6.dp)
                     .clip(CircleShape),
                 color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
 
             // Details: Due date, Note, Account chip
             if (debt.dueDateMillis != null || debt.note.isNotBlank() || linkedAccount != null) {
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (debt.dueDateMillis != null) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = ChipShape,
                             color = if (debt.isOverdue) MaterialTheme.colorScheme.errorContainer
                             else MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
@@ -719,7 +691,7 @@ private fun DebtCardItem(
                                 Text(
                                     text = if (debt.isOverdue) "Просрочен: ${dateFormat.format(Date(debt.dueDateMillis))}"
                                     else "До ${dateFormat.format(Date(debt.dueDateMillis))}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.tabularMoney(),
                                     color = if (debt.isOverdue) MaterialTheme.colorScheme.onErrorContainer
                                     else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -729,7 +701,7 @@ private fun DebtCardItem(
 
                     if (linkedAccount != null) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = ChipShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             Row(
@@ -779,7 +751,7 @@ private fun DebtCardItem(
             // Action Buttons
             if (!debt.isSettled) {
                 Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
@@ -787,33 +759,47 @@ private fun DebtCardItem(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = onRepayClick,
+                        onClick = {
+                            tactile.onClick()
+                            onRepayClick()
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("debt_repay_btn_${debt.id}"),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(vertical = 10.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("debt_repay_btn_${debt.id}")
                     ) {
                         Text(
                             text = "Погасить",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Button(
-                        onClick = onSettleClick,
+                        onClick = {
+                            tactile.onClick()
+                            onSettleClick()
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("debt_settle_btn_${debt.id}"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        ),
-                        contentPadding = PaddingValues(vertical = 10.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("debt_settle_btn_${debt.id}")
                     ) {
                         Text(
                             text = "Закрыть",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -825,6 +811,7 @@ private fun DebtCardItem(
 /**
  * Add Debt Dialog for creating new debts or loans with direction selector and account linking.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddDebtDialog(
     accounts: List<Account>,
@@ -832,6 +819,7 @@ private fun AddDebtDialog(
     onDismiss: () -> Unit,
     onSave: (Debt) -> Unit
 ) {
+    val tactile = rememberTactileFeedback()
     var personName by rememberSaveable { mutableStateOf("") }
     var amountText by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableStateOf(initialType) }
@@ -840,72 +828,40 @@ private fun AddDebtDialog(
 
     val validAmount = (amountText.replace(',', '.').toDoubleOrNull() ?: 0.0) > 0.0
 
-    AlertDialog(
+    ExpressiveDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("add_debt_dialog"),
-        shape = RoundedCornerShape(28.dp),
-        title = {
+        modifier = Modifier.testTag("add_debt_dialog")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .padding(24.dp)
+        ) {
             Text(
                 text = "Новый долг или заём",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        text = {
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             Column(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
-                // Direction pills
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val lentActive = type == DebtType.LENT
-                    Surface(
-                        onClick = { type = DebtType.LENT },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("debt_type_lent"),
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (lentActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-                    ) {
-                        Text(
-                            text = "Мне должны",
-                            modifier = Modifier.padding(vertical = 8.dp),
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (lentActive) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (lentActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    val borrowedActive = type == DebtType.BORROWED
-                    Surface(
-                        onClick = { type = DebtType.BORROWED },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("debt_type_borrowed"),
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (borrowedActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-                    ) {
-                        Text(
-                            text = "Я должен",
-                            modifier = Modifier.padding(vertical = 8.dp),
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (borrowedActive) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (borrowedActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                M3ExpressiveConnectedButtonGroup(
+                    items = listOf(
+                        M3ButtonGroupItem(DebtType.LENT, "Мне должны", testTag = "debt_type_lent"),
+                        M3ButtonGroupItem(DebtType.BORROWED, "Я должен", testTag = "debt_type_borrowed")
+                    ),
+                    selectedValue = type,
+                    onValueSelected = { type = it },
+                    height = 48.dp,
+                    showCheckmarkOnSelected = false
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -917,7 +873,7 @@ private fun AddDebtDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("debt_person_input"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = DapterShapes.large
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -931,7 +887,7 @@ private fun AddDebtDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("debt_amount_input"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = DapterShapes.large
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -944,7 +900,7 @@ private fun AddDebtDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("debt_note_input"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = DapterShapes.large
                 )
 
                 if (accounts.isNotEmpty()) {
@@ -954,69 +910,93 @@ private fun AddDebtDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        item {
-                            FilterChip(
-                                selected = selectedAccountId == null,
-                                onClick = { selectedAccountId = null },
-                                label = { Text("Без счёта") },
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                        }
-                        items(accounts, key = { it.id }) { acc ->
+                        FilterChip(
+                            selected = selectedAccountId == null,
+                            onClick = {
+                                tactile.onClick()
+                                selectedAccountId = null
+                            },
+                            label = { Text("Без счёта") },
+                            shape = ChipShape,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                        accounts.forEach { acc ->
                             FilterChip(
                                 selected = selectedAccountId == acc.id,
-                                onClick = { selectedAccountId = acc.id },
+                                onClick = {
+                                    tactile.onClick()
+                                    selectedAccountId = acc.id
+                                },
                                 label = { Text(acc.name) },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("debt_account_chip_${acc.id}")
+                                shape = ChipShape,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("debt_account_chip_${acc.id}")
                             )
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val amt = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
-                    onSave(
-                        Debt(
-                            personName = personName.trim(),
-                            initialAmount = amt,
-                            currentAmount = amt,
-                            type = type,
-                            currency = "KZT",
-                            note = note.trim(),
-                            linkedAccountId = selectedAccountId
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("debt_cancel_btn")
+                ) {
+                    Text("Отмена")
+                }
+                Button(
+                    onClick = {
+                        tactile.onSuccess()
+                        val amt = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
+                        onSave(
+                            Debt(
+                                personName = personName.trim(),
+                                initialAmount = amt,
+                                currentAmount = amt,
+                                type = type,
+                                currency = "KZT",
+                                note = note.trim(),
+                                linkedAccountId = selectedAccountId
+                            )
                         )
-                    )
-                },
-                enabled = personName.isNotBlank() && validAmount,
-                modifier = Modifier.testTag("debt_save_btn"),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Сохранить")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("debt_cancel_btn")
-            ) {
-                Text("Отмена")
+                    },
+                    enabled = personName.isNotBlank() && validAmount,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("debt_save_btn")
+                ) {
+                    Text("Сохранить")
+                }
             }
         }
-    )
+    }
 }
 
 /**
  * Repay Debt Dialog for partial or custom repayment amount.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RepayDebtDialog(
     debt: Debt,
@@ -1024,6 +1004,7 @@ private fun RepayDebtDialog(
     onDismiss: () -> Unit,
     onConfirm: (repayAmount: Double, accountId: Long?) -> Unit
 ) {
+    val tactile = rememberTactileFeedback()
     var amountText by rememberSaveable { mutableStateOf(debt.currentAmount.toString()) }
     var selectedAccountId by rememberSaveable {
         mutableStateOf<Long?>(debt.linkedAccountId ?: accounts.firstOrNull()?.id)
@@ -1032,26 +1013,33 @@ private fun RepayDebtDialog(
     val entered = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
     val valid = entered > 0.0 && entered <= debt.currentAmount + 0.001
 
-    AlertDialog(
+    ExpressiveDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("repay_debt_dialog"),
-        shape = RoundedCornerShape(28.dp),
-        title = {
+        modifier = Modifier.testTag("repay_debt_dialog")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .padding(24.dp)
+        ) {
             Text(
                 text = "Погашение долга",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        text = {
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Column(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
                     text = "${debt.personName} • Остаток: ${MoneyMath.formatMoney(debt.currentAmount)} ₸",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.tabularMoney(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -1066,7 +1054,7 @@ private fun RepayDebtDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("repay_amount_input"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = DapterShapes.large
                 )
 
                 if (accounts.isNotEmpty()) {
@@ -1076,54 +1064,82 @@ private fun RepayDebtDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
-                            FilterChip(
-                                selected = selectedAccountId == null,
-                                onClick = { selectedAccountId = null },
-                                label = { Text("Без счёта") },
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                        }
-                        items(accounts, key = { it.id }) { acc ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedAccountId == null,
+                            onClick = {
+                                tactile.onClick()
+                                selectedAccountId = null
+                            },
+                            label = { Text("Без счёта") },
+                            shape = ChipShape,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                        accounts.forEach { acc ->
                             FilterChip(
                                 selected = selectedAccountId == acc.id,
-                                onClick = { selectedAccountId = acc.id },
+                                onClick = {
+                                    tactile.onClick()
+                                    selectedAccountId = acc.id
+                                },
                                 label = { Text(acc.name) },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("repay_account_chip_${acc.id}")
+                                shape = ChipShape,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("repay_account_chip_${acc.id}")
                             )
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(entered, selectedAccountId) },
-                enabled = valid,
-                modifier = Modifier.testTag("repay_confirm_btn"),
-                shape = RoundedCornerShape(12.dp)
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Внести платёж")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("repay_cancel_btn")
-            ) {
-                Text("Отмена")
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("repay_cancel_btn")
+                ) {
+                    Text("Отмена")
+                }
+                Button(
+                    onClick = {
+                        tactile.onSuccess()
+                        onConfirm(entered, selectedAccountId)
+                    },
+                    enabled = valid,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("repay_confirm_btn")
+                ) {
+                    Text("Внести платёж")
+                }
             }
         }
-    )
+    }
 }
 
 /**
  * Settle Debt Dialog for fully settling the remaining balance.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettleDebtDialog(
     debt: Debt,
@@ -1131,30 +1147,38 @@ private fun SettleDebtDialog(
     onDismiss: () -> Unit,
     onConfirm: (accountId: Long?) -> Unit
 ) {
+    val tactile = rememberTactileFeedback()
     var selectedAccountId by rememberSaveable {
         mutableStateOf<Long?>(debt.linkedAccountId ?: accounts.firstOrNull()?.id)
     }
 
-    AlertDialog(
+    ExpressiveDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("settle_debt_dialog"),
-        shape = RoundedCornerShape(28.dp),
-        title = {
+        modifier = Modifier.testTag("settle_debt_dialog")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .padding(24.dp)
+        ) {
             Text(
                 text = "Закрыть долг полностью?",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        text = {
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Column(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
                     text = "Остаток ${MoneyMath.formatMoney(debt.currentAmount)} ₸ для контакта «${debt.personName}» будет полностью рассчитан.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.tabularMoney(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -1165,46 +1189,73 @@ private fun SettleDebtDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
-                            FilterChip(
-                                selected = selectedAccountId == null,
-                                onClick = { selectedAccountId = null },
-                                label = { Text("Без транзакции") },
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                        }
-                        items(accounts, key = { it.id }) { acc ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedAccountId == null,
+                            onClick = {
+                                tactile.onClick()
+                                selectedAccountId = null
+                            },
+                            label = { Text("Без транзакции") },
+                            shape = ChipShape,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                        accounts.forEach { acc ->
                             FilterChip(
                                 selected = selectedAccountId == acc.id,
-                                onClick = { selectedAccountId = acc.id },
+                                onClick = {
+                                    tactile.onClick()
+                                    selectedAccountId = acc.id
+                                },
                                 label = { Text(acc.name) },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("settle_account_chip_${acc.id}")
+                                shape = ChipShape,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settle_account_chip_${acc.id}")
                             )
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(selectedAccountId) },
-                modifier = Modifier.testTag("settle_confirm_btn"),
-                shape = RoundedCornerShape(12.dp)
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Закрыть долг")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("settle_cancel_btn")
-            ) {
-                Text("Отмена")
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("settle_cancel_btn")
+                ) {
+                    Text("Отмена")
+                }
+                Button(
+                    onClick = {
+                        tactile.onSuccess()
+                        onConfirm(selectedAccountId)
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("settle_confirm_btn")
+                ) {
+                    Text("Закрыть долг")
+                }
             }
         }
-    )
+    }
 }

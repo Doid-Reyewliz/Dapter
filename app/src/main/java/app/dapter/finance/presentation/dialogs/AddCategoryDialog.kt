@@ -1,10 +1,10 @@
 ﻿package app.dapter.finance.presentation.dialogs
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,21 +12,22 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -47,14 +48,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.rememberTactileFeedback
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.OnPrimaryLight
+import app.dapter.finance.ui.theme.OnSurfaceLight
+import app.dapter.finance.ui.theme.SubCardShape
 
 /**
  * Modal dialog enabling users to add new expense, income, or transfer categories
@@ -96,39 +105,49 @@ fun AddCategoryDialog(
     }
 
     val activeColor = CategoryVisualRegistry.getColor(selectedColorHex)
+    val activeContentColor = if (activeColor.luminance() > 0.4f) OnSurfaceLight else OnPrimaryLight
     val activeIcon = CategoryVisualRegistry.getIcon(selectedIconKey)
 
-    AlertDialog(
+    ExpressiveDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("add_category_dialog"),
-        title = {
+        modifier = Modifier.testTag("add_category_dialog")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .padding(24.dp)
+        ) {
+            // Sticky Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(activeColor.copy(alpha = 0.18f)),
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Category,
                             contentDescription = null,
-                            tint = activeColor,
-                            modifier = Modifier.size(22.dp)
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
                             text = "New Category",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "Add custom tracking category",
@@ -137,17 +156,23 @@ fun AddCategoryDialog(
                         )
                     }
                 }
-                IconButton(onClick = {
-                    tactile.onClick()
-                    onDismiss()
-                }) {
+                IconButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    modifier = Modifier.size(48.dp)
+                ) {
                     Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
                 }
             }
-        },
-        text = {
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Scrollable Body
             Column(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -156,16 +181,16 @@ fun AddCategoryDialog(
                 Column {
                     Text(
                         text = "CATEGORY TYPE",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 0.8.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         TransactionType.entries.forEach { type ->
                             val isSelected = selectedType == type
@@ -174,7 +199,6 @@ fun AddCategoryDialog(
                                 onClick = {
                                     tactile.onToggle()
                                     selectedType = type
-                                    // Set smart icon and color defaults on type switch
                                     when (type) {
                                         TransactionType.INCOME -> {
                                             selectedIconKey = "payments"
@@ -193,17 +217,17 @@ fun AddCategoryDialog(
                                 label = {
                                     Text(
                                         text = type.name.lowercase().replaceFirstChar { it.uppercase() },
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
+                                        style = if (isSelected) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = ChipShape,
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = activeColor.copy(alpha = 0.2f),
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSurface
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -216,7 +240,7 @@ fun AddCategoryDialog(
                     label = { Text("Category Title") },
                     placeholder = { Text("e.g. Coffee, Freelance, Gym, Pets") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CardShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("new_category_name_input")
@@ -226,8 +250,7 @@ fun AddCategoryDialog(
                 Column {
                     Text(
                         text = "PREVIEW",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 0.8.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -235,8 +258,8 @@ fun AddCategoryDialog(
                     Spacer(modifier = Modifier.height(6.dp))
                     BentoCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerSize = 16.dp,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        shape = CardShape,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Row(
                             modifier = Modifier
@@ -247,15 +270,14 @@ fun AddCategoryDialog(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(activeColor.copy(alpha = 0.16f))
-                                    .border(1.dp, activeColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                                    .clip(CircleShape)
+                                    .background(activeColor),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = activeIcon,
                                     contentDescription = null,
-                                    tint = activeColor,
+                                    tint = activeContentColor,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -265,23 +287,21 @@ fun AddCategoryDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (nameText.isNotBlank()) nameText else "New Category Name",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = activeColor.copy(alpha = 0.12f)
+                                    shape = ChipShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer
                                 ) {
                                     Text(
                                         text = selectedType.name,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = activeColor,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -298,16 +318,15 @@ fun AddCategoryDialog(
                     ) {
                         Text(
                             text = "SELECT COLOR",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 0.8.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = CategoryVisualRegistry.colors.firstOrNull { it.hex.equals(selectedColorHex, true) }?.name ?: selectedColorHex,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = activeColor
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
@@ -315,23 +334,18 @@ fun AddCategoryDialog(
 
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         CategoryVisualRegistry.colors.forEach { colorOption ->
                             val isSelected = selectedColorHex.equals(colorOption.hex, ignoreCase = true)
                             val optColor = CategoryVisualRegistry.getColor(colorOption.hex)
+                            val checkTint = if (optColor.luminance() > 0.4f) OnSurfaceLight else OnPrimaryLight
 
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(optColor)
-                                    .border(
-                                        width = if (isSelected) 3.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                        shape = CircleShape
-                                    )
                                     .clickable {
                                         tactile.onToggle()
                                         selectedColorHex = colorOption.hex
@@ -339,13 +353,26 @@ fun AddCategoryDialog(
                                     .testTag("new_cat_color_${colorOption.hex}"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(optColor)
+                                        .border(
+                                            width = if (isSelected) 3.dp else 1.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = checkTint,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -356,8 +383,7 @@ fun AddCategoryDialog(
                 Column {
                     Text(
                         text = "SELECT ICON",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 0.8.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -369,23 +395,26 @@ fun AddCategoryDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val iconAnimSpec = ExpressiveMotionTokens.fastEffects<Color>()
                         CategoryVisualRegistry.icons.forEach { iconOption ->
                             val isSelected = selectedIconKey.equals(iconOption.key, ignoreCase = true)
                             val containerBg by animateColorAsState(
-                                targetValue = if (isSelected) activeColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                animationSpec = iconAnimSpec,
                                 label = "icon_bg"
                             )
                             val iconTint by animateColorAsState(
-                                targetValue = if (isSelected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = iconAnimSpec,
                                 label = "icon_tint"
                             )
 
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = SubCardShape,
                                 color = containerBg,
-                                border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, activeColor) else null,
+                                border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .clickable {
                                         tactile.onToggle()
                                         selectedIconKey = iconOption.key
@@ -394,7 +423,7 @@ fun AddCategoryDialog(
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxSize()
                                 ) {
                                     Icon(
                                         imageVector = iconOption.icon,
@@ -408,42 +437,55 @@ fun AddCategoryDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    tactile.onClick()
-                    if (nameText.isNotBlank()) {
-                        onConfirm(
-                            nameText.trim(),
-                            selectedIconKey,
-                            selectedColorHex,
-                            selectedType
-                        )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Sticky Actions
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
                         onDismiss()
-                    }
-                },
-                enabled = nameText.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = activeColor),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("confirm_create_category_btn")
-            ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Create Category")
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                }
+
+                Button(
+                    onClick = {
+                        tactile.onClick()
+                        if (nameText.isNotBlank()) {
+                            onConfirm(
+                                nameText.trim(),
+                                selectedIconKey,
+                                selectedColorHex,
+                                selectedType
+                            )
+                            onDismiss()
+                        }
+                    },
+                    enabled = nameText.isNotBlank(),
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = activeColor,
+                        contentColor = activeContentColor
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("confirm_create_category_btn")
+                ) {
+                    Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Create Category", style = MaterialTheme.typography.labelLargeEmphasized)
+                }
             }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = {
-                    tactile.onClick()
-                    onDismiss()
-                },
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Cancel")
-            }
-        },
-        shape = RoundedCornerShape(24.dp)
-    )
+        }
+    }
 }

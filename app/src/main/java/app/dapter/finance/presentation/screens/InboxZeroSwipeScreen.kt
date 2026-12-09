@@ -1,11 +1,14 @@
 package app.dapter.finance.presentation.screens
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -16,31 +19,39 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +74,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,14 +90,26 @@ import androidx.compose.ui.zIndex
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.ExpressiveDialog
+import app.dapter.finance.presentation.components.SETTLED_CHECK_HOLD_MS
 import app.dapter.finance.presentation.components.rememberTactileFeedback
+import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.expressiveBounce
+import app.dapter.finance.ui.theme.listItemPositionShape
+import app.dapter.finance.ui.theme.resolveListItemPosition
+import app.dapter.finance.ui.theme.tabularMoney
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -102,8 +126,29 @@ fun InboxZeroSwipeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+
+        PredictiveBackHandler(enabled = true) { progressFlow ->
+            try {
+                progressFlow.collect { backEvent ->
+                    predictiveBackProgress = backEvent.progress.coerceIn(0f, 1f)
+                }
+                predictiveBackProgress = 0f
+                onDismiss()
+            } catch (_: CancellationException) {
+                predictiveBackProgress = 0f
+            }
+        }
+
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val backScale = 1f - (0.06f * predictiveBackProgress)
+                    scaleX = backScale
+                    scaleY = backScale
+                    alpha = 1f - (0.15f * predictiveBackProgress)
+                },
             color = MaterialTheme.colorScheme.background
         ) {
             InboxZeroSwipeContent(
@@ -118,6 +163,7 @@ fun InboxZeroSwipeDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InboxZeroSwipeContent(
     transactions: List<Transaction>,
@@ -128,24 +174,62 @@ fun InboxZeroSwipeContent(
     onClose: () -> Unit
 ) {
     val haptic = rememberTactileFeedback()
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    var currentIndex by remember { mutableIntStateOf(0) }
+    var processedIds by remember { mutableStateOf(emptySet<Long>()) }
     var showCategoryPicker by remember { mutableStateOf(false) }
 
-    val remainingCount = (transactions.size - currentIndex).coerceAtLeast(0)
-    val currentTx = if (currentIndex < transactions.size) transactions[currentIndex] else null
+    val performConfirmHaptic = {
+        haptic.onSuccess()
+        val hapticConstant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.KEYBOARD_TAP
+        }
+        view.performHapticFeedback(hapticConstant)
+    }
+
+    val performExcludeHaptic = {
+        haptic.onDelete()
+        val hapticConstant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.REJECT
+        } else {
+            HapticFeedbackConstants.LONG_PRESS
+        }
+        view.performHapticFeedback(hapticConstant)
+    }
+
+    val remainingTransactions = remember(transactions, processedIds) {
+        transactions.filter { it.id !in processedIds }
+    }
+    val remainingCount = remainingTransactions.size
+    val currentTx = remainingTransactions.firstOrNull()
 
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var resetJob by remember { mutableStateOf<Job?>(null) }
+    var settledBurstTick by remember { mutableIntStateOf(0) }
+    var showSettledBurst by remember { mutableStateOf(false) }
 
-    val advanceCard = {
+    LaunchedEffect(settledBurstTick) {
+        if (settledBurstTick > 0) {
+            if (ExpressiveMotionTokens.areSystemAnimatorsEnabled()) {
+                showSettledBurst = true
+                delay(SETTLED_CHECK_HOLD_MS)
+                showSettledBurst = false
+            } else {
+                showSettledBurst = false
+            }
+        }
+    }
+
+    val advanceCard: (Long) -> Unit = { processedTxId ->
         resetJob?.cancel()
         resetJob = null
         dragOffsetX = 0f
         dragOffsetY = 0f
-        currentIndex++
+        processedIds = processedIds + processedTxId
     }
 
     Column(
@@ -161,11 +245,14 @@ fun InboxZeroSwipeContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Text(
                     text = "🗂️ Inbox Zero Swipe",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (remainingCount > 0) {
                     Spacer(modifier = Modifier.width(8.dp))
@@ -175,9 +262,22 @@ fun InboxZeroSwipeContent(
                     ) {
                         Text(
                             text = "$remainingCount",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = showSettledBurst,
+                    enter = fadeIn(ExpressiveMotionTokens.effectsTween(120)),
+                    exit = fadeOut(ExpressiveMotionTokens.effectsTween(180))
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        InboxZeroSettledMorphBadge(
+                            morphKey = settledBurstTick,
+                            size = 24.dp
                         )
                     }
                 }
@@ -185,7 +285,9 @@ fun InboxZeroSwipeContent(
 
             IconButton(
                 onClick = onClose,
-                modifier = Modifier.testTag("inbox_zero_close_btn")
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("inbox_zero_close_btn")
             ) {
                 Icon(Icons.Default.Close, contentDescription = "Закрыть")
             }
@@ -306,7 +408,7 @@ fun InboxZeroSwipeContent(
                 }
 
                 // 1. Subtle orbital ring background
-                val orbitColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                val orbitColor = MaterialTheme.colorScheme.outlineVariant
                 Canvas(
                     modifier = Modifier.size(
                         width = rxDp * 2,
@@ -323,17 +425,17 @@ fun InboxZeroSwipeContent(
                 }
 
                 // 2. Top Exclude Target Guide
-                val excludeRed = Color(0xFFEF4444)
                 val excludeScale by animateFloatAsState(
                     targetValue = if (isExcludeTargeted) 1.15f else 1.0f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = ExpressiveMotionTokens.fastSpatial(),
                     label = "excludeScale"
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isExcludeTargeted) excludeRed else excludeRed.copy(alpha = 0.12f),
-                    border = BorderStroke(1.5.dp, excludeRed.copy(alpha = if (isExcludeTargeted) 1.0f else 0.4f)),
+                    shape = SubCardShape,
+                    color = if (isExcludeTargeted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.errorContainer,
+                    contentColor = if (isExcludeTargeted) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onErrorContainer,
+                    border = if (isExcludeTargeted) BorderStroke(1.5.dp, MaterialTheme.colorScheme.error) else null,
                     shadowElevation = if (isExcludeTargeted) 8.dp else 0.dp,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -352,13 +454,13 @@ fun InboxZeroSwipeContent(
                         Icon(
                             imageVector = Icons.Default.VisibilityOff,
                             contentDescription = null,
-                            tint = if (isExcludeTargeted) Color.White else excludeRed,
+                            tint = if (isExcludeTargeted) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "Скрыть (Exclude)",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (isExcludeTargeted) Color.White else excludeRed
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = if (isExcludeTargeted) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onErrorContainer
                         )
                     }
                 }
@@ -368,16 +470,19 @@ fun InboxZeroSwipeContent(
                 val suggestedIcon = remember(currentCat) { CategoryVisualRegistry.getIcon(currentCat?.iconName) }
                 val targetCatColor = targetCategory?.let { CategoryVisualRegistry.getColor(it.colorHex) }
 
-                val cardBorderColor = targetCatColor
-                    ?: if (isExcludeTargeted) excludeRed else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                val cardBorderWidth = if (targetCategory != null || isExcludeTargeted) 2.5.dp else 1.dp
+                val cardBorder = when {
+                    targetCatColor != null -> BorderStroke(2.5.dp, targetCatColor)
+                    isExcludeTargeted -> BorderStroke(2.5.dp, MaterialTheme.colorScheme.error)
+                    else -> null
+                }
+                val snapBackSpec = ExpressiveMotionTokens.defaultSpatial<Float>()
 
                 Card(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = DapterShapes.largeIncreased,
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     ),
-                    border = BorderStroke(cardBorderWidth, cardBorderColor),
+                    border = cardBorder,
                     elevation = CardDefaults.cardElevation(defaultElevation = if (targetCategory != null) 10.dp else 4.dp),
                     modifier = Modifier
                         .zIndex(5f)
@@ -385,7 +490,7 @@ fun InboxZeroSwipeContent(
                         .offset { IntOffset(dragOffsetX.roundToInt(), dragOffsetY.roundToInt()) }
                         .rotate(dragOffsetX / 35f)
                         .testTag("inbox_zero_card")
-                        .pointerInput(currentTx.id) {
+                        .pointerInput(currentTx.id, snapBackSpec) {
                             detectDragGestures(
                                 onDragStart = {
                                     resetJob?.cancel()
@@ -398,14 +503,15 @@ fun InboxZeroSwipeContent(
 
                                     when {
                                         isExclude -> {
-                                            haptic.onDelete()
+                                            performExcludeHaptic()
                                             onExclude(currentTx)
-                                            advanceCard()
+                                            advanceCard(currentTx.id)
                                         }
                                         dropTarget != null -> {
-                                            haptic.onSuccess()
+                                            performConfirmHaptic()
+                                            settledBurstTick++
                                             onChange(currentTx, dropTarget)
-                                            advanceCard()
+                                            advanceCard(currentTx.id)
                                         }
                                         else -> {
                                             resetJob?.cancel()
@@ -415,14 +521,14 @@ fun InboxZeroSwipeContent(
                                                         animate(
                                                             initialValue = dragOffsetX,
                                                             targetValue = 0f,
-                                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                                            animationSpec = snapBackSpec
                                                         ) { v, _ -> dragOffsetX = v }
                                                     }
                                                     launch {
                                                         animate(
                                                             initialValue = dragOffsetY,
                                                             targetValue = 0f,
-                                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                                            animationSpec = snapBackSpec
                                                         ) { v, _ -> dragOffsetY = v }
                                                     }
                                                 }
@@ -438,14 +544,14 @@ fun InboxZeroSwipeContent(
                                                 animate(
                                                     initialValue = dragOffsetX,
                                                     targetValue = 0f,
-                                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                                    animationSpec = snapBackSpec
                                                 ) { v, _ -> dragOffsetX = v }
                                             }
                                             launch {
                                                 animate(
                                                     initialValue = dragOffsetY,
                                                     targetValue = 0f,
-                                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                                    animationSpec = snapBackSpec
                                                 ) { v, _ -> dragOffsetY = v }
                                             }
                                         }
@@ -473,11 +579,11 @@ fun InboxZeroSwipeContent(
                         ) {
                             Text(
                                 text = dateStr,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp).tabularMoney(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
+                                shape = DapterShapes.extraSmall,
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
@@ -493,8 +599,8 @@ fun InboxZeroSwipeContent(
                         Column(modifier = Modifier.padding(vertical = 1.dp)) {
                             Text(
                                 text = currentTx.merchant,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("inbox_zero_merchant")
@@ -502,17 +608,18 @@ fun InboxZeroSwipeContent(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "-$amountStr ${currentTx.currency}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 18.sp),
+                                style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                                 color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("inbox_zero_amount")
                             )
                         }
 
                         // Bottom: Suggested category pill
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 2.dp,
+                            shape = SubCardShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("inbox_zero_suggested_pill")
@@ -567,9 +674,10 @@ fun InboxZeroSwipeContent(
                         iconSize = iconSize,
                         fontSize = fontSize,
                         onClick = {
-                            haptic.onSuccess()
+                            performConfirmHaptic()
+                            settledBurstTick++
                             onChange(currentTx, category)
-                            advanceCard()
+                            advanceCard(currentTx.id)
                         },
                         modifier = Modifier.offset {
                             IntOffset(catX.roundToInt(), catY.roundToInt())
@@ -581,6 +689,9 @@ fun InboxZeroSwipeContent(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Action Buttons for one-tap actions
+            val excludeInteractionSource = remember { MutableInteractionSource() }
+            val changeInteractionSource = remember { MutableInteractionSource() }
+            val confirmInteractionSource = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -591,12 +702,14 @@ fun InboxZeroSwipeContent(
                 // Button 1: Exclude
                 IconButton(
                     onClick = {
-                        haptic.onDelete()
+                        performExcludeHaptic()
                         onExclude(currentTx)
-                        advanceCard()
+                        advanceCard(currentTx.id)
                     },
+                    interactionSource = excludeInteractionSource,
                     modifier = Modifier
                         .size(52.dp)
+                        .expressiveBounce(interactionSource = excludeInteractionSource)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.errorContainer)
                         .testTag("inbox_zero_exclude_btn")
@@ -614,8 +727,10 @@ fun InboxZeroSwipeContent(
                         haptic.onToggle()
                         showCategoryPicker = true
                     },
+                    interactionSource = changeInteractionSource,
                     modifier = Modifier
                         .size(52.dp)
+                        .expressiveBounce(interactionSource = changeInteractionSource)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.secondaryContainer)
                         .testTag("inbox_zero_change_btn")
@@ -630,12 +745,15 @@ fun InboxZeroSwipeContent(
                 // Button 3: Confirm suggested category
                 IconButton(
                     onClick = {
-                        haptic.onSuccess()
+                        performConfirmHaptic()
+                        settledBurstTick++
                         onConfirm(currentTx)
-                        advanceCard()
+                        advanceCard(currentTx.id)
                     },
+                    interactionSource = confirmInteractionSource,
                     modifier = Modifier
                         .size(60.dp)
+                        .expressiveBounce(interactionSource = confirmInteractionSource)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary)
                         .testTag("inbox_zero_confirm_btn")
@@ -662,17 +780,14 @@ fun InboxZeroSwipeContent(
                     modifier = Modifier.padding(24.dp)
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(80.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        modifier = Modifier.testTag("settled_check_overlay"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.DoneAll,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(48.dp)
+                        InboxZeroSettledMorphBadge(
+                            morphKey = "inbox_zero_complete",
+                            size = 80.dp,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            iconTint = MaterialTheme.colorScheme.primary
                         )
                     }
 
@@ -680,7 +795,7 @@ fun InboxZeroSwipeContent(
 
                     Text(
                         text = "🎉 Inbox Zero!",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
                         color = MaterialTheme.colorScheme.onBackground
                     )
 
@@ -689,16 +804,18 @@ fun InboxZeroSwipeContent(
                     Text(
                         text = "Все неразобранные операции проверены и разложены по полочкам.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(24.dp))
 
                     Button(
                         onClick = onClose,
-                        shape = RoundedCornerShape(14.dp)
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Text("Отлично")
+                        Text("Отлично", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -707,33 +824,153 @@ fun InboxZeroSwipeContent(
 
     // Quick category picker dialog (fallback for change button)
     if (showCategoryPicker && currentTx != null) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showCategoryPicker = false },
-            title = { Text("Выберите категорию") },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    categories.forEach { cat ->
+        ExpressiveDialog(
+            onDismissRequest = { showCategoryPicker = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = "Выберите категорию",
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    categories.forEachIndexed { idx, cat ->
+                        val catColor = remember(cat.colorHex) { CategoryVisualRegistry.getColor(cat.colorHex) }
+                        val catIcon = remember(cat.iconName) { CategoryVisualRegistry.getIcon(cat.iconName) }
+                        val itemShape = listItemPositionShape(
+                            resolveListItemPosition(idx, categories.size),
+                            outerRadius = 24.dp,
+                            innerRadius = 6.dp
+                        )
                         Surface(
                             onClick = {
+                                performConfirmHaptic()
+                                settledBurstTick++
                                 onChange(currentTx, cat)
                                 showCategoryPicker = false
-                                advanceCard()
+                                advanceCard(currentTx.id)
                             },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = itemShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(
-                                text = cat.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = catIcon,
+                                    contentDescription = null,
+                                    tint = catColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = cat.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                 }
-            },
-            confirmButton = {}
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showCategoryPicker = false },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(LocalAppStrings.current.cancelWord)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InboxZeroSettledMorphBadge(
+    morphKey: Any?,
+    size: Dp,
+    containerColor: Color = MaterialTheme.colorScheme.tertiaryContainer,
+    iconTint: Color = MaterialTheme.colorScheme.onTertiaryContainer,
+    modifier: Modifier = Modifier
+) {
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val scale = remember(morphKey) { Animatable(if (animatorsEnabled) 0.65f else 1f) }
+    val checkScale = remember(morphKey) { Animatable(if (animatorsEnabled) 0.4f else 1f) }
+    val spatialSpec = ExpressiveMotionTokens.fastSpatial<Float>()
+
+    LaunchedEffect(morphKey, animatorsEnabled) {
+        if (animatorsEnabled) {
+            scale.snapTo(0.65f)
+            checkScale.snapTo(0.4f)
+            coroutineScope {
+                launch {
+                    scale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spatialSpec
+                    )
+                }
+                launch {
+                    checkScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spatialSpec
+                    )
+                }
+            }
+        } else {
+            scale.snapTo(1f)
+            checkScale.snapTo(1f)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+            .clip(CircleShape)
+            .background(containerColor)
+            .testTag("settled_check_badge"),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier
+                .size(size * 0.58f)
+                .graphicsLayer {
+                    scaleX = checkScale.value
+                    scaleY = checkScale.value
+                }
         )
     }
 }
@@ -754,43 +991,38 @@ private fun CategoryRadialBubble(
     val targetScale = if (isTargeted) 1.35f else if (isSuggested) 1.08f else 1.0f
     val scale by animateFloatAsState(
         targetValue = targetScale,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = ExpressiveMotionTokens.fastSpatial(),
         label = "bubbleScale"
     )
 
-    val surfaceColor = if (isTargeted) {
-        catColor
-    } else if (isSuggested) {
-        catColor.copy(alpha = 0.18f)
-    } else {
-        MaterialTheme.colorScheme.surface
+    val surfaceColor = when {
+        isTargeted -> MaterialTheme.colorScheme.primaryContainer
+        isSuggested -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
 
-    val iconColor = if (isTargeted) {
-        Color.White
-    } else {
-        catColor
+    val iconColor = when {
+        isTargeted -> MaterialTheme.colorScheme.onPrimaryContainer
+        isSuggested -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
-    val borderColor = if (isTargeted) {
-        Color.White
-    } else if (isSuggested) {
-        catColor
-    } else {
-        catColor.copy(alpha = 0.45f)
+    val bubbleBorder = when {
+        isTargeted -> BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
+        isSuggested -> BorderStroke(2.dp, catColor)
+        else -> null
     }
-
-    val borderWidth = if (isTargeted) 2.5.dp else if (isSuggested) 2.dp else 1.dp
     val elevation = if (isTargeted) 12.dp else if (isSuggested) 4.dp else 2.dp
 
     Column(
         modifier = modifier
             .zIndex(2f)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(SubCardShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -803,7 +1035,7 @@ private fun CategoryRadialBubble(
         Surface(
             shape = CircleShape,
             color = surfaceColor,
-            border = BorderStroke(borderWidth, borderColor),
+            border = bubbleBorder,
             shadowElevation = elevation,
             modifier = Modifier.size(diameter)
         ) {
@@ -839,7 +1071,7 @@ private fun CategoryRadialBubble(
                 fontSize = fontSize,
                 fontWeight = if (isTargeted || isSuggested) FontWeight.Bold else FontWeight.Medium
             ),
-            color = if (isTargeted) catColor else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isTargeted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

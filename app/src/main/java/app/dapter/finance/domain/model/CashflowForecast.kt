@@ -17,15 +17,20 @@ data class CashflowForecast(
     val projectedEndOfMonthBalance: Double,
     val pendingRecurringAmount: Double,
     val burnStatus: BurnStatus,
-    val adviceMessage: String
+    val adviceMessage: String,
+    val isEarlyCycleGuardActive: Boolean = false
 )
 
 object CashflowForecaster {
+    const val MIN_EARLY_MONTH_DAYS = 7
+
     fun calculate(
         totalBalance: Double,
         transactions: List<Transaction>,
         recurringRules: List<RecurringRule>,
-        daysWindow: Int = 30
+        daysWindow: Int = 30,
+        enforceEarlyMonthGuard: Boolean = false,
+        currentDayOverride: Int? = null
     ): CashflowForecast {
         val now = System.currentTimeMillis()
         val windowStart = now - (daysWindow * 24L * 60L * 60L * 1000L)
@@ -40,7 +45,7 @@ object CashflowForecaster {
 
         val cal = Calendar.getInstance()
         val maxDaysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val currentDay = cal.get(Calendar.DAY_OF_MONTH)
+        val currentDay = (currentDayOverride ?: cal.get(Calendar.DAY_OF_MONTH)).coerceIn(1, maxDaysInMonth)
         val remainingDays = (maxDaysInMonth - currentDay).coerceAtLeast(0)
 
         val endOfMonthCal = Calendar.getInstance().apply {
@@ -66,18 +71,28 @@ object CashflowForecaster {
             }
         }
 
-        val status = when {
+        val rawStatus = when {
             runwayDays <= 14 -> BurnStatus.CRITICAL
             runwayDays <= 30 -> BurnStatus.CAUTION
             netDaily >= 0 -> BurnStatus.SURPLUS
             else -> BurnStatus.BALANCED
         }
 
-        val advice = when (status) {
-            BurnStatus.SURPLUS -> "Доходы превышают расходы (+${netDaily.toInt()} ₸/день). Отличный момент для пополнения копилки!"
-            BurnStatus.BALANCED -> "Баланс стабилен, подушки безопасности хватит примерно на $runwayDays дн."
-            BurnStatus.CAUTION -> "Внимание: при текущем темпе трат средств хватит примерно на $runwayDays дн."
-            BurnStatus.CRITICAL -> "Критический расход! Резервов менее чем на 2 недели."
+        val isEarlyCycleGuardActive = enforceEarlyMonthGuard &&
+            currentDay < MIN_EARLY_MONTH_DAYS &&
+            (rawStatus == BurnStatus.CRITICAL || rawStatus == BurnStatus.CAUTION)
+
+        val status = if (isEarlyCycleGuardActive) BurnStatus.BALANCED else rawStatus
+
+        val advice = if (isEarlyCycleGuardActive) {
+            "Начало месяца (день $currentDay): данных ещё мало для точного прогноза темпа трат."
+        } else {
+            when (status) {
+                BurnStatus.SURPLUS -> "Доходы превышают расходы (+${netDaily.toInt()} ₸/день). Отличный момент для пополнения копилки!"
+                BurnStatus.BALANCED -> "Баланс стабилен, подушки безопасности хватит примерно на $runwayDays дн."
+                BurnStatus.CAUTION -> "Внимание: при текущем темпе трат средств хватит примерно на $runwayDays дн."
+                BurnStatus.CRITICAL -> "Критический расход! Резервов менее чем на 2 недели."
+            }
         }
 
         return CashflowForecast(
@@ -88,7 +103,8 @@ object CashflowForecaster {
             projectedEndOfMonthBalance = projectedEndOfMonth,
             pendingRecurringAmount = pendingRecurring,
             burnStatus = status,
-            adviceMessage = advice
+            adviceMessage = advice,
+            isEarlyCycleGuardActive = isEarlyCycleGuardActive
         )
     }
 }

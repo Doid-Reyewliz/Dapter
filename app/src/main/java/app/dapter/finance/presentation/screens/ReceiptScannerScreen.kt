@@ -4,49 +4,44 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,12 +57,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.parser.CategoryClassifier
@@ -78,6 +70,12 @@ import app.dapter.finance.domain.parser.ReceiptAnalysisResult
 import app.dapter.finance.domain.parser.ReceiptImageAnalyzer
 import app.dapter.finance.domain.util.MoneyMath
 import app.dapter.finance.presentation.viewmodel.MainUiState
+import app.dapter.finance.ui.theme.BentoCardShape
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.tabularMoney
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -267,8 +265,8 @@ fun ReceiptScannerScreen(
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(48.dp)
+                    .clip(DapterShapes.large)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .testTag("receipt_back_btn")
             ) {
@@ -285,11 +283,7 @@ fun ReceiptScannerScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Сканер чеков",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                        letterSpacing = (-0.4).sp
-                    ),
+                    style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -297,7 +291,9 @@ fun ReceiptScannerScreen(
                 Text(
                     text = "Распознавание OFD QR и чеков покупок",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -320,8 +316,9 @@ fun ReceiptScannerScreen(
                         onClick = { cameraLauncher.launch(null) },
                         modifier = Modifier
                             .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("receipt_scan_camera_btn"),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = DapterShapes.largeIncreased,
                         colors = CardDefaults.elevatedCardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer
                         )
@@ -342,8 +339,10 @@ fun ReceiptScannerScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Камера",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -352,8 +351,9 @@ fun ReceiptScannerScreen(
                         onClick = { galleryLauncher.launch("image/*") },
                         modifier = Modifier
                             .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("receipt_scan_gallery_btn"),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = DapterShapes.largeIncreased,
                         colors = CardDefaults.elevatedCardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer
                         )
@@ -374,8 +374,10 @@ fun ReceiptScannerScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Галерея",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -386,12 +388,12 @@ fun ReceiptScannerScreen(
             captureStatus?.let { status ->
                 item {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CardShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -403,7 +405,7 @@ fun ReceiptScannerScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = status,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
@@ -415,9 +417,9 @@ fun ReceiptScannerScreen(
             item {
                 ElevatedCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = BentoCardShape,
                     colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -431,7 +433,7 @@ fun ReceiptScannerScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "OFD QR или текст чека",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -445,7 +447,7 @@ fun ReceiptScannerScreen(
                                 .fillMaxWidth()
                                 .height(110.dp)
                                 .testTag("receipt_raw_input"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = CardShape,
                             maxLines = 4
                         )
 
@@ -458,8 +460,10 @@ fun ReceiptScannerScreen(
                             Button(
                                 onClick = { parseInput(rawInput) },
                                 enabled = rawInput.isNotBlank(),
-                                modifier = Modifier.testTag("receipt_parse_btn"),
-                                shape = RoundedCornerShape(12.dp)
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("receipt_parse_btn")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
@@ -467,7 +471,12 @@ fun ReceiptScannerScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Распознать")
+                                Text(
+                                    text = "Распознать",
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -478,9 +487,9 @@ fun ReceiptScannerScreen(
             item {
                 ElevatedCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = BentoCardShape,
                     colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
@@ -489,7 +498,10 @@ fun ReceiptScannerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
                                     contentDescription = null,
@@ -499,15 +511,19 @@ fun ReceiptScannerScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "Данные чека",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
+
+                            Spacer(modifier = Modifier.width(8.dp))
 
                             // Formatted parsed date
                             Text(
                                 text = dateFormat.format(Date(parsedTimestamp)),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.tabularMoney(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.testTag("receipt_date_text")
                             )
@@ -518,7 +534,7 @@ fun ReceiptScannerScreen(
                         // Hero Amount Input
                         Text(
                             text = "СУММА К ОПЛАТЕ",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmallEmphasized,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -527,11 +543,12 @@ fun ReceiptScannerScreen(
                             onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
                             label = { Text("Итоговая сумма (₸)") },
                             singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.tabularMoney(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("receipt_amount_input"),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = CardShape
                         )
 
                         Spacer(modifier = Modifier.height(14.dp))
@@ -539,7 +556,7 @@ fun ReceiptScannerScreen(
                         // Merchant Input
                         Text(
                             text = "МАГАЗИН / ОРГАНИЗАЦИЯ",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmallEmphasized,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -551,14 +568,14 @@ fun ReceiptScannerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("receipt_merchant_input"),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = CardShape
                         )
 
                         // Extracted Line Items List
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = "ПОЗИЦИИ ЧЕКА (${lineItems.size})",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -567,7 +584,7 @@ fun ReceiptScannerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("receipt_items_list"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = CardShape,
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             )
@@ -606,13 +623,13 @@ fun ReceiptScannerScreen(
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = "${MoneyMath.formatMoney(item.price)} ₸",
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                style = MaterialTheme.typography.bodyMediumEmphasized.tabularMoney(),
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                         if (index < lineItems.lastIndex) {
                                             HorizontalDivider(
-                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                                                color = MaterialTheme.colorScheme.outlineVariant,
                                                 modifier = Modifier.padding(vertical = 2.dp)
                                             )
                                         }
@@ -625,21 +642,26 @@ fun ReceiptScannerScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = "СЧЁТ ОПЛАТЫ",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmallEmphasized,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        LazyRow(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(state.accounts, key = { it.id }) { acc ->
+                            state.accounts.forEach { acc ->
                                 FilterChip(
                                     selected = selectedAccountId == acc.id,
                                     onClick = { selectedAccountId = acc.id },
-                                    label = { Text(acc.name) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.testTag("receipt_account_chip_${acc.id}")
+                                    label = { Text(acc.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    shape = ChipShape,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("receipt_account_chip_${acc.id}")
                                 )
                             }
                         }
@@ -648,22 +670,27 @@ fun ReceiptScannerScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = "КАТЕГОРИЯ РАСХОДА",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmallEmphasized,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
                         val expenseCategories = state.categories.filter { it.type == TransactionType.EXPENSE }
-                        LazyRow(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(expenseCategories, key = { it.id }) { cat ->
+                            expenseCategories.forEach { cat ->
                                 FilterChip(
                                     selected = selectedCategoryId == cat.id,
                                     onClick = { selectedCategoryId = cat.id },
-                                    label = { Text(cat.name) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.testTag("receipt_category_chip_${cat.id}")
+                                    label = { Text(cat.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    shape = ChipShape,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("receipt_category_chip_${cat.id}")
                                 )
                             }
                         }
@@ -708,13 +735,14 @@ fun ReceiptScannerScreen(
                         onBack()
                     },
                     enabled = canSave,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .defaultMinSize(minHeight = 56.dp)
                         .testTag("receipt_create_tx_btn"),
-                    shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
                     Icon(
@@ -726,7 +754,9 @@ fun ReceiptScannerScreen(
                     Text(
                         text = if (parsedAmt > 0.0) "Создать транзакцию • ${MoneyMath.formatMoney(parsedAmt)} ₸"
                         else "Создать транзакцию",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

@@ -7,36 +7,35 @@ import android.provider.Settings
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.ui.text.style.TextOverflow
-import app.dapter.finance.ui.theme.M3ExpressiveShapes
-import java.io.InputStream
-import java.io.ByteArrayInputStream
 import androidx.compose.material.icons.filled.ElectricBolt
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
@@ -46,13 +45,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import app.dapter.finance.data.notification.FinFlowForegroundService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,28 +57,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.data.notification.FinFlowForegroundService
 import app.dapter.finance.domain.model.BankBrand
+import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.BentoCard
-import app.dapter.finance.presentation.components.formatKzt
-import app.dapter.finance.presentation.components.rememberTactileFeedback
-import app.dapter.finance.presentation.viewmodel.MainUiState
-import androidx.compose.material3.TextButton
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
-import app.dapter.finance.ui.theme.ExpenseRose
-import app.dapter.finance.ui.theme.ForteMaroon
-import app.dapter.finance.ui.theme.FreedomTeal
-import app.dapter.finance.ui.theme.HalykGreen
-import app.dapter.finance.ui.theme.IncomeEmerald
-import app.dapter.finance.ui.theme.KaspiRed
 import app.dapter.finance.presentation.components.DapterPageHeader
+import app.dapter.finance.presentation.components.formatKzt
+import app.dapter.finance.presentation.components.getAccessibleBankBrandTextColor
+import app.dapter.finance.presentation.components.getBankBrandColor
+import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.presentation.viewmodel.MainUiState
+import app.dapter.finance.ui.theme.BentoCardShape
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.HeroCardShape
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.expenseColor
+import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.isDapterDarkTheme
+import app.dapter.finance.ui.theme.listItemPositionShape
+import app.dapter.finance.ui.theme.mintBadgeColor
+import app.dapter.finance.ui.theme.onMintBadgeColor
+import app.dapter.finance.ui.theme.tabularMoney
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BankIntegrationScreen(
     state: MainUiState,
@@ -152,59 +163,10 @@ fun BankIntegrationScreen(
             )
         }
 
-        // 100% Offline & Zero Telemetry Badge Card
-        item {
-            BentoCard(
-                cornerSize = 28.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Security,
-                            contentDescription = "Zero Telemetry",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column {
-                        Text(
-                            text = "100% OFFLINE & ZERO TELEMETRY",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.2.sp
-                            ),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Zero internet permissions. All banking statements and push notifications stay strictly encrypted on this device.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
-
         // Notification Listener Status & Settings Card
         item {
             BentoCard(
-                cornerSize = 30.dp,
+                shape = HeroCardShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
@@ -213,11 +175,10 @@ fun BankIntegrationScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = "24/7 BACKGROUND MONITORING & NOTIFICATIONS",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelMediumEmphasized.copy(
                                     letterSpacing = 1.2.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -225,24 +186,26 @@ fun BankIntegrationScreen(
                             Text(
                                 text = "Непрерывный учет расходов из банковских пушей",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = SubCardShape,
                             color = if (state.isNotificationListenerEnabled)
-                                IncomeEmerald.copy(alpha = 0.2f)
+                                MaterialTheme.mintBadgeColor
                             else
                                 MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = if (state.isNotificationListenerEnabled)
-                                IncomeEmerald
+                                MaterialTheme.onMintBadgeColor
                             else
                                 MaterialTheme.colorScheme.onSurfaceVariant
                         ) {
                             Text(
                                 text = if (state.isNotificationListenerEnabled) "CONNECTED" else "STANDBY / SIMULATOR",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
@@ -270,7 +233,7 @@ fun BankIntegrationScreen(
                             Column {
                                 Text(
                                     text = "Фоновая служба 24/7 (Always-On)",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleSmallEmphasized,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
@@ -281,14 +244,29 @@ fun BankIntegrationScreen(
                             }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
-                            checked = isBgServiceRunning,
-                            onCheckedChange = { checked ->
-                                tactile.onClick()
-                                isBgServiceRunning = checked
-                                FinFlowForegroundService.setEnabled(context, checked)
-                            }
-                        )
+                        val bgServiceInteractionSource = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .toggleable(
+                                    value = isBgServiceRunning,
+                                    role = Role.Switch,
+                                    interactionSource = bgServiceInteractionSource,
+                                    indication = null,
+                                    onValueChange = { checked ->
+                                        tactile.onClick()
+                                        isBgServiceRunning = checked
+                                        FinFlowForegroundService.setEnabled(context, checked)
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Switch(
+                                checked = isBgServiceRunning,
+                                onCheckedChange = null,
+                                interactionSource = bgServiceInteractionSource
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -296,8 +274,9 @@ fun BankIntegrationScreen(
                     // Battery Optimization Warning / Exemption
                     if (!isIgnoringBattery) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                            shape = CardShape,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -307,20 +286,20 @@ fun BankIntegrationScreen(
                                 Icon(
                                     imageVector = Icons.Default.ElectricBolt,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Оптимизация батареи активна",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        style = MaterialTheme.typography.labelMediumEmphasized,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                     Text(
                                         text = "Android может засыпать приложение при блокировке экрана.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -338,13 +317,19 @@ fun BankIntegrationScreen(
                                             } catch (_: Exception) {}
                                         }
                                     },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shapes = ButtonDefaults.shapes(),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary
-                                    )
+                                    ),
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 ) {
-                                    Text(strings.btnSetLimit, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                    Text(
+                                        text = strings.btnSetLimit,
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -356,14 +341,14 @@ fun BankIntegrationScreen(
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = IncomeEmerald,
+                                tint = MaterialTheme.incomeColor,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Батарея: без ограничений (максимальный приоритет в фоне)",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = IncomeEmerald
+                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                color = MaterialTheme.incomeColor
                             )
                         }
                     }
@@ -383,11 +368,11 @@ fun BankIntegrationScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        BankChip(name = "Freedom", pkg = "ffinbank.MyFreedom", color = FreedomTeal)
-                        BankChip(name = "Kaspi", pkg = "kz.kaspi.mobile", color = KaspiRed)
-                        BankChip(name = "Halyk", pkg = "kz.kkb.homebank", color = HalykGreen)
-                        BankChip(name = "Forte", pkg = "kz.forte.bank", color = ForteMaroon)
-                        BankChip(name = "Bereke", pkg = "kz.berekebank.mobile", color = Color(0xFF1E88E5))
+                        BankChip(name = "Freedom", pkg = "ffinbank.MyFreedom", brand = BankBrand.FREEDOM)
+                        BankChip(name = "Kaspi", pkg = "kz.kaspi.mobile", brand = BankBrand.KASPI)
+                        BankChip(name = "Halyk", pkg = "kz.kkb.homebank", brand = BankBrand.HALYK)
+                        BankChip(name = "Forte", pkg = "kz.forte.bank", brand = BankBrand.FORTE)
+                        BankChip(name = "Bereke", pkg = "kz.berekebank.mobile", brand = BankBrand.BEREKE)
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -401,16 +386,23 @@ fun BankIntegrationScreen(
                                 // Fallback
                             }
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shapes = ButtonDefaults.shapes(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
-                        modifier = Modifier.fillMaxWidth().testTag("open_notification_settings_btn")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("open_notification_settings_btn")
                     ) {
                         Icon(imageVector = Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.btnOpenNotificationSettings)
+                        Text(
+                            text = strings.btnOpenNotificationSettings,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -419,14 +411,13 @@ fun BankIntegrationScreen(
         // Live Push Notification Simulator Card
         item {
             BentoCard(
-                cornerSize = 30.dp,
+                shape = HeroCardShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
                         text = "LIVE BANK PUSH SIMULATOR",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMediumEmphasized.copy(
                             letterSpacing = 1.2.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -434,7 +425,7 @@ fun BankIntegrationScreen(
                     Text(
                         text = "Test instant regex extraction and auto-recording",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -442,16 +433,17 @@ fun BankIntegrationScreen(
                     // 1-Tap Preset Push Buttons
                     Text(
                         text = "Quick 1-Tap Presets:",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmallEmphasized,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         PresetPushRow(
                             bankName = "Freedom",
-                            color = FreedomTeal,
+                            brand = BankBrand.FREEDOM,
                             sampleText = "Покупка: 5 400 ₸, MAGNUM ALMATY KZ. Карта *7788. Доступно: 120 000 ₸",
+                            shape = listItemPositionShape(app.dapter.finance.ui.theme.resolveListItemPosition(0, 8), 24.dp, 6.dp),
                             onClick = {
                                 tactile.onSuccess()
                                 onSimulatePush(BankBrand.FREEDOM, "Покупка: 5 400 ₸, MAGNUM ALMATY KZ. Карта *7788. Доступно: 120 000 ₸")
@@ -460,8 +452,9 @@ fun BankIntegrationScreen(
 
                         PresetPushRow(
                             bankName = "Kaspi",
-                            color = KaspiRed,
+                            brand = BankBrand.KASPI,
                             sampleText = "Списание: 14 500 ₸, Magnum Daily. Карта *4412. Доступно: 45 200 ₸",
+                            shape = listItemPositionShape(app.dapter.finance.ui.theme.resolveListItemPosition(1, 8), 24.dp, 6.dp),
                             onClick = {
                                 tactile.onSuccess()
                                 onSimulatePush(BankBrand.KASPI, "Списание: 14 500 ₸, Magnum Daily. Карта *4412. Доступно: 45 200 ₸")
@@ -470,8 +463,9 @@ fun BankIntegrationScreen(
 
                         PresetPushRow(
                             bankName = "Halyk",
-                            color = HalykGreen,
+                            brand = BankBrand.HALYK,
                             sampleText = "Оплата 4 200 KZT в Wolt Kazakhstan. Karta *1092. Dostupno: 54000 KZT",
+                            shape = listItemPositionShape(app.dapter.finance.ui.theme.resolveListItemPosition(2, 8), 24.dp, 6.dp),
                             onClick = {
                                 tactile.onSuccess()
                                 onSimulatePush(BankBrand.HALYK, "Оплата 4 200 KZT в Wolt Kazakhstan. Karta *1092. Dostupno: 54000 KZT")
@@ -480,8 +474,9 @@ fun BankIntegrationScreen(
 
                         PresetPushRow(
                             bankName = "Forte",
-                            color = ForteMaroon,
+                            brand = BankBrand.FORTE,
                             sampleText = "Forte: Pokupka 8 890 ₸, Marwin. Karta *3344. Ostatok: 85000 KZT",
+                            shape = listItemPositionShape(app.dapter.finance.ui.theme.resolveListItemPosition(3, 8), 24.dp, 6.dp),
                             onClick = {
                                 tactile.onSuccess()
                                 onSimulatePush(BankBrand.FORTE, "Forte: Pokupka 8 890 ₸, Marwin. Karta *3344. Ostatok: 85000 KZT")
@@ -490,8 +485,9 @@ fun BankIntegrationScreen(
 
                         PresetPushRow(
                             bankName = "BCC",
-                            color = Color(0xFF009688),
+                            brand = BankBrand.BCC,
                             sampleText = "BCC.KZ: Покупка 6 200 ₸, INTERFOOD. Карта *8899. Доступно: 85 000 ₸",
+                            shape = listItemPositionShape(app.dapter.finance.ui.theme.resolveListItemPosition(4, 8), 24.dp, 6.dp),
                             onClick = {
                                 tactile.onSuccess()
                                 onSimulatePush(BankBrand.BCC, "BCC.KZ: Покупка 6 200 ₸, INTERFOOD. Карта *8899. Доступно: 85 000 ₸")
@@ -500,8 +496,9 @@ fun BankIntegrationScreen(
 
                         PresetPushRow(
                             bankName = "Jusan",
-                            color = Color(0xFFFE5000),
+                            brand = BankBrand.JUSAN,
                             sampleText = "Jusan: Төлем 3 500 ₸, Qazaq Republic. Карта *1234. Қалдық: 42 000 ₸",
+                            shape = listItemPositionShape(app.dapter.finance.ui.theme.resolveListItemPosition(5, 8), 24.dp, 6.dp),
                             onClick = {
                                 tactile.onSuccess()
                                 onSimulatePush(BankBrand.JUSAN, "Jusan: Төлем 3 500 ₸, Qazaq Republic. Карта *1234. Қалдық: 42 000 ₸")
@@ -510,8 +507,9 @@ fun BankIntegrationScreen(
 
                         PresetPushRow(
                             bankName = "Kaspi P2P",
-                            color = KaspiRed,
+                            brand = BankBrand.KASPI,
                             sampleText = "Kaspi: Перевод: Дамир С. 12 000 ₸. Доступно: 68 000 ₸",
+                            shape = listItemPositionShape(app.dapter.finance.ui.theme.resolveListItemPosition(6, 8), 24.dp, 6.dp),
                             onClick = {
                                 tactile.onSuccess()
                                 onSimulatePush(BankBrand.KASPI, "Kaspi: Перевод: Дамир С. 12 000 ₸. Доступно: 68 000 ₸")
@@ -520,8 +518,9 @@ fun BankIntegrationScreen(
 
                         PresetPushRow(
                             bankName = "Halyk ATM",
-                            color = HalykGreen,
+                            brand = BankBrand.HALYK,
                             sampleText = "Снятие наличных 20 000 ₸ в банкомате Halyk. Карта *1092. Доступно: 48 000 ₸",
+                            shape = listItemPositionShape(app.dapter.finance.ui.theme.resolveListItemPosition(7, 8), 24.dp, 6.dp),
                             onClick = {
                                 tactile.onSuccess()
                                 onSimulatePush(BankBrand.HALYK, "Снятие наличных 20 000 ₸ в банкомате Halyk. Карта *1092. Доступно: 48 000 ₸")
@@ -536,7 +535,7 @@ fun BankIntegrationScreen(
                         value = customPushText,
                         onValueChange = { customPushText = it },
                         placeholder = { Text("Or enter custom push text e.g. 'Покупка: 3 400 ₸, Small'") },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = DapterShapes.largeIncreased,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("custom_push_input")
@@ -548,23 +547,23 @@ fun BankIntegrationScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        androidx.compose.foundation.lazy.LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
+                        val simulatorBanks = listOf(
+                            BankBrand.KASPI, BankBrand.HALYK, BankBrand.FREEDOM, BankBrand.FORTE,
+                            BankBrand.BCC, BankBrand.JUSAN, BankBrand.EUBANK, BankBrand.HCB, BankBrand.SIMPLY
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(listOf(
-                                BankBrand.KASPI, BankBrand.HALYK, BankBrand.FREEDOM, BankBrand.FORTE,
-                                BankBrand.BCC, BankBrand.JUSAN, BankBrand.EUBANK, BankBrand.HCB, BankBrand.SIMPLY
-                            ).size) { idx ->
-                                val b = listOf(
-                                    BankBrand.KASPI, BankBrand.HALYK, BankBrand.FREEDOM, BankBrand.FORTE,
-                                    BankBrand.BCC, BankBrand.JUSAN, BankBrand.EUBANK, BankBrand.HCB, BankBrand.SIMPLY
-                                )[idx]
+                            simulatorBanks.forEach { b ->
                                 FilterChip(
                                     selected = selectedSimulatorBank == b,
                                     onClick = { selectedSimulatorBank = b },
-                                    label = { Text(b.displayName.substringBefore(" ")) },
-                                    shape = RoundedCornerShape(12.dp)
+                                    label = { Text(b.displayName.substringBefore(" "), maxLines = 1) },
+                                    shape = ChipShape,
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 )
                             }
                         }
@@ -576,13 +575,18 @@ fun BankIntegrationScreen(
                                     customPushText = ""
                                 }
                             },
-                            shape = RoundedCornerShape(16.dp),
+                            shapes = ButtonDefaults.shapes(),
                             enabled = customPushText.isNotBlank(),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("simulate_push_btn")
                         ) {
-                            Text(strings.btnSimulatePush)
+                            Text(
+                                text = strings.btnSimulatePush,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -592,22 +596,21 @@ fun BankIntegrationScreen(
         // Statement Parser Module Card (Offline PDF & CSV)
         item {
             BentoCard(
-                cornerSize = 28.dp,
+                shape = HeroCardShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "OFFLINE STATEMENT PARSER (PDF / CSV)",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
+                        text = "STATEMENT PARSER (PDF / CSV)",
+                        style = MaterialTheme.typography.labelMediumEmphasized.copy(
                             letterSpacing = 1.2.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "100% offline parsing for Kaspi, Bereke, Freedom, Halyk, and CSV statements",
+                        text = "Kaspi, Bereke, Freedom, Halyk, and CSV statements",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -618,16 +621,24 @@ fun BankIntegrationScreen(
                             tactile.onClick()
                             filePickerLauncher.launch("*/*")
                         },
-                        shape = M3ExpressiveShapes.Large,
+                        shapes = ButtonDefaults.shapes(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        modifier = Modifier.fillMaxWidth().testTag("pick_statement_file_btn")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("pick_statement_file_btn")
                     ) {
                         Icon(imageVector = Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.btnSelectStatementFile, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            text = strings.btnSelectStatementFile,
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -643,14 +654,16 @@ fun BankIntegrationScreen(
                         FilterChip(
                             selected = selectedStatementBankKaspi,
                             onClick = { selectedStatementBankKaspi = true },
-                            label = { Text("Kaspi Format") },
-                            shape = M3ExpressiveShapes.Small
+                            label = { Text("Kaspi Format", maxLines = 1) },
+                            shape = ChipShape,
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                         FilterChip(
                             selected = !selectedStatementBankKaspi,
                             onClick = { selectedStatementBankKaspi = false },
-                            label = { Text("Universal CSV") },
-                            shape = M3ExpressiveShapes.Small
+                            label = { Text("Universal CSV", maxLines = 1) },
+                            shape = ChipShape,
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
 
@@ -682,10 +695,17 @@ fun BankIntegrationScreen(
                                     """.trimIndent()
                                 }
                             },
-                            shape = M3ExpressiveShapes.Medium,
-                            modifier = Modifier.weight(1f).testTag("load_sample_statement_btn")
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("load_sample_statement_btn")
                         ) {
-                            Text(strings.btnLoadSampleStatement)
+                            Text(
+                                text = strings.btnLoadSampleStatement,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         OutlinedButton(
@@ -696,10 +716,16 @@ fun BankIntegrationScreen(
                                     statementText = clipText
                                 }
                             },
-                            shape = M3ExpressiveShapes.Medium,
-                            modifier = Modifier.testTag("paste_clipboard_btn")
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("paste_clipboard_btn")
                         ) {
-                            Text(strings.btnPasteClipboard)
+                            Text(
+                                text = strings.btnPasteClipboard,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -710,7 +736,7 @@ fun BankIntegrationScreen(
                         onValueChange = { statementText = it },
                         placeholder = { Text("Paste CSV or statement rows here...") },
                         maxLines = 6,
-                        shape = M3ExpressiveShapes.Large,
+                        shape = CardShape,
                         modifier = Modifier.fillMaxWidth().testTag("statement_input_field")
                     )
 
@@ -723,20 +749,27 @@ fun BankIntegrationScreen(
                                 onParseStatement(statementText, selectedStatementBankKaspi)
                             }
                         },
-                        shape = M3ExpressiveShapes.Large,
+                        shapes = ButtonDefaults.shapes(),
                         enabled = statementText.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().testTag("parse_statement_btn")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("parse_statement_btn")
                     ) {
                         Icon(imageVector = Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.btnParseTextStatement)
+                        Text(
+                            text = strings.btnParseTextStatement,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     // Parsed Results Preview & Import
                     if (state.statementParseResults.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(18.dp))
                         Surface(
-                            shape = M3ExpressiveShapes.BentoCard,
+                            shape = BentoCardShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -750,13 +783,14 @@ fun BankIntegrationScreen(
                                 ) {
                                     Text(
                                         text = "PARSED TRANSACTIONS (${state.statementParseResults.size})",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary
+                                        style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                                     )
 
                                     Surface(
-                                        shape = M3ExpressiveShapes.Small,
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                        shape = ChipShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -766,13 +800,15 @@ fun BankIntegrationScreen(
                                                 imageVector = Icons.Default.AccountBalance,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(14.dp),
-                                                tint = MaterialTheme.colorScheme.primary
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = detectedBank,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -798,43 +834,42 @@ fun BankIntegrationScreen(
                                          verticalAlignment = Alignment.CenterVertically
                                     ) {
                                          Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                             Box(
-                                                 modifier = Modifier
-                                                     .size(28.dp)
-                                                     .clip(CircleShape)
-                                                     .background(catColor.copy(alpha = 0.15f)),
-                                                 contentAlignment = Alignment.Center
+                                             Surface(
+                                                 shape = CircleShape,
+                                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                 border = BorderStroke(1.dp, catColor),
+                                                 modifier = Modifier.size(28.dp)
                                              ) {
-                                                 Icon(
-                                                     imageVector = catIcon,
-                                                     contentDescription = catName,
-                                                     tint = catColor,
-                                                     modifier = Modifier.size(16.dp)
-                                                 )
+                                                 Box(contentAlignment = Alignment.Center) {
+                                                     Icon(
+                                                         imageVector = catIcon,
+                                                         contentDescription = catName,
+                                                         tint = catColor,
+                                                         modifier = Modifier.size(16.dp)
+                                                     )
+                                                 }
                                              }
                                              Spacer(modifier = Modifier.width(10.dp))
                                              Column(modifier = Modifier.weight(1f)) {
                                                  Text(
                                                      text = "${item.date}: ${item.merchant}",
-                                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                     style = MaterialTheme.typography.bodySmallEmphasized,
+                                                     color = MaterialTheme.colorScheme.onSurface,
                                                      maxLines = 1,
                                                      overflow = TextOverflow.Ellipsis
                                                  )
                                                  Text(
                                                      text = catName,
-                                                     style = MaterialTheme.typography.labelSmall.copy(
-                                                         fontSize = 11.sp,
-                                                         fontWeight = FontWeight.SemiBold
-                                                     ),
-                                                     color = catColor
+                                                     style = MaterialTheme.typography.labelSmallEmphasized,
+                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                  )
                                              }
                                          }
                                          Spacer(modifier = Modifier.width(8.dp))
                                          Text(
                                              text = formatKzt(item.amount),
-                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                             color = if (item.type == app.dapter.finance.domain.model.TransactionType.INCOME) IncomeEmerald else ExpenseRose
+                                             style = MaterialTheme.typography.bodySmallEmphasized.tabularMoney(),
+                                             color = if (item.type == TransactionType.INCOME) MaterialTheme.incomeColor else MaterialTheme.expenseColor
                                          )
                                     }
                                 }
@@ -842,11 +877,13 @@ fun BankIntegrationScreen(
                                 if (state.statementParseResults.size > 6) {
                                     TextButton(
                                         onClick = { showAllParsed = !showAllParsed },
-                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                        modifier = Modifier
+                                            .align(Alignment.CenterHorizontally)
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
                                         Text(
                                             text = if (showAllParsed) strings.btnShowFewer else "${strings.btnShowAll} (${state.statementParseResults.size})",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                            style = MaterialTheme.typography.labelSmallEmphasized
                                         )
                                     }
                                 }
@@ -861,8 +898,7 @@ fun BankIntegrationScreen(
 
                                 Text(
                                     text = "TARGET ACCOUNT:",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                         letterSpacing = 1.sp
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -884,27 +920,29 @@ fun BankIntegrationScreen(
                                                 onSelectTargetAccount(acc.id)
                                                 tactile.onClick()
                                             },
-                                            label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
-                                            shape = M3ExpressiveShapes.Small
+                                            label = { Text(acc.name, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                                            shape = ChipShape,
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         )
                                     }
                                 }
 
                                 Spacer(modifier = Modifier.height(14.dp))
 
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedButton(
                                         onClick = {
                                             tactile.onToggle()
                                             onClearParsedResults()
                                         },
-                                        shape = M3ExpressiveShapes.Medium
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
-                                        Text(strings.btnClear)
+                                        Text(strings.btnClear, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
 
                                     Button(
@@ -912,10 +950,16 @@ fun BankIntegrationScreen(
                                             tactile.onSuccess()
                                             onImportParsedTransactions(targetId)
                                         },
-                                        shape = M3ExpressiveShapes.Medium,
-                                        modifier = Modifier.testTag("confirm_import_btn")
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("confirm_import_btn")
                                     ) {
-                                        Text("${strings.btnImportAll} (${state.statementParseResults.size})")
+                                        Text(
+                                            text = "${strings.btnImportAll} (${state.statementParseResults.size})",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -932,21 +976,32 @@ fun BankIntegrationScreen(
 }
 
 @Composable
-fun BankChip(name: String, pkg: String, color: Color) {
+fun BankChip(name: String, pkg: String, brand: BankBrand) {
+    val isDark = isDapterDarkTheme()
+    val brandColor = remember(brand) { getBankBrandColor(brand) }
+    val brandTextColor = remember(brand, isDark) { getAccessibleBankBrandTextColor(brand, isDark) }
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = color.copy(alpha = 0.12f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.4f))
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = color
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(brandColor)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelSmallEmphasized,
+                    color = brandTextColor
+                )
+            }
             Text(
                 text = pkg,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -956,33 +1011,37 @@ fun BankChip(name: String, pkg: String, color: Color) {
 @Composable
 fun PresetPushRow(
     bankName: String,
-    color: Color,
+    brand: BankBrand,
     sampleText: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    shape: Shape = CardShape
 ) {
+    val isDark = isDapterDarkTheme()
+    val brandColor = remember(brand) { getBankBrandColor(brand) }
+    val brandTextColor = remember(brand, isDark) { getAccessibleBankBrandTextColor(brand, isDark) }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = color,
-                modifier = Modifier.size(24.dp)
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.5.dp, brandColor),
+                modifier = Modifier.size(28.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = bankName.take(1),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                        style = MaterialTheme.typography.labelSmallEmphasized,
+                        color = brandTextColor
                     )
                 }
             }
@@ -994,19 +1053,20 @@ fun PresetPushRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
 
             Spacer(modifier = Modifier.width(8.dp))
 
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = ChipShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             ) {
                 Text(
                     text = LocalAppStrings.current.btnRun,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmallEmphasized,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }

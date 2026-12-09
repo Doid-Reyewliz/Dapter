@@ -1,14 +1,10 @@
 package app.dapter.finance.presentation.components
 
 import android.content.res.Configuration
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,10 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.Icon
@@ -36,28 +33,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.ui.theme.CardShape
 import app.dapter.finance.ui.theme.DapterTheme
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 import app.dapter.finance.ui.theme.HeroCardShape
 import app.dapter.finance.ui.theme.PillShape
-import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.isDapterDarkTheme
+import app.dapter.finance.ui.theme.mintBadgeColor
+import app.dapter.finance.ui.theme.onMintBadgeColor
+import app.dapter.finance.ui.theme.onPeachBadgeColor
+import app.dapter.finance.ui.theme.peachBadgeColor
+import app.dapter.finance.ui.theme.tabularMoney
 import kotlin.math.abs
 
 /**
- * Total Balance Hero Card matching clean Material 3 container design with Dapter Blue palette.
+ * Total Balance Hero Card using Material 3 Expressive pure tonal surface hierarchy.
  *
  * Features:
- * - Solid primaryContainer surface (DapterIceBlue in light mode, Deep Navy in dark mode, 28.dp rounded HeroCardShape)
- * - High-contrast onPrimaryContainer typography (WCAG AAA compliant)
- * - Net cash flow trend badge with tertiaryContainer/errorContainer directional indicators
- * - Dual nested Income and Expense sub-cards (14.dp SubCardShape) with solid subCardBg
+ * - Solid `primaryContainer` surface with `HeroCardShape` (28.dp)
+ * - High-contrast `onPrimaryContainer` typography (WCAG AAA compliant)
+ * - Net cash flow trend badge with `tertiaryContainer`/`errorContainer` directional indicators
+ * - Dual nested Income and Expense sub-cards (`CardShape`) with solid tonal surfaces
  */
 @Composable
 fun HomeBalanceHeroCard(
@@ -71,21 +75,22 @@ fun HomeBalanceHeroCard(
     onExpenseClick: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
-    val isDark = isSystemInDarkTheme()
+    val isDark = isDapterDarkTheme()
     val tactile = rememberTactileFeedback()
 
-    val heroBg = MaterialTheme.colorScheme.primaryContainer
     val primaryTextColor = MaterialTheme.colorScheme.onPrimaryContainer
-    val labelTextColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-    val subCardBg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-    val subCardBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val subCardBg = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
     val isPositiveFlow = monthlyNetFlow >= 0
 
     Surface(
         shape = HeroCardShape,
-        color = heroBg,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = primaryTextColor,
         tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_hero_balance_card")
@@ -101,22 +106,27 @@ fun HomeBalanceHeroCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(labelTextColor)
+                            .background(primaryTextColor)
                     )
                     Spacer(modifier = Modifier.width(7.dp))
                     Text(
                         text = strings.totalBalance.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                            fontSize = 11.sp
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
+                            letterSpacing = 1.2.sp
                         ),
-                        color = labelTextColor
+                        color = primaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -127,7 +137,7 @@ fun HomeBalanceHeroCard(
                     modifier = Modifier.testTag("home_hero_trend_badge")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -145,11 +155,9 @@ fun HomeBalanceHeroCard(
                         }
                         Text(
                             text = badgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            ),
-                            color = if (isPositiveFlow) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                            color = if (isPositiveFlow) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 1
                         )
                     }
                 }
@@ -161,34 +169,117 @@ fun HomeBalanceHeroCard(
             AnimatedKztAmount(
                 amount = abs(totalBalance),
                 prefix = if (totalBalance >= 0) "" else "-",
-                style = MaterialTheme.typography.displaySmall.copy(
-                    fontSize = 34.sp,
-                    lineHeight = 38.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-1).sp
-                ),
+                style = MaterialTheme.typography.displaySmallEmphasized.tabularMoney(),
                 color = primaryTextColor,
                 modifier = Modifier.testTag("home_hero_balance_amount")
             )
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Net Cash Flow Subtitle
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val flowSign = if (isPositiveFlow) "+" else ""
-                AnimatedKztAmount(
-                    amount = monthlyNetFlow,
-                    prefix = flowSign,
-                    suffix = " ${strings.thisMonth.lowercase()}",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp
-                    ),
-                    color = labelTextColor.copy(alpha = 0.9f)
-                )
+            // Net Cash Flow Subtitle + Account Badge Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
+                    val flowSign = if (isPositiveFlow) "+" else ""
+                    AnimatedKztAmount(
+                        amount = monthlyNetFlow,
+                        prefix = flowSign,
+                        suffix = " ${strings.thisMonth.lowercase()}",
+                        style = MaterialTheme.typography.bodySmallEmphasized.tabularMoney(),
+                        color = primaryTextColor
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AccountBalance,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // M3 Expressive 14.dp Progress Track with 4.dp gap & Stop-Dot
+            val reachedPct = savingsRate.toInt().coerceIn(0, 100)
+            val targetProgress = if (reachedPct <= 0) 0f else (savingsRate.toFloat().coerceIn(6f, 100f) / 100f).coerceIn(0.06f, 0.96f)
+            val reachedLabel = when (strings.language) {
+                AppLanguage.KAZAKH -> "$reachedPct%"
+                AppLanguage.RUSSIAN -> "$reachedPct%"
+                AppLanguage.ENGLISH -> "$reachedPct% Reached"
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.savingsRate,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = primaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+                    Text(
+                        text = reachedLabel,
+                        style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (targetProgress > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .weight(targetProgress)
+                                .height(14.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight((1f - targetProgress).coerceAtLeast(0.04f))
+                            .height(14.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Dual Nested Sub-Cards (Income & Expense)
             Row(
@@ -197,9 +288,9 @@ fun HomeBalanceHeroCard(
             ) {
                 val incInteractionSource = remember { MutableInteractionSource() }
                 val isIncPressed by incInteractionSource.collectIsPressedAsState()
-                val incScale by animateFloatAsState(
+                val incScaleState = animateFloatAsState(
                     targetValue = if (isIncPressed) 0.95f else 1f,
-                    animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+                    animationSpec = ExpressiveMotionTokens.fastSpatial(),
                     label = "home_income_subcard_scale"
                 )
 
@@ -210,14 +301,14 @@ fun HomeBalanceHeroCard(
                         onIncomeClick?.invoke()
                     },
                     interactionSource = incInteractionSource,
-                    shape = SubCardShape,
+                    shape = CardShape,
                     color = subCardBg,
-                    border = BorderStroke(1.dp, subCardBorderColor),
                     modifier = Modifier
                         .weight(1f)
                         .graphicsLayer {
-                            scaleX = incScale
-                            scaleY = incScale
+                            val scale = incScaleState.value
+                            scaleX = scale
+                            scaleY = scale
                         }
                         .testTag("home_income_subcard")
                 ) {
@@ -230,26 +321,29 @@ fun HomeBalanceHeroCard(
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.mintBadgeColor),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ArrowDownward,
                                     contentDescription = strings.income,
-                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    tint = MaterialTheme.onMintBadgeColor,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
 
                             Text(
                                 text = strings.income.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                     letterSpacing = 0.6.sp
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(start = 6.dp)
                             )
                         }
 
@@ -258,10 +352,7 @@ fun HomeBalanceHeroCard(
                         AnimatedKztAmount(
                             amount = monthlyIncome,
                             prefix = "+",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            ),
+                            style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -269,9 +360,9 @@ fun HomeBalanceHeroCard(
 
                 val expInteractionSource = remember { MutableInteractionSource() }
                 val isExpPressed by expInteractionSource.collectIsPressedAsState()
-                val expScale by animateFloatAsState(
+                val expScaleState = animateFloatAsState(
                     targetValue = if (isExpPressed) 0.95f else 1f,
-                    animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+                    animationSpec = ExpressiveMotionTokens.fastSpatial(),
                     label = "home_expense_subcard_scale"
                 )
 
@@ -282,14 +373,14 @@ fun HomeBalanceHeroCard(
                         onExpenseClick?.invoke()
                     },
                     interactionSource = expInteractionSource,
-                    shape = SubCardShape,
+                    shape = CardShape,
                     color = subCardBg,
-                    border = BorderStroke(1.dp, subCardBorderColor),
                     modifier = Modifier
                         .weight(1f)
                         .graphicsLayer {
-                            scaleX = expScale
-                            scaleY = expScale
+                            val scale = expScaleState.value
+                            scaleX = scale
+                            scaleY = scale
                         }
                         .testTag("home_expense_subcard")
                 ) {
@@ -302,26 +393,29 @@ fun HomeBalanceHeroCard(
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.errorContainer),
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.peachBadgeColor),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ArrowUpward,
                                     contentDescription = strings.expense,
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    tint = MaterialTheme.onPeachBadgeColor,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
 
                             Text(
                                 text = strings.expense.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                     letterSpacing = 0.6.sp
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(start = 6.dp)
                             )
                         }
 
@@ -330,14 +424,39 @@ fun HomeBalanceHeroCard(
                         AnimatedKztAmount(
                             amount = monthlyExpense,
                             prefix = "-",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            ),
+                            style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Hero Footer Row
+            val breakdownText = when (strings.language) {
+                AppLanguage.KAZAKH -> "Талдауды көру"
+                AppLanguage.RUSSIAN -> "Подробнее"
+                AppLanguage.ENGLISH -> "View Breakdown"
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = breakdownText,
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

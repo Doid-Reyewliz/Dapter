@@ -1,6 +1,5 @@
 package app.dapter.finance.presentation.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,13 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,21 +23,23 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.ui.theme.BentoCardShape
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.expenseColor
+import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.tabularMoney
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -85,23 +82,29 @@ fun ScenarioSandboxCard(
         avgAmount * (-pct)
     }
 
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        tonalElevation = 2.dp,
-        modifier = modifier.fillMaxWidth()
+    BentoCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = BentoCardShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             modifier = Modifier
                 .padding(18.dp)
-                .animateContentSize()
+                .animateContentSize(
+                    animationSpec = ExpressiveMotionTokens.defaultEffects()
+                )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -112,21 +115,25 @@ fun ScenarioSandboxCard(
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "🔮 Симулятор «Что, если?»",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Симулятор «Что, если?»",
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Прогноз кэшфлоу на базе твоей истории",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -134,7 +141,7 @@ fun ScenarioSandboxCard(
                 if (sliderState.values.any { it != 0f }) {
                     IconButton(
                         onClick = { sliderState.clear() },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.RestartAlt,
@@ -163,12 +170,18 @@ fun ScenarioSandboxCard(
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
                         Row(
                             horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = catName,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                style = MaterialTheme.typography.bodyMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
                             )
                             Text(
                                 text = when {
@@ -176,12 +189,13 @@ fun ScenarioSandboxCard(
                                     currentValPercent < 0 -> "$currentValPercent% (~$monthlyAvgStr ₸)"
                                     else -> "0% (~$monthlyAvgStr ₸)"
                                 },
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.bodySmallEmphasized.tabularMoney(),
                                 color = when {
-                                    currentValPercent < 0 -> MaterialTheme.colorScheme.primary
-                                    currentValPercent > 0 -> MaterialTheme.colorScheme.error
+                                    currentValPercent < 0 -> MaterialTheme.incomeColor
+                                    currentValPercent > 0 -> MaterialTheme.expenseColor
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                },
+                                maxLines = 1
                             )
                         }
 
@@ -201,15 +215,15 @@ fun ScenarioSandboxCard(
                 val isSaving = projectedMonthlySavings >= 0.0
 
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isSaving) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                    shape = CardShape,
+                    color = if (isSaving) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = if (isSaving) "🚀 Прогноз экономии: +$savingsStr ₸ в месяц" else "⚠️ Увеличение расходов: +$savingsStr ₸ в месяц",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (isSaving) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            text = if (isSaving) "Прогноз экономии: +$savingsStr ₸ в месяц" else "Увеличение расходов: +$savingsStr ₸ в месяц",
+                            style = MaterialTheme.typography.bodyMediumEmphasized.tabularMoney(),
+                            color = if (isSaving) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
                         )
 
                         if (isSaving && primaryGoal != null && projectedMonthlySavings > 1000.0) {
@@ -220,8 +234,8 @@ fun ScenarioSandboxCard(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "Ты накопишь на цель «${primaryGoal.title}» на $monthsFasterFormatted мес. быстрее!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }

@@ -2,13 +2,14 @@ package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -19,15 +20,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -70,23 +74,25 @@ import app.dapter.finance.domain.heuristics.MonthCalendarProjection
 import app.dapter.finance.domain.heuristics.SubscriptionCalendarEngine
 import app.dapter.finance.domain.model.Debt
 import app.dapter.finance.domain.model.RecurringRule
+import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.Transaction
+import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.ui.theme.BentoCardShape
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.HeroCardShape
+import app.dapter.finance.ui.theme.PillShape
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.tabularMoney
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.DateFormatSymbols
 import java.util.Calendar
-import java.util.Locale
-
-private val WEEKDAY_LABELS_RU = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
-
-private val MONTH_NAMES_RU = listOf(
-    "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
-    "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
-)
 
 /**
  * Interactive Monthly Subscription & Upcoming Bills Calendar section for `BudgetsScreen`.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SubscriptionCalendarSection(
     recurringRules: List<RecurringRule>,
@@ -95,9 +101,12 @@ fun SubscriptionCalendarSection(
     onScheduleOnDayClick: (dayOfMonth: Int) -> Unit,
     onAddDetectedSubscription: (DetectedSubscription) -> Unit,
     modifier: Modifier = Modifier,
+    subcategories: List<Subcategory> = emptyList(),
     precomputedSubscriptions: List<DetectedSubscription>? = null
 ) {
+    val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
     val nowCal = remember { Calendar.getInstance() }
     val currentYear = nowCal.get(Calendar.YEAR)
     val currentMonth = nowCal.get(Calendar.MONTH)
@@ -112,11 +121,11 @@ fun SubscriptionCalendarSection(
     }
 
     // Projection cache keyed by (year to month) to enable instantaneous O(1) animated flipping
-    val projectionCache = remember(recurringRules, debts, transactions, precomputedSubscriptions) {
+    val projectionCache = remember(recurringRules, debts, transactions, subcategories, precomputedSubscriptions) {
         mutableMapOf<Pair<Int, Int>, MonthCalendarProjection>()
     }
 
-    var currentProjection by remember(recurringRules, debts, transactions, precomputedSubscriptions) {
+    var currentProjection by remember(recurringRules, debts, transactions, subcategories, precomputedSubscriptions) {
         val initialKey = viewedYear to viewedMonth
         mutableStateOf(
             projectionCache[initialKey] ?: SubscriptionCalendarEngine.projectMonth(
@@ -125,13 +134,14 @@ fun SubscriptionCalendarSection(
                 recurringRules = recurringRules,
                 debts = debts,
                 transactions = transactions,
-                detectedSubscriptions = precomputedSubscriptions
+                detectedSubscriptions = precomputedSubscriptions,
+                subcategories = subcategories
             ).also { projectionCache[initialKey] = it }
         )
     }
 
     // Completely offload projection computation and prefetch adjacent months on Dispatchers.Default
-    LaunchedEffect(viewedYear, viewedMonth, recurringRules, debts, transactions, precomputedSubscriptions) {
+    LaunchedEffect(viewedYear, viewedMonth, recurringRules, debts, transactions, subcategories, precomputedSubscriptions) {
         val currentKey = viewedYear to viewedMonth
         val cached = projectionCache[currentKey]
         if (cached != null) {
@@ -144,7 +154,8 @@ fun SubscriptionCalendarSection(
                     recurringRules = recurringRules,
                     debts = debts,
                     transactions = transactions,
-                    detectedSubscriptions = precomputedSubscriptions
+                    detectedSubscriptions = precomputedSubscriptions,
+                    subcategories = subcategories
                 )
             }
             projectionCache[currentKey] = computed
@@ -163,7 +174,8 @@ fun SubscriptionCalendarSection(
                     recurringRules = recurringRules,
                     debts = debts,
                     transactions = transactions,
-                    detectedSubscriptions = precomputedSubscriptions
+                    detectedSubscriptions = precomputedSubscriptions,
+                    subcategories = subcategories
                 )
             }
             val nextMonth = if (viewedMonth == 11) 0 else viewedMonth + 1
@@ -176,24 +188,23 @@ fun SubscriptionCalendarSection(
                     recurringRules = recurringRules,
                     debts = debts,
                     transactions = transactions,
-                    detectedSubscriptions = precomputedSubscriptions
+                    detectedSubscriptions = precomputedSubscriptions,
+                    subcategories = subcategories
                 )
             }
         }
     }
 
-    val monthTitle = remember(viewedYear, viewedMonth) {
-        val monthName = MONTH_NAMES_RU.getOrElse(viewedMonth) {
-            DateFormatSymbols.getInstance(Locale.getDefault()).months.getOrElse(viewedMonth) { "" }
-        }
+    val monthTitle = remember(viewedYear, viewedMonth, strings.monthsFull) {
+        val monthName = strings.monthsFull.getOrElse(viewedMonth) { "" }
         "$monthName $viewedYear"
     }
 
     Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shadowElevation = 2.dp,
-        tonalElevation = 1.dp,
+        shape = HeroCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("subscription_calendar_section")
@@ -201,23 +212,24 @@ fun SubscriptionCalendarSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(horizontal = 16.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Header & Month Navigation
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(42.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -228,7 +240,7 @@ fun SubscriptionCalendarSection(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
                             text = "КАЛЕНДАРЬ СПИСАНИЙ",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -236,15 +248,16 @@ fun SubscriptionCalendarSection(
                                 letterSpacing = 0.8.sp,
                                 fontSize = 11.sp
                             ),
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = monthTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp
-                            ),
+                            style = MaterialTheme.typography.titleMediumEmphasized.copy(fontSize = 18.sp).tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("calendar_month_title")
                         )
                     }
@@ -262,7 +275,7 @@ fun SubscriptionCalendarSection(
                             }
                         },
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("calendar_prev_month_btn")
                     ) {
                         Icon(
@@ -281,7 +294,7 @@ fun SubscriptionCalendarSection(
                             }
                         },
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("calendar_next_month_btn")
                     ) {
                         Icon(
@@ -300,7 +313,7 @@ fun SubscriptionCalendarSection(
                 CalendarKpiMiniCard(
                     label = "План на месяц",
                     value = formatKzt(currentProjection.totalMonthlyPlanned),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
                         .weight(1f)
@@ -309,7 +322,7 @@ fun SubscriptionCalendarSection(
                 CalendarKpiMiniCard(
                     label = "Осталось списать",
                     value = formatKzt(currentProjection.upcomingRemainingThisMonth),
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier
                         .weight(1f)
@@ -318,7 +331,7 @@ fun SubscriptionCalendarSection(
                 CalendarKpiMiniCard(
                     label = "Годовая нагрузка",
                     value = formatKzt(currentProjection.totalAnnualLoad),
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier
                         .weight(1f)
@@ -326,9 +339,9 @@ fun SubscriptionCalendarSection(
                 )
             }
 
-            // 3. Weekday Header Row (Пн .. Вс)
+            // 3. Weekday Header Row
             Row(modifier = Modifier.fillMaxWidth()) {
-                WEEKDAY_LABELS_RU.forEach { dayLabel ->
+                strings.daysOfWeekShort.forEach { dayLabel ->
                     Text(
                         text = dayLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -337,45 +350,51 @@ fun SubscriptionCalendarSection(
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
+                        maxLines = 1,
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            // 4. 7-Column Monthly Grid with Directional Month Flip Animation
+            // 4. 7-Column Monthly Grid with Directional Month Flip Animation (gated on animatorsEnabled)
+            val spatialSpec = ExpressiveMotionTokens.defaultSpatial<androidx.compose.ui.unit.IntOffset>()
+            val fastSpatialSpec = ExpressiveMotionTokens.fastSpatial<androidx.compose.ui.unit.IntOffset>()
+            val scaleInSpec = ExpressiveMotionTokens.defaultSpatial<Float>()
+            val scaleOutSpec = ExpressiveMotionTokens.fastSpatial<Float>()
+            val fadeInSpec = ExpressiveMotionTokens.fastEffects<Float>()
+            val fadeOutSpec = ExpressiveMotionTokens.fastEffects<Float>()
+
             AnimatedContent(
                 targetState = Pair(viewedYear, viewedMonth),
                 transitionSpec = {
-                    val initialTotal = initialState.first * 12 + initialState.second
-                    val targetTotal = targetState.first * 12 + targetState.second
-                    val dir = if (targetTotal >= initialTotal) 1 else -1
-                    (slideInHorizontally(
-                        animationSpec = spring(
-                            dampingRatio = 0.78f,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        initialOffsetX = { fullWidth -> (fullWidth * 0.35f * dir).toInt() }
-                    ) + fadeIn(tween(200)) + scaleIn(initialScale = 0.96f))
-                        .togetherWith(
-                            slideOutHorizontally(
-                                animationSpec = spring(
-                                    dampingRatio = 0.82f,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                targetOffsetX = { fullWidth -> (-fullWidth * 0.35f * dir).toInt() }
-                            ) + fadeOut(tween(150)) + scaleOut(targetScale = 0.96f)
-                        )
+                    if (!animatorsEnabled) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        val initialTotal = initialState.first * 12 + initialState.second
+                        val targetTotal = targetState.first * 12 + targetState.second
+                        val dir = if (targetTotal >= initialTotal) 1 else -1
+                        (slideInHorizontally(
+                            animationSpec = spatialSpec,
+                            initialOffsetX = { fullWidth -> (fullWidth * 0.35f * dir).toInt() }
+                        ) + fadeIn(fadeInSpec) + scaleIn(animationSpec = scaleInSpec, initialScale = 0.96f))
+                            .togetherWith(
+                                slideOutHorizontally(
+                                    animationSpec = fastSpatialSpec,
+                                    targetOffsetX = { fullWidth -> (-fullWidth * 0.35f * dir).toInt() }
+                                ) + fadeOut(fadeOutSpec) + scaleOut(animationSpec = scaleOutSpec, targetScale = 0.96f)
+                            )
+                    }
                 },
                 label = "calendar_month_flip_transition"
             ) { (animYear, animMonth) ->
                 val monthProj = projectionCache[animYear to animMonth] ?: currentProjection
                 val totalCells = monthProj.firstDayOfWeekOffset + monthProj.daysInMonth
                 val rowsCount = (totalCells + 6) / 7
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     for (rowIdx in 0 until rowsCount) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             for (colIdx in 0 until 7) {
                                 val cellIndex = rowIdx * 7 + colIdx
@@ -401,7 +420,7 @@ fun SubscriptionCalendarSection(
                                             .testTag("calendar_day_cell_$dayNumber")
                                     )
                                 } else {
-                                    Spacer(modifier = Modifier.weight(1f).height(46.dp))
+                                    Spacer(modifier = Modifier.weight(1f).height(48.dp))
                                 }
                             }
                         }
@@ -409,14 +428,14 @@ fun SubscriptionCalendarSection(
                 }
             }
 
-            // 5. Legend
-            Row(
+            // 5. Legend (FlowRow safe up to fontScale = 2.0f)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 CalendarLegendDot(color = MaterialTheme.colorScheme.primary, label = "Автоплатеж / Подписка")
-                CalendarLegendDot(color = MaterialTheme.colorScheme.tertiary, label = "Найдено в истории")
+                CalendarLegendDot(color = MaterialTheme.colorScheme.tertiary, label = "Подписки и стриминг")
                 CalendarLegendDot(color = MaterialTheme.colorScheme.error, label = "Возврат долга")
             }
 
@@ -425,9 +444,8 @@ fun SubscriptionCalendarSection(
             if (activeDay != null && activeDay in 1..currentProjection.daysInMonth) {
                 val dayEvents = currentProjection.eventsByDay[activeDay].orEmpty()
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    shape = CardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("calendar_selected_day_panel")
@@ -438,14 +456,16 @@ fun SubscriptionCalendarSection(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "$activeDay ${MONTH_NAMES_RU.getOrElse(viewedMonth) { "" }}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = "$activeDay ${strings.monthsFull.getOrElse(viewedMonth) { "" }}",
+                                    style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (dayEvents.isEmpty()) {
@@ -453,8 +473,10 @@ fun SubscriptionCalendarSection(
                                     } else {
                                         "Списаний: ${dayEvents.size} • Сумма: ${formatKzt(dayEvents.sumOf { it.amount })}"
                                     },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -463,8 +485,10 @@ fun SubscriptionCalendarSection(
                                     tactile.onClick()
                                     onScheduleOnDayClick(activeDay)
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.testTag("calendar_schedule_on_day_btn")
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("calendar_schedule_on_day_btn")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
@@ -474,7 +498,9 @@ fun SubscriptionCalendarSection(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "На $activeDay число",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -487,7 +513,22 @@ fun SubscriptionCalendarSection(
             }
 
             // 7. Auto-Detected Unscheduled Subscriptions Banner (LeakHunter integration)
-            AnimatedVisibility(visible = currentProjection.unscheduledDetectedSubscriptions.isNotEmpty()) {
+            val subEnter = if (animatorsEnabled) {
+                fadeIn(ExpressiveMotionTokens.fastEffects()) + expandVertically(ExpressiveMotionTokens.defaultSpatial())
+            } else {
+                EnterTransition.None
+            }
+            val subExit = if (animatorsEnabled) {
+                fadeOut(ExpressiveMotionTokens.fastEffects()) + shrinkVertically(ExpressiveMotionTokens.fastSpatial())
+            } else {
+                ExitTransition.None
+            }
+
+            AnimatedVisibility(
+                visible = currentProjection.unscheduledDetectedSubscriptions.isNotEmpty(),
+                enter = subEnter,
+                exit = subExit
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -500,17 +541,20 @@ fun SubscriptionCalendarSection(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Обнаружены регулярные подписки в выписке",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = "Подписки из «Подписки и стриминг»",
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     currentProjection.unscheduledDetectedSubscriptions.forEach { sub ->
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)),
+                            shape = CardShape,
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("detected_sub_card_${sub.merchant}")
@@ -519,19 +563,23 @@ fun SubscriptionCalendarSection(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = sub.merchant,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        style = MaterialTheme.typography.bodyMediumEmphasized,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${formatKzt(sub.averageAmount)} • ${sub.cycleDescription} (${sub.occurrenceCount} списаний)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Button(
@@ -539,12 +587,14 @@ fun SubscriptionCalendarSection(
                                         tactile.onSuccess()
                                         onAddDetectedSubscription(sub)
                                     },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shapes = ButtonDefaults.shapes(),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.tertiary,
                                         contentColor = MaterialTheme.colorScheme.onTertiary
                                     ),
-                                    modifier = Modifier.testTag("add_detected_sub_btn_${sub.merchant}")
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("add_detected_sub_btn_${sub.merchant}")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Add,
@@ -554,7 +604,9 @@ fun SubscriptionCalendarSection(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "В календарь",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -575,7 +627,7 @@ private fun CalendarKpiMiniCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = CardShape,
         color = containerColor,
         modifier = modifier
     ) {
@@ -586,16 +638,13 @@ private fun CalendarKpiMiniCard(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = contentColor.copy(alpha = 0.8f),
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 13.sp
-                ),
+                style = MaterialTheme.typography.labelLargeEmphasized.copy(fontSize = 13.sp).tabularMoney(),
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -619,7 +668,7 @@ private fun CalendarDayCell(
 
     val bgColor = when {
         isSelected -> MaterialTheme.colorScheme.primary
-        isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        isToday -> MaterialTheme.colorScheme.primaryContainer
         events.isNotEmpty() -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> MaterialTheme.colorScheme.surfaceContainerLowest
     }
@@ -631,17 +680,19 @@ private fun CalendarDayCell(
 
     Box(
         modifier = modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 48.dp)
+            .clip(SubCardShape)
+            .clickable(onClick = onClick)
+            .padding(2.dp)
+            .clip(SubCardShape)
             .background(bgColor)
             .then(
                 if (isToday && !isSelected) {
-                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, SubCardShape)
                 } else {
                     Modifier
                 }
             )
-            .clickable(onClick = onClick)
             .padding(vertical = 4.dp, horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -654,8 +705,9 @@ private fun CalendarDayCell(
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (isSelected || isToday || events.isNotEmpty()) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 12.sp
-                ),
-                color = textColor
+                ).tabularMoney(),
+                color = textColor,
+                maxLines = 1
             )
 
             if (events.isNotEmpty()) {
@@ -668,7 +720,7 @@ private fun CalendarDayCell(
                         Box(
                             modifier = Modifier
                                 .size(5.dp)
-                                .clip(CircleShape)
+                                .clip(PillShape)
                                 .background(
                                     if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
                                 )
@@ -678,7 +730,7 @@ private fun CalendarDayCell(
                         Box(
                             modifier = Modifier
                                 .size(5.dp)
-                                .clip(CircleShape)
+                                .clip(PillShape)
                                 .background(
                                     if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.tertiary
                                 )
@@ -688,7 +740,7 @@ private fun CalendarDayCell(
                         Box(
                             modifier = Modifier
                                 .size(5.dp)
-                                .clip(CircleShape)
+                                .clip(PillShape)
                                 .background(
                                     if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.error
                                 )
@@ -709,13 +761,15 @@ private fun CalendarLegendDot(color: Color, label: String) {
         Box(
             modifier = Modifier
                 .size(8.dp)
-                .clip(CircleShape)
+                .clip(PillShape)
                 .background(color)
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -729,17 +783,17 @@ private fun CalendarEventRowItem(event: CalendarBillEvent) {
     }
     val sourceSubtitle = when (event.source) {
         CalendarBillSource.RECURRING_RULE -> if (event.isAutoRecord) "Авто-списание" else "Напоминание"
-        CalendarBillSource.DETECTED_SUBSCRIPTION -> "Прогноз по выписке (${event.categoryHint ?: "регулярный"})"
+        CalendarBillSource.DETECTED_SUBSCRIPTION -> "Подписки и стриминг (${event.categoryHint ?: "ежемесячно"})"
         CalendarBillSource.DEBT_DUE -> "Срок возврата долга"
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(SubCardShape)
             .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
@@ -750,13 +804,13 @@ private fun CalendarEventRowItem(event: CalendarBillEvent) {
             Box(
                 modifier = Modifier
                     .size(10.dp)
-                    .clip(CircleShape)
+                    .clip(PillShape)
                     .background(badgeColor)
             )
-            Column {
+            Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(
                     text = event.title,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.bodyMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -764,14 +818,17 @@ private fun CalendarEventRowItem(event: CalendarBillEvent) {
                 Text(
                     text = sourceSubtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
         Text(
             text = formatKzt(event.amount),
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
+            style = MaterialTheme.typography.bodyMediumEmphasized.tabularMoney(),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
         )
     }
 }
@@ -791,9 +848,8 @@ fun UpcomingBillsRadarCard(
     val totalUpcomingAmount = remember(upcomingBills) { upcomingBills.sumOf { it.amount } }
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        shape = BentoCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         onClick = onOpenCalendarClick,
         modifier = modifier
             .fillMaxWidth()
@@ -807,17 +863,18 @@ fun UpcomingBillsRadarCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(CircleShape)
+                            .clip(PillShape)
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -828,16 +885,20 @@ fun UpcomingBillsRadarCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
                             text = "Ближайшие списания (7 дней)",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${upcomingBills.size} платежей на сумму ${formatKzt(totalUpcomingAmount)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -863,10 +924,10 @@ fun UpcomingBillsRadarCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
+                        .clip(SubCardShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
@@ -886,7 +947,7 @@ fun UpcomingBillsRadarCard(
                         )
                         Text(
                             text = bill.title,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.bodyMediumEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -898,7 +959,7 @@ fun UpcomingBillsRadarCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = ChipShape,
                             color = if (isUrgent) {
                                 MaterialTheme.colorScheme.errorContainer
                             } else {
@@ -907,19 +968,21 @@ fun UpcomingBillsRadarCard(
                         ) {
                             Text(
                                 text = badgeText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
                                 color = if (isUrgent) {
                                     MaterialTheme.colorScheme.onErrorContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSecondaryContainer
                                 },
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                maxLines = 1
                             )
                         }
                         Text(
                             text = formatKzt(bill.amount),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.bodyMediumEmphasized.tabularMoney(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
                         )
                     }
                 }

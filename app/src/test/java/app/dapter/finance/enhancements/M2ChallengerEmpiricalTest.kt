@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.domain.model.BankBrand
 import app.dapter.finance.presentation.components.getAccessibleBankBrandTextColor
-import app.dapter.finance.presentation.theme.GlassTokens
 import app.dapter.finance.ui.theme.BackgroundDark
 import app.dapter.finance.ui.theme.BackgroundLight
 import app.dapter.finance.ui.theme.DapterBlue
@@ -19,17 +18,19 @@ import app.dapter.finance.ui.theme.DeepPurple
 import app.dapter.finance.ui.theme.DeepPurpleDark
 import app.dapter.finance.ui.theme.FrostBg
 import app.dapter.finance.ui.theme.FrostSurface
+import app.dapter.finance.ui.theme.GlassTokens
 import app.dapter.finance.ui.theme.LavenderHero
 import app.dapter.finance.ui.theme.LightColorScheme
-import app.dapter.finance.ui.theme.LuminousIceBlue
 import app.dapter.finance.ui.theme.ObsidianBg
 import app.dapter.finance.ui.theme.ObsidianSurface
 import app.dapter.finance.ui.theme.OnPrimaryContainerDark
 import app.dapter.finance.ui.theme.OnPrimaryContainerLight
 import app.dapter.finance.ui.theme.OnSurfaceDark
 import app.dapter.finance.ui.theme.OnSurfaceLight
+import app.dapter.finance.ui.theme.PrimaryAccessibleLight
 import app.dapter.finance.ui.theme.PrimaryContainerDark
 import app.dapter.finance.ui.theme.PrimaryContainerLight
+import app.dapter.finance.ui.theme.PrimaryLight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -44,10 +45,6 @@ import kotlin.math.pow
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class M2ChallengerEmpiricalTest {
-
-    // =========================================================================
-    // WCAG 2.1 Contrast Ratio Mathematics
-    // =========================================================================
 
     private fun channelToLinear(channel: Float): Double {
         return if (channel <= 0.04045) {
@@ -78,21 +75,35 @@ class M2ChallengerEmpiricalTest {
 
     @Test
     fun testCoreSurfacesContrastRatio_WCAG_AAA() {
-        // Light Scheme text on background (Target: >= 7.0 for AAA)
         val lightContrast = contrastRatio(OnSurfaceLight, BackgroundLight)
         assertTrue("Light OnSurface must achieve WCAG AAA (>= 7.0), actual: $lightContrast", lightContrast >= 7.0)
 
-        // Dark Scheme text on background (Target: >= 7.0 for AAA)
         val darkContrast = contrastRatio(OnSurfaceDark, BackgroundDark)
         assertTrue("Dark OnSurface must achieve WCAG AAA (>= 7.0), actual: $darkContrast", darkContrast >= 7.0)
 
-        // Light Primary Container contrast (DeepNavyDark on PrimaryContainerLight)
         val lightContainerContrast = contrastRatio(OnPrimaryContainerLight, PrimaryContainerLight)
         assertTrue("Light Container must achieve WCAG AAA (>= 7.0), actual: $lightContainerContrast", lightContainerContrast >= 7.0)
 
-        // Dark Primary Container contrast (LuminousIceBlue on PrimaryContainerDark)
         val darkContainerContrast = contrastRatio(OnPrimaryContainerDark, PrimaryContainerDark)
         assertTrue("Dark Container must achieve WCAG AAA (>= 7.0), actual: $darkContainerContrast", darkContainerContrast >= 7.0)
+
+        // Elevated tonal surfaceContainerHighest contrast
+        assertTrue(
+            "Light onSurface on surfaceContainerHighest must be >= 7.0",
+            contrastRatio(LightColorScheme.onSurface, LightColorScheme.surfaceContainerHighest) >= 7.0
+        )
+        assertTrue(
+            "Light onSurfaceVariant on surfaceContainerHighest must be >= 4.5",
+            contrastRatio(LightColorScheme.onSurfaceVariant, LightColorScheme.surfaceContainerHighest) >= 4.5
+        )
+        assertTrue(
+            "Dark onSurface on surfaceContainerHighest must be >= 7.0",
+            contrastRatio(DarkColorScheme.onSurface, DarkColorScheme.surfaceContainerHighest) >= 7.0
+        )
+        assertTrue(
+            "Dark onSurfaceVariant on surfaceContainerHighest must be >= 4.5",
+            contrastRatio(DarkColorScheme.onSurfaceVariant, DarkColorScheme.surfaceContainerHighest) >= 4.5
+        )
     }
 
     @Test
@@ -103,20 +114,19 @@ class M2ChallengerEmpiricalTest {
             val lightTextColor = getAccessibleBankBrandTextColor(brand, isDark = false)
             val darkTextColor = getAccessibleBankBrandTextColor(brand, isDark = true)
 
-            // Bank text against light surface
             val lightRatio = contrastRatio(lightTextColor, FrostSurface)
             assertTrue("Bank $brand on Light surface must achieve WCAG AA (>= 4.5:1), actual: $lightRatio", lightRatio >= 4.5)
 
-            // Bank text against dark surface
             val darkRatio = contrastRatio(darkTextColor, ObsidianSurface)
             assertTrue("Bank $brand on Dark surface must achieve WCAG AA (>= 4.5:1), actual: $darkRatio", darkRatio >= 4.5)
         }
     }
 
     // =========================================================================
-    // 2. SPECULAR BORDER DYNAMICS AND MATHEMATICAL PROPERTIES
+    // 2. TONAL BORDER DYNAMICS AND MATHEMATICAL PROPERTIES
     // =========================================================================
 
+    @Suppress("DEPRECATION")
     @Test
     fun testSpecularBorderScalingProperties() {
         val testAlphas = listOf(0.0f, 0.15f, 0.35f, 0.70f, 1.0f)
@@ -146,12 +156,15 @@ class M2ChallengerEmpiricalTest {
         assertEquals(0xFFF4F7FC.toInt(), FrostBg.toArgb())
     }
 
+    @Suppress("DEPRECATION")
     @Test
     fun testBackwardCompatibilityIntegrity() {
-        // Must match exact references
-        assertEquals(LavenderHero, PrimaryContainerLight)
-        assertEquals(DeepPurple, LightColorScheme.primary)
-        assertEquals(DeepPurpleDark, OnPrimaryContainerLight)
+        assertEquals(PrimaryAccessibleLight, LightColorScheme.primary)
+        assertEquals(PrimaryContainerLight, LightColorScheme.primaryContainer)
         assertEquals(DeepNavyDark, OnPrimaryContainerLight)
+
+        assertEquals(LavenderHero, PrimaryContainerLight)
+        assertEquals(DeepPurple, PrimaryLight)
+        assertEquals(DeepPurpleDark, OnPrimaryContainerLight)
     }
 }

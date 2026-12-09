@@ -8,15 +8,19 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,9 +30,10 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -42,8 +47,8 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Tag
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,7 +57,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,11 +68,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,10 +82,22 @@ import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.ExpressiveDialog
+import app.dapter.finance.presentation.components.M3ButtonGroupItem
+import app.dapter.finance.presentation.components.M3ExpressiveConnectedButtonGroup
 import app.dapter.finance.presentation.components.NumberFormatKZ
 import app.dapter.finance.presentation.components.ProfileAvatarButton
+import app.dapter.finance.presentation.components.formatSignedCurrencyAmount
 import app.dapter.finance.presentation.components.rememberTactileFeedback
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.HeroCardShape
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.listItemPositionShape
+import app.dapter.finance.ui.theme.resolveListItemPosition
+import app.dapter.finance.ui.theme.tabularMoney
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
@@ -96,13 +111,14 @@ import java.util.Locale
  * Visual sections:
  * 1. Top Header: Tinted back button, title, profile avatar button
  * 2. 3-Way Segmented Pill Selector: Expense, Income, Transfer
- * 3. Hero Amount Card: Lavender surface, currency, numeric input, subtitle, quick increment chips
+ * 3. Hero Amount Card: Tonal primaryContainer surface, currency, numeric input, subtitle, quick increment chips
  * 4. Category Card: All categories button, featured selected banner, quick pills, subcategory chips (hidden in Transfer)
  * 5. Payment Account Card: Bank-branded tinted cards with balance, dual From/To in Transfer
  * 6. Details Card: Payee/Merchant with history autofill, Transaction Time with picker, Note & #tags input
  * 7. Automation Card: Auto-categorize Future switch, Split Bill (Складчина) with configuration sheet
  * 8. Primary Save CTA: 56dp rounded pill with checkmark and dynamic label
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddTransactionScreen(
     accounts: List<Account>,
@@ -146,6 +162,9 @@ fun AddTransactionScreen(
     val context = LocalContext.current
     val tactile = rememberTactileFeedback()
     val scrollState = rememberScrollState()
+    val strings = app.dapter.finance.presentation.localization.LocalAppStrings.current
+    val isDark = app.dapter.finance.ui.theme.isDapterDarkTheme()
+    val lang = strings.language
 
     // 1. Transaction Type State
     var selectedType by rememberSaveable { mutableStateOf(initialType) }
@@ -205,16 +224,15 @@ fun AddTransactionScreen(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(scrollState),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // ==========================================
-        // 1. TOP HEADER
+        // 1. PINNED TOP HEADER
         // ==========================================
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp)
+                .padding(top = 6.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
@@ -222,10 +240,10 @@ fun AddTransactionScreen(
                     tactile.onClick()
                     onBackClick()
                 },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                shape = DapterShapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("add_tx_back_btn")
             ) {
                 Box(
@@ -244,14 +262,19 @@ fun AddTransactionScreen(
             Spacer(modifier = Modifier.width(12.dp))
 
             Text(
-                text = "Add Transaction",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp
-                ),
+                text = when (lang) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Операция қосу"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Новая операция"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Add Transaction"
+                },
+                style = MaterialTheme.typography.titleLargeEmphasized,
                 color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+
+            Spacer(modifier = Modifier.width(8.dp))
 
             ProfileAvatarButton(
                 userProfile = userProfile,
@@ -263,67 +286,45 @@ fun AddTransactionScreen(
             )
         }
 
-        // ==========================================
-        // 2. 3-WAY SEGMENTED TYPE SELECTOR
-        // ==========================================
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // ==========================================
+            // 2. 3-WAY SEGMENTED TYPE SELECTOR
+            // ==========================================
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .testTag("add_tx_type_selector")
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                listOf(
-                    TransactionType.EXPENSE to "add_tx_type_expense",
-                    TransactionType.INCOME to "add_tx_type_income",
-                    TransactionType.TRANSFER to "add_tx_type_transfer"
-                ).forEach { (type, tag) ->
-                    val isSelected = selectedType == type
-                    Surface(
-                        onClick = {
-                            tactile.onClick()
-                            selectedType = type
-                            selectedSubcategoryId = null
-                        },
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                        shadowElevation = if (isSelected) 3.dp else 0.dp,
-                        tonalElevation = if (isSelected) 2.dp else 0.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag(tag)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = type.title,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
+            M3ExpressiveConnectedButtonGroup(
+                items = listOf(
+                    M3ButtonGroupItem(TransactionType.EXPENSE, strings.expense, testTag = "add_tx_type_expense"),
+                    M3ButtonGroupItem(TransactionType.INCOME, strings.income, testTag = "add_tx_type_income"),
+                    M3ButtonGroupItem(TransactionType.TRANSFER, strings.transfer, testTag = "add_tx_type_transfer")
+                ),
+                selectedValue = selectedType,
+                onValueSelected = { type ->
+                    selectedType = type
+                    selectedSubcategoryId = null
+                },
+                height = 50.dp,
+                showCheckmarkOnSelected = false
+            )
         }
 
         // ==========================================
         // 3. HERO AMOUNT CARD & QUICK INCREMENTS
         // ==========================================
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            shape = HeroCardShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -337,12 +338,15 @@ fun AddTransactionScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "ENTER AMOUNT",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
+                    text = when (lang) {
+                        app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "СОМАНЫ ЕНГІЗІҢІЗ"
+                        app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "ВВЕДИТЕ СУММУ"
+                        app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "ENTER AMOUNT"
+                    },
+                    style = MaterialTheme.typography.labelSmallEmphasized.copy(
                         letterSpacing = 1.2.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
 
                 // Large Amount Input with Currency Symbol
@@ -358,10 +362,7 @@ fun AddTransactionScreen(
                 ) {
                     Text(
                         text = currencySymbol,
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 38.sp
-                        ),
+                        style = MaterialTheme.typography.displayMediumEmphasized.tabularMoney(),
                         color = MaterialTheme.colorScheme.primary
                     )
 
@@ -375,10 +376,8 @@ fun AddTransactionScreen(
                                 amountText = filtered
                             }
                         },
-                        textStyle = MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 38.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
+                        textStyle = MaterialTheme.typography.displayMediumEmphasized.tabularMoney().copy(
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             textAlign = TextAlign.Start
                         ),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -389,11 +388,8 @@ fun AddTransactionScreen(
                                 if (amountText.isEmpty()) {
                                     Text(
                                         text = "0",
-                                        style = MaterialTheme.typography.headlineLarge.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 38.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                                        )
+                                        style = MaterialTheme.typography.displayMediumEmphasized.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 innerTextField()
@@ -407,22 +403,30 @@ fun AddTransactionScreen(
                 }
 
                 // Dynamic Context Subtitle
+                val accountFallback = when (lang) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Шот"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Счёт"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Account"
+                }
+                val categoryFallback = when (lang) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Санат"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Категория"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Category"
+                }
                 val heroSubtitle = if (selectedType == TransactionType.TRANSFER) {
-                    val fromName = accounts.firstOrNull { it.id == selectedAccountId }?.name ?: "Account"
-                    val toName = accounts.firstOrNull { it.id == selectedToAccountId }?.name ?: "Destination"
+                    val fromName = accounts.firstOrNull { it.id == selectedAccountId }?.name ?: accountFallback
+                    val toName = accounts.firstOrNull { it.id == selectedToAccountId }?.name ?: accountFallback
                     "$fromName → $toName"
                 } else {
-                    val catName = selectedCategory?.name ?: "Category"
-                    val merch = if (merchantText.isNotBlank()) merchantText.trim() else "Wolt Kazakhstan"
-                    "$catName • $merch"
+                    val catName = selectedCategory?.let { strings.localizeCategory(it.name) } ?: categoryFallback
+                    val merch = merchantText.trim()
+                    if (merch.isNotBlank()) "$catName • $merch" else catName
                 }
 
                 Text(
                     text = heroSubtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmallEmphasized,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("add_tx_hero_subtitle")
@@ -431,9 +435,10 @@ fun AddTransactionScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 // Quick Increment Chips (+500, +1 000, +5 000, +10 000)
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
                         500 to "add_tx_quick_amount_500",
@@ -449,26 +454,22 @@ fun AddTransactionScreen(
                                 val next = current + inc
                                 amountText = if (next % 1.0 == 0.0) next.toLong().toString() else "%.2f".format(Locale.US, next)
                             },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 2.dp,
-                            shadowElevation = 1.dp,
+                            shape = DapterShapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             modifier = Modifier
-                                .weight(1f)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .testTag(tag)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
                             ) {
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
-                                    ),
+                                    style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -483,10 +484,8 @@ fun AddTransactionScreen(
         // ==========================================
         if (selectedType != TransactionType.TRANSFER) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                shape = DapterShapes.largeIncreased,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -496,7 +495,7 @@ fun AddTransactionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Header Row
                     Row(
@@ -505,27 +504,44 @@ fun AddTransactionScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "CATEGORY",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
+                            text = when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "САНАТ"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "КАТЕГОРИЯ"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "CATEGORY"
+                            },
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 1.sp
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "All categories >",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
+                        Box(
                             modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(DapterShapes.small)
                                 .clickable {
                                     tactile.onClick()
                                     showAllCategoriesDialog = true
                                     onAllCategoriesClick()
                                 }
-                                .testTag("add_tx_all_categories_btn")
-                        )
+                                .testTag("add_tx_all_categories_btn"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = when (lang) {
+                                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Барлық санаттар ›"
+                                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Все категории ›"
+                                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "All categories >"
+                                },
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                        }
                     }
 
                     // Featured Selected Category Banner
@@ -534,12 +550,16 @@ fun AddTransactionScreen(
                     val bannerSubtitle = if (currentSubs.isNotEmpty()) {
                         currentSubs.joinToString(", ") { it.name }
                     } else {
-                        "Food delivery, cafes, restaurants"
+                        when (selectedType) {
+                            TransactionType.INCOME -> strings.income
+                            TransactionType.TRANSFER -> strings.transfer
+                            TransactionType.EXPENSE -> strings.expense
+                        }
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        shape = CardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("add_tx_selected_category_banner")
@@ -550,30 +570,39 @@ fun AddTransactionScreen(
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(catColor.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
+                            val catIconBg = CategoryVisualRegistry.getContainerColor(
+                                catColor = catColor,
+                                baseSurface = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                isDark = isDark
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = catIconBg,
+                                modifier = Modifier.size(44.dp)
                             ) {
-                                Icon(
-                                    imageVector = CategoryVisualRegistry.getIcon(selectedCategory?.iconName),
-                                    contentDescription = null,
-                                    tint = catColor,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = CategoryVisualRegistry.getIcon(selectedCategory?.iconName),
+                                        contentDescription = null,
+                                        tint = catColor,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
 
                             Spacer(modifier = Modifier.width(12.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = selectedCategory?.name ?: "Select Category",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = selectedCategory?.let { strings.localizeCategory(it.name) } ?: when (lang) {
+                                        app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Санат"
+                                        app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Категория"
+                                        app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Category"
+                                    },
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = bannerSubtitle,
@@ -587,7 +616,7 @@ fun AddTransactionScreen(
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = catColor,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -597,6 +626,7 @@ fun AddTransactionScreen(
                     if (filteredCategories.isNotEmpty()) {
                         val catRow1 = remember(filteredCategories) { filteredCategories.filterIndexed { index, _ -> index % 2 == 0 } }
                         val catRow2 = remember(filteredCategories) { filteredCategories.filterIndexed { index, _ -> index % 2 != 0 } }
+                        val chipBaseSurface = MaterialTheme.colorScheme.surfaceContainerHigh
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -610,33 +640,36 @@ fun AddTransactionScreen(
                                 catRow1.forEach { cat ->
                                     val isSelected = selectedCategory?.id == cat.id
                                     val chipColor = CategoryVisualRegistry.getColor(cat.colorHex)
+                                    val selectedBg = CategoryVisualRegistry.getContainerColor(chipColor, chipBaseSurface, isDark)
                                     Surface(
                                         onClick = {
                                             tactile.onClick()
                                             selectedCategory = cat
                                             selectedSubcategoryId = null
                                         },
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.testTag("add_tx_category_chip_${cat.id}")
+                                        shape = if (isSelected) CircleShape else CardShape,
+                                        color = if (isSelected) selectedBg else chipBaseSurface,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("add_tx_category_chip_${cat.id}")
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Icon(
                                                 imageVector = CategoryVisualRegistry.getIcon(cat.iconName),
                                                 contentDescription = null,
-                                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else chipColor,
+                                                tint = chipColor,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                text = cat.name,
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                                )
+                                                text = strings.localizeCategory(cat.name),
+                                                style = if (isSelected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -650,33 +683,36 @@ fun AddTransactionScreen(
                                     catRow2.forEach { cat ->
                                         val isSelected = selectedCategory?.id == cat.id
                                         val chipColor = CategoryVisualRegistry.getColor(cat.colorHex)
+                                        val selectedBg = CategoryVisualRegistry.getContainerColor(chipColor, chipBaseSurface, isDark)
                                         Surface(
                                             onClick = {
                                                 tactile.onClick()
                                                 selectedCategory = cat
                                                 selectedSubcategoryId = null
                                             },
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                            contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.testTag("add_tx_category_chip_${cat.id}")
+                                            shape = if (isSelected) CircleShape else CardShape,
+                                            color = if (isSelected) selectedBg else chipBaseSurface,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("add_tx_category_chip_${cat.id}")
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = CategoryVisualRegistry.getIcon(cat.iconName),
                                                     contentDescription = null,
-                                                    tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else chipColor,
+                                                    tint = chipColor,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Text(
-                                                    text = cat.name,
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                                    )
+                                                    text = strings.localizeCategory(cat.name),
+                                                    style = if (isSelected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
@@ -707,18 +743,24 @@ fun AddTransactionScreen(
                                             tactile.onClick()
                                             selectedSubcategoryId = if (isSelected) null else sub.id
                                         },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                        shape = SubCardShape,
+                                        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                                         contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.testTag("add_tx_subcategory_chip_${sub.id}")
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("add_tx_subcategory_chip_${sub.id}")
                                     ) {
-                                        Text(
-                                            text = sub.name,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                        ) {
+                                            Text(
+                                                text = sub.name,
+                                                style = if (isSelected) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -734,18 +776,24 @@ fun AddTransactionScreen(
                                                 tactile.onClick()
                                                 selectedSubcategoryId = if (isSelected) null else sub.id
                                             },
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                            shape = SubCardShape,
+                                            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                                             contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.testTag("add_tx_subcategory_chip_${sub.id}")
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("add_tx_subcategory_chip_${sub.id}")
                                         ) {
-                                            Text(
-                                                text = sub.name,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                                ),
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                            )
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                            ) {
+                                                Text(
+                                                    text = sub.name,
+                                                    style = if (isSelected) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -760,10 +808,8 @@ fun AddTransactionScreen(
         // 5. PAYMENT ACCOUNT CARD
         // ==========================================
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+            shape = DapterShapes.largeIncreased,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -781,28 +827,49 @@ fun AddTransactionScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (selectedType == TransactionType.TRANSFER) "FROM ACCOUNT" else "PAYMENT ACCOUNT",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        text = if (selectedType == TransactionType.TRANSFER) {
+                            when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "ҚАЙ ШОТТАН"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "СО СЧЁТА"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "FROM ACCOUNT"
+                            }
+                        } else {
+                            when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "ТӨЛЕМ ШОТЫ"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "СЧЁТ ОПЛАТЫ"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "PAYMENT ACCOUNT"
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 1.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "${accounts.size} accounts connected",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = when (lang) {
+                            app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "${accounts.size} шот"
+                            app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "${accounts.size} счетов"
+                            app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "${accounts.size} accounts"
+                        },
+                        style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
 
-                // Selectable Account Cards Row
+                // Selectable Account Cards Row (borderless M3 Expressive tonal highlight)
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(accounts, key = { it.id }) { acc ->
                         val isSelected = selectedAccountId == acc.id
-                        val bankColor = CategoryVisualRegistry.getBankColor(acc)
+                        val cardBg = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                        val cardContent = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                         Surface(
                             onClick = {
                                 tactile.onClick()
@@ -811,14 +878,12 @@ fun AddTransactionScreen(
                                     selectedToAccountId = accounts.firstOrNull { it.id != acc.id }?.id
                                 }
                             },
-                            shape = RoundedCornerShape(16.dp),
-                            color = bankColor.copy(alpha = if (isSelected) 0.18f else 0.08f),
-                            border = BorderStroke(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) bankColor else bankColor.copy(alpha = 0.25f)
-                            ),
+                            shape = CardShape,
+                            color = cardBg,
+                            contentColor = cardContent,
                             modifier = Modifier
-                                .width(155.dp)
+                                .width(160.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("add_tx_account_item_${acc.id}")
                         ) {
                             Column(
@@ -829,34 +894,49 @@ fun AddTransactionScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(bankColor)
+                                    BankBrandLogo(
+                                        bankBrand = acc.bankBrand,
+                                        size = 20.dp
                                     )
                                     Text(
                                         text = acc.name,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold
-                                        ),
+                                        style = MaterialTheme.typography.titleSmallEmphasized,
+                                        color = cardContent,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                val localizedAccType = when (lang) {
+                                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> when (acc.type) {
+                                        app.dapter.finance.domain.model.AccountType.CASH -> "ҚОЛМА-ҚОЛ"
+                                        app.dapter.finance.domain.model.AccountType.DEBIT_CARD -> "ДЕБЕТ КАРТА"
+                                        app.dapter.finance.domain.model.AccountType.CREDIT_CARD -> "КРЕДИТ КАРТА"
+                                        app.dapter.finance.domain.model.AccountType.SAVINGS -> "ЖИНАҚ"
+                                    }
+                                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> when (acc.type) {
+                                        app.dapter.finance.domain.model.AccountType.CASH -> "НАЛИЧНЫЕ"
+                                        app.dapter.finance.domain.model.AccountType.DEBIT_CARD -> "ДЕБЕТОВАЯ"
+                                        app.dapter.finance.domain.model.AccountType.CREDIT_CARD -> "КРЕДИТНАЯ"
+                                        app.dapter.finance.domain.model.AccountType.SAVINGS -> "НАКОПИТЕЛЬНЫЙ"
+                                    }
+                                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> acc.type.name.replace("_", " ")
+                                }
                                 Text(
-                                    text = acc.type.name.replace("_", " "),
+                                    text = localizedAccType,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
                                         letterSpacing = 0.5.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                val isPrivacyHidden = app.dapter.finance.core.sensor.LocalPrivacyModeEnabled.current
                                 Text(
-                                    text = "₸ ${NumberFormatKZ.format(acc.balance)}",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    text = app.dapter.finance.presentation.components.formatAccountBalance(acc.balance, acc.currency, isPrivacyHidden),
+                                    style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                                    color = cardContent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -867,9 +947,12 @@ fun AddTransactionScreen(
                 if (selectedType == TransactionType.TRANSFER) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "TO ACCOUNT",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        text = when (lang) {
+                            app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "АЛУШЫ ШОТ"
+                            app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "НА СЧЁТ"
+                            app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "TO ACCOUNT"
+                        },
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 1.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -883,6 +966,8 @@ fun AddTransactionScreen(
                             val isToSelected = selectedToAccountId == acc.id
                             val isSource = selectedAccountId == acc.id
                             val bankColor = CategoryVisualRegistry.getBankColor(acc)
+                            val cardBg = if (isToSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                            val cardContent = if (isToSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                             Surface(
                                 onClick = {
                                     if (!isSource) {
@@ -890,15 +975,13 @@ fun AddTransactionScreen(
                                         selectedToAccountId = acc.id
                                     }
                                 },
-                                shape = RoundedCornerShape(16.dp),
-                                color = bankColor.copy(alpha = if (isToSelected) 0.18f else 0.08f),
-                                border = BorderStroke(
-                                    width = if (isToSelected) 2.dp else 1.dp,
-                                    color = if (isToSelected) bankColor else bankColor.copy(alpha = 0.25f)
-                                ),
+                                shape = CardShape,
+                                color = cardBg,
+                                contentColor = cardContent,
                                 enabled = !isSource,
                                 modifier = Modifier
-                                    .width(155.dp)
+                                    .width(160.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("add_tx_to_account_item_${acc.id}")
                             ) {
                                 Column(
@@ -917,26 +1000,43 @@ fun AddTransactionScreen(
                                         )
                                         Text(
                                             text = acc.name,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.Bold
-                                            ),
+                                            style = MaterialTheme.typography.titleSmallEmphasized,
+                                            color = cardContent,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    val localizedToAccType = when (lang) {
+                                        app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> when (acc.type) {
+                                            app.dapter.finance.domain.model.AccountType.CASH -> "ҚОЛМА-ҚОЛ"
+                                            app.dapter.finance.domain.model.AccountType.DEBIT_CARD -> "ДЕБЕТ КАРТА"
+                                            app.dapter.finance.domain.model.AccountType.CREDIT_CARD -> "КРЕДИТ КАРТА"
+                                            app.dapter.finance.domain.model.AccountType.SAVINGS -> "ЖИНАҚ"
+                                        }
+                                        app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> when (acc.type) {
+                                            app.dapter.finance.domain.model.AccountType.CASH -> "НАЛИЧНЫЕ"
+                                            app.dapter.finance.domain.model.AccountType.DEBIT_CARD -> "ДЕБЕТОВАЯ"
+                                            app.dapter.finance.domain.model.AccountType.CREDIT_CARD -> "КРЕДИТНАЯ"
+                                            app.dapter.finance.domain.model.AccountType.SAVINGS -> "НАКОПИТЕЛЬНЫЙ"
+                                        }
+                                        app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> acc.type.name.replace("_", " ")
+                                    }
                                     Text(
-                                        text = acc.type.name.replace("_", " "),
+                                        text = localizedToAccType,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
                                             letterSpacing = 0.5.sp
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isToSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                    val isPrivacyHidden = app.dapter.finance.core.sensor.LocalPrivacyModeEnabled.current
                                     Text(
-                                        text = "₸ ${NumberFormatKZ.format(acc.balance)}",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        text = app.dapter.finance.presentation.components.formatAccountBalance(acc.balance, acc.currency, isPrivacyHidden),
+                                        style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                                        color = cardContent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -950,10 +1050,8 @@ fun AddTransactionScreen(
         // 6. DETAILS CARD (MERCHANT, TIME, NOTE/TAGS)
         // ==========================================
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+            shape = DapterShapes.largeIncreased,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -973,8 +1071,8 @@ fun AddTransactionScreen(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -989,9 +1087,12 @@ fun AddTransactionScreen(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "PAYEE / MERCHANT",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
+                            text = when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "АЛУШЫ / ДҮКЕН"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "ПОЛУЧАТЕЛЬ / МАГАЗИН"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "PAYEE / MERCHANT"
+                            },
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 1.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -999,9 +1100,8 @@ fun AddTransactionScreen(
                         BasicTextField(
                             value = merchantText,
                             onValueChange = { merchantText = it },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Medium
+                            textStyle = MaterialTheme.typography.bodyLargeEmphasized.copy(
+                                color = MaterialTheme.colorScheme.onSurface
                             ),
                             singleLine = true,
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1009,9 +1109,13 @@ fun AddTransactionScreen(
                                 Box(contentAlignment = Alignment.CenterStart) {
                                     if (merchantText.isEmpty()) {
                                         Text(
-                                            text = "e.g. Wolt Delivery",
+                                            text = when (lang) {
+                                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Мысалы: Magnum, Wolt"
+                                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Например: Magnum, Wolt"
+                                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "e.g. Wolt Delivery"
+                                            },
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     innerTextField()
@@ -1029,27 +1133,35 @@ fun AddTransactionScreen(
                             tactile.onClick()
                             showMerchantHistoryDialog = true
                         },
-                        modifier = Modifier.testTag("add_tx_merchant_history_btn")
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("add_tx_merchant_history_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.History,
                             contentDescription = "Recent Merchants",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // 2. Transaction Time Row
-                val timeFormat = remember { SimpleDateFormat("dd MMM yyyy • HH:mm", Locale.getDefault()) }
+                val appLocale = remember(lang) { Locale.forLanguageTag(lang.code) }
+                val timeFormat = remember(appLocale) { SimpleDateFormat("dd MMM yyyy • HH:mm", appLocale) }
                 val isToday = remember(selectedTimestamp) {
                     val cal1 = Calendar.getInstance().apply { timeInMillis = selectedTimestamp }
                     val cal2 = Calendar.getInstance()
                     cal1.get(Calendar.YEAR) == cal2.get(Calendar.YEAR) && cal1.get(Calendar.DAY_OF_YEAR) == cal2.get(Calendar.DAY_OF_YEAR)
                 }
-                val formattedTime = if (isToday) "Today, ${timeFormat.format(Date(selectedTimestamp))}" else timeFormat.format(Date(selectedTimestamp))
+                val todayPrefix = when (lang) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Бүгін"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Сегодня"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Today"
+                }
+                val formattedTime = if (isToday) "$todayPrefix, ${timeFormat.format(Date(selectedTimestamp))}" else timeFormat.format(Date(selectedTimestamp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1058,8 +1170,8 @@ fun AddTransactionScreen(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -1074,46 +1186,61 @@ fun AddTransactionScreen(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "TRANSACTION TIME",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
+                            text = when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "ОПЕРАЦИЯ УАҚЫТЫ"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "ВРЕМЯ ОПЕРАЦИИ"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "TRANSACTION TIME"
+                            },
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 1.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = formattedTime,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Medium
-                            ),
+                            style = MaterialTheme.typography.bodyMediumEmphasized.tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .padding(top = 2.dp)
                                 .testTag("add_tx_time_text")
                         )
                     }
 
+                    Spacer(modifier = Modifier.width(8.dp))
+
                     Surface(
                         onClick = {
                             tactile.onClick()
                             showTimePickerDialog = true
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.testTag("add_tx_time_change_btn")
+                        shape = SubCardShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("add_tx_time_change_btn")
                     ) {
-                        Text(
-                            text = "Change",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = when (lang) {
+                                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Өзгерту"
+                                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Изменить"
+                                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Change"
+                                },
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // 3. Note & Tags Row
                 Row(
@@ -1123,8 +1250,8 @@ fun AddTransactionScreen(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -1139,9 +1266,12 @@ fun AddTransactionScreen(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "NOTE & TAGS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
+                            text = when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "ЖАЗБА ЖӘНЕ ТЕГТЕР"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "ЗАМЕТКА И ТЕГИ"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "NOTE & TAGS"
+                            },
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 1.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1150,17 +1280,20 @@ fun AddTransactionScreen(
                             value = noteText,
                             onValueChange = { noteText = it },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Normal
+                                color = MaterialTheme.colorScheme.onSurface
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             decorationBox = { innerTextField ->
                                 Box(contentAlignment = Alignment.CenterStart) {
                                     if (noteText.isEmpty()) {
                                         Text(
-                                            text = "e.g. #dinner #burgers",
+                                            text = when (lang) {
+                                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Мысалы: #кешкіас #кофе"
+                                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Например: #ужин #кофе"
+                                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "e.g. #dinner #burgers"
+                                            },
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     innerTextField()
@@ -1180,10 +1313,8 @@ fun AddTransactionScreen(
         // 7. AUTOMATION CARD (AUTO-CATEGORIZE & SPLIT BILL)
         // ==========================================
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+            shape = DapterShapes.largeIncreased,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -1197,20 +1328,22 @@ fun AddTransactionScreen(
             ) {
                 // Row 1: Auto-categorize Future
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.AutoFixHigh,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1219,16 +1352,29 @@ fun AddTransactionScreen(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Auto-categorize Future",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Авто-санаттау"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Авто-категоризация"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Auto-categorize Future"
+                            },
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        val autoSub = if (merchantText.isNotBlank() && selectedCategory != null) {
-                            "Map \"${merchantText.trim()}\" to ${selectedCategory?.name}"
+                        val locCatName = selectedCategory?.let { strings.localizeCategory(it.name) }
+                        val autoSub = if (merchantText.isNotBlank() && locCatName != null) {
+                            when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "«${merchantText.trim()}» → $locCatName"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "«${merchantText.trim()}» → $locCatName"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Map \"${merchantText.trim()}\" to $locCatName"
+                            }
                         } else {
-                            "Map merchant to category automatically"
+                            when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Сатушыны санатқа автоматты бекіту"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Привязать магазин к категории"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Map merchant to category automatically"
+                            }
                         }
                         Text(
                             text = autoSub,
@@ -1239,31 +1385,53 @@ fun AddTransactionScreen(
                         )
                     }
 
-                    Switch(
-                        checked = autoCategorizeFuture,
-                        onCheckedChange = { autoCategorizeFuture = it },
-                        modifier = Modifier.testTag("add_tx_autocategorize_switch")
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    val autoCatInteractionSource = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .testTag("add_tx_autocategorize_switch")
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .toggleable(
+                                value = autoCategorizeFuture,
+                                role = Role.Switch,
+                                interactionSource = autoCatInteractionSource,
+                                indication = null,
+                                onValueChange = {
+                                    tactile.onToggle()
+                                    autoCategorizeFuture = it
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Switch(
+                            checked = autoCategorizeFuture,
+                            onCheckedChange = null,
+                            interactionSource = autoCatInteractionSource
+                        )
+                    }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // Row 2: Split Bill (Складчина)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Group,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1272,36 +1440,58 @@ fun AddTransactionScreen(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Split Bill (Складчина)",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Шотты бөлу"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Разделить счёт"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Split Bill (Складчина)"
+                            },
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Share payment request link",
+                            text = when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Төлем сілтемесімен бөлісу"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Поделиться ссылкой на оплату"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Share payment request link"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     Surface(
                         onClick = {
                             tactile.onClick()
                             showSplitBillSheet = true
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.testTag("add_tx_split_configure_btn")
+                        shape = SubCardShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("add_tx_split_configure_btn")
                     ) {
-                        Text(
-                            text = "Configure",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = when (lang) {
+                                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Баптау"
+                                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Настроить"
+                                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Configure"
+                                },
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -1316,13 +1506,25 @@ fun AddTransactionScreen(
             DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US).apply { groupingSeparator = ' ' }).format(parsedAmount)
         }
 
-        val ctaLabel = when (selectedType) {
-            TransactionType.EXPENSE -> if (parsedAmount > 0.0) "✓ Save Expense • ₸ $formattedAmount" else "Save Expense"
-            TransactionType.INCOME -> if (parsedAmount > 0.0) "✓ Save Income • ₸ $formattedAmount" else "Save Income"
-            TransactionType.TRANSFER -> if (parsedAmount > 0.0) "✓ Save Transfer • ₸ $formattedAmount" else "Save Transfer"
+        val ctaLabel = when (lang) {
+            app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> when (selectedType) {
+                TransactionType.EXPENSE -> if (parsedAmount > 0.0) "✓ Шығысты сақтау • ₸ $formattedAmount" else "Шығысты сақтау"
+                TransactionType.INCOME -> if (parsedAmount > 0.0) "✓ Кірісті сақтау • ₸ $formattedAmount" else "Кірісті сақтау"
+                TransactionType.TRANSFER -> if (parsedAmount > 0.0) "✓ Аударымды сақтау • ₸ $formattedAmount" else "Аударымды сақтау"
+            }
+            app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> when (selectedType) {
+                TransactionType.EXPENSE -> if (parsedAmount > 0.0) "✓ Сохранить расход • ₸ $formattedAmount" else "Сохранить расход"
+                TransactionType.INCOME -> if (parsedAmount > 0.0) "✓ Сохранить доход • ₸ $formattedAmount" else "Сохранить доход"
+                TransactionType.TRANSFER -> if (parsedAmount > 0.0) "✓ Сохранить перевод • ₸ $formattedAmount" else "Сохранить перевод"
+            }
+            app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> when (selectedType) {
+                TransactionType.EXPENSE -> if (parsedAmount > 0.0) "✓ Save Expense • ₸ $formattedAmount" else "Save Expense"
+                TransactionType.INCOME -> if (parsedAmount > 0.0) "✓ Save Income • ₸ $formattedAmount" else "Save Income"
+                TransactionType.TRANSFER -> if (parsedAmount > 0.0) "✓ Save Transfer • ₸ $formattedAmount" else "Save Transfer"
+            }
         }
 
-        Surface(
+        Button(
             onClick = {
                 if (canSave) {
                     tactile.onClick()
@@ -1362,31 +1564,29 @@ fun AddTransactionScreen(
                 }
             },
             enabled = canSave,
-            shape = RoundedCornerShape(20.dp),
-            color = if (canSave) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = if (canSave) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            tonalElevation = 4.dp,
-            shadowElevation = if (canSave) 6.dp else 0.dp,
+            shapes = ButtonDefaults.shapes(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 56.dp)
                 .padding(horizontal = 16.dp)
                 .testTag("add_tx_save_btn")
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Text(
-                    text = ctaLabel,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-            }
+            Text(
+                text = ctaLabel,
+                style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(24.dp))
+        }
     }
 
     // ==========================================
@@ -1395,23 +1595,43 @@ fun AddTransactionScreen(
 
     // 1. All Categories Dialog
     if (showAllCategoriesDialog) {
-        AlertDialog(
-            onDismissRequest = { showAllCategoriesDialog = false },
-            title = {
+        ExpressiveDialog(onDismissRequest = { showAllCategoriesDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .padding(24.dp)
+            ) {
                 Text(
-                    text = "All Categories",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    text = when (lang) {
+                        app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Барлық санаттар"
+                        app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Все категории"
+                        app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "All Categories"
+                    },
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            },
-            text = {
+                Spacer(modifier = Modifier.height(16.dp))
                 val allForType = categories.filter { it.type == selectedType }
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    items(allForType, key = { it.id }) { cat ->
+                    itemsIndexed(allForType, key = { _, it -> it.id }) { idx, cat ->
                         val isSelected = selectedCategory?.id == cat.id
                         val catColor = CategoryVisualRegistry.getColor(cat.colorHex)
+                        val catContainer = CategoryVisualRegistry.getContainerColor(
+                            catColor,
+                            MaterialTheme.colorScheme.surfaceContainerLow,
+                            isDark
+                        )
+                        val itemShape = listItemPositionShape(
+                            resolveListItemPosition(idx, allForType.size),
+                            outerRadius = 24.dp,
+                            innerRadius = 6.dp
+                        )
                         Surface(
                             onClick = {
                                 tactile.onClick()
@@ -1419,65 +1639,93 @@ fun AddTransactionScreen(
                                 selectedSubcategoryId = null
                                 showAllCategoriesDialog = false
                             },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = itemShape,
+                            color = if (isSelected) catContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(catColor.copy(alpha = 0.15f)),
-                                    contentAlignment = Alignment.Center
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isSelected) MaterialTheme.colorScheme.surfaceContainerLowest else catContainer,
+                                    modifier = Modifier.size(36.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = CategoryVisualRegistry.getIcon(cat.iconName),
-                                        contentDescription = null,
-                                        tint = catColor,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = CategoryVisualRegistry.getIcon(cat.iconName),
+                                            contentDescription = null,
+                                            tint = catColor,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                                 Text(
-                                    text = cat.name,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    text = strings.localizeCategory(cat.name),
+                                    style = MaterialTheme.typography.bodyMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = catColor
                                     )
                                 }
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAllCategoriesDialog = false }) {
-                    Text("Close")
+                Spacer(modifier = Modifier.height(20.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            showAllCategoriesDialog = false
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(
+                            when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Жабу"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Закрыть"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Close"
+                            }
+                        )
+                    }
                 }
             }
-        )
+        }
     }
 
     // 2. Recent Merchants Dialog
     if (showMerchantHistoryDialog) {
-        AlertDialog(
-            onDismissRequest = { showMerchantHistoryDialog = false },
-            title = {
+        ExpressiveDialog(onDismissRequest = { showMerchantHistoryDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .padding(24.dp)
+            ) {
                 Text(
                     text = "Recent Merchants",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            },
-            text = {
+                Spacer(modifier = Modifier.height(16.dp))
                 if (recentMerchants.isEmpty()) {
                     Text(
                         text = "No recent merchants found in transaction history.",
@@ -1486,19 +1734,28 @@ fun AddTransactionScreen(
                     )
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        items(recentMerchants) { merch ->
+                        itemsIndexed(recentMerchants) { idx, merch ->
+                            val itemShape = listItemPositionShape(
+                                resolveListItemPosition(idx, recentMerchants.size),
+                                outerRadius = 24.dp,
+                                innerRadius = 6.dp
+                            )
                             Surface(
                                 onClick = {
                                     tactile.onClick()
                                     merchantText = merch
                                     showMerchantHistoryDialog = false
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = itemShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
@@ -1513,89 +1770,138 @@ fun AddTransactionScreen(
                                     )
                                     Text(
                                         text = merch,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                                        style = MaterialTheme.typography.bodyMediumEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showMerchantHistoryDialog = false }) {
-                    Text("Cancel")
+                Spacer(modifier = Modifier.height(20.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            showMerchantHistoryDialog = false
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text("Cancel")
+                    }
                 }
             }
-        )
+        }
     }
 
     // 3. Time Picker Dialog
     if (showTimePickerDialog) {
-        AlertDialog(
-            onDismissRequest = { showTimePickerDialog = false },
-            title = {
+        ExpressiveDialog(onDismissRequest = { showTimePickerDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .padding(24.dp)
+            ) {
                 Text(
                     text = "Transaction Time",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            },
-            text = {
+                Spacer(modifier = Modifier.height(14.dp))
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = "Quick Date Adjustments:",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = {
+                                tactile.onClick()
                                 selectedTimestamp = System.currentTimeMillis()
                                 showTimePickerDialog = false
                             },
-                            modifier = Modifier.weight(1f)
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Text("Now")
                         }
                         OutlinedButton(
                             onClick = {
+                                tactile.onClick()
                                 selectedTimestamp = System.currentTimeMillis() - 24 * 3600 * 1000L
                                 showTimePickerDialog = false
                             },
-                            modifier = Modifier.weight(1f)
+                            shapes = ButtonDefaults.shapes(),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Text("Yesterday")
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showTimePickerDialog = false }) {
-                    Text("Done")
+                Spacer(modifier = Modifier.height(20.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            showTimePickerDialog = false
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text("Done")
+                    }
                 }
             }
-        )
+        }
     }
 
     // 4. Split Bill Configuration Sheet / Dialog
     if (showSplitBillSheet) {
-        AlertDialog(
+        ExpressiveDialog(
             onDismissRequest = { showSplitBillSheet = false },
-            modifier = Modifier.testTag("split_bill_config_sheet"),
-            title = {
+            modifier = Modifier.testTag("split_bill_config_sheet")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .padding(24.dp)
+            ) {
                 Text(
                     text = "Split Bill (Складчина)",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            },
-            text = {
+                Spacer(modifier = Modifier.height(14.dp))
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
@@ -1604,9 +1910,10 @@ fun AddTransactionScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(2, 3, 4, 5).forEach { count ->
                             val isSelected = splitParticipants == count
@@ -1615,18 +1922,18 @@ fun AddTransactionScreen(
                                     tactile.onClick()
                                     splitParticipants = count
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = SubCardShape,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
                                 contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(vertical = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                                 ) {
                                     Text(
                                         text = "$count",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                        style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney()
                                     )
                                 }
                             }
@@ -1636,8 +1943,8 @@ fun AddTransactionScreen(
                     val currentAmt = amountText.toDoubleOrNull() ?: 0.0
                     val perPerson = if (splitParticipants > 0) currentAmt / splitParticipants else 0.0
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                        shape = CardShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -1647,42 +1954,56 @@ fun AddTransactionScreen(
                         ) {
                             Text(
                                 text = "EACH PERSON PAYS",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
                                 text = "₸ ${NumberFormatKZ.format(perPerson)}",
-                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary
+                                style = MaterialTheme.typography.headlineMediumEmphasized.tabularMoney(),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val currentAmt = amountText.toDoubleOrNull() ?: 0.0
-                        val perPerson = if (splitParticipants > 0) currentAmt / splitParticipants else 0.0
-                        val shareMsg = "Складчина в Dapter: общая сумма ₸ ${NumberFormatKZ.format(currentAmt)}, с каждого по ₸ ${NumberFormatKZ.format(perPerson)}. Пожалуйста, переведите на Kaspi/Freedom."
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            putExtra(Intent.EXTRA_TEXT, shareMsg)
-                            type = "text/plain"
-                        }
-                        try {
-                            context.startActivity(Intent.createChooser(sendIntent, "Share Payment Request"))
-                        } catch (_: Exception) {}
-                        showSplitBillSheet = false
-                    }
+                Spacer(modifier = Modifier.height(20.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Share")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSplitBillSheet = false }) {
-                    Text("Close")
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            showSplitBillSheet = false
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text("Close")
+                    }
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            val currentAmt = amountText.toDoubleOrNull() ?: 0.0
+                            val perPerson = if (splitParticipants > 0) currentAmt / splitParticipants else 0.0
+                            val shareMsg = "Складчина в Dapter: общая сумма ₸ ${NumberFormatKZ.format(currentAmt)}, с каждого по ₸ ${NumberFormatKZ.format(perPerson)}. Пожалуйста, переведите на Kaspi/Freedom."
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                putExtra(Intent.EXTRA_TEXT, shareMsg)
+                                type = "text/plain"
+                            }
+                            try {
+                                context.startActivity(Intent.createChooser(sendIntent, "Share Payment Request"))
+                            } catch (_: Exception) {}
+                            showSplitBillSheet = false
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text("Share")
+                    }
                 }
             }
-        )
+        }
     }
 }

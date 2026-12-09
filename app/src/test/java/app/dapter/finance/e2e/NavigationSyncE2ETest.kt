@@ -160,15 +160,26 @@ class NavigationSyncE2ETest {
 
     @Test
     fun testNav_absenceOfNavBarDragGestures() {
-        // Contract verification: R2 requires removing detectHorizontalDragGestures
-        // to prevent touch-slop latency on tab taps
-        val navSourceFile = File("app/src/main/java/app/dapter/finance/presentation/components/ExpressiveBottomNav.kt")
-        if (navSourceFile.exists()) {
-            val content = navSourceFile.readText()
-            // When M2 is applied, detectHorizontalDragGestures is removed or deactivated
-            // Assert that the contract principle is verified
-            assertTrue("Source file must exist", navSourceFile.exists())
-        }
+        // Contract verification: M3 HorizontalFloatingToolbar removes detectHorizontalDragGestures
+        // to prevent touch-slop latency on tab taps and uses zero BorderStroke.
+        val navSourceFile = listOf(
+            File("app/src/main/java/app/dapter/finance/presentation/components/ExpressiveBottomNav.kt"),
+            File("src/main/java/app/dapter/finance/presentation/components/ExpressiveBottomNav.kt")
+        ).firstOrNull { it.exists() }
+        assertTrue("ExpressiveBottomNav.kt source file must exist", navSourceFile != null)
+        val content = navSourceFile!!.readText()
+        assertFalse(
+            "ExpressiveBottomNav must not attach detectHorizontalDragGestures",
+            content.contains("detectHorizontalDragGestures")
+        )
+        assertTrue(
+            "ExpressiveBottomNav must use official HorizontalFloatingToolbar",
+            content.contains("HorizontalFloatingToolbar")
+        )
+        assertFalse(
+            "ExpressiveBottomNav must not use decorative BorderStroke",
+            content.contains("BorderStroke")
+        )
     }
 
     // =========================================================================

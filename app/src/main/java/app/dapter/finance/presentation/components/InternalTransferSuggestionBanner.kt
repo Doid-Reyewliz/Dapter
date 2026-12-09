@@ -10,16 +10,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -37,13 +39,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.heuristics.InternalTransferPair
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.util.MoneyMath
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.tabularMoney
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InternalTransferSuggestionBanner(
     pair: InternalTransferPair,
@@ -55,6 +60,7 @@ fun InternalTransferSuggestionBanner(
     destinationAccountName: String? = null,
     visible: Boolean = true
 ) {
+    val tactile = rememberTactileFeedback()
     val fromAccountName = sourceAccountName
         ?: accounts.find { it.id == pair.expenseTransaction.accountId }?.name
         ?: "Счёт ${pair.expenseTransaction.accountId}"
@@ -75,10 +81,14 @@ fun InternalTransferSuggestionBanner(
         }
     }
 
+    val fadeSpec = ExpressiveMotionTokens.fastEffects<Float>()
+    val expandSpec = ExpressiveMotionTokens.defaultSpatial<IntSize>()
+    val shrinkSpec = ExpressiveMotionTokens.fastEffects<IntSize>()
+
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + expandVertically(),
-        exit = fadeOut() + shrinkVertically()
+        enter = fadeIn(fadeSpec) + expandVertically(expandSpec),
+        exit = fadeOut(fadeSpec) + shrinkVertically(shrinkSpec)
     ) {
         Box(
             modifier = Modifier.testTag("internal_transfer_banner")
@@ -87,10 +97,8 @@ fun InternalTransferSuggestionBanner(
                 modifier = modifier
                     .fillMaxWidth()
                     .testTag("internal_transfer_banner_${pair.expenseTransaction.id}"),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 3.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                shape = CardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp)
@@ -123,27 +131,30 @@ fun InternalTransferSuggestionBanner(
                             Column {
                                 Text(
                                     text = "Возможный перевод между счетами",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "$fromAccountName → $toAccountName",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
 
                         IconButton(
-                            onClick = { onDismiss(pair) },
+                            onClick = {
+                                tactile.onClick()
+                                onDismiss(pair)
+                            },
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(48.dp)
                                 .testTag("internal_transfer_close_btn_${pair.expenseTransaction.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Отклонить",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -154,57 +165,66 @@ fun InternalTransferSuggestionBanner(
                     // Informative text describing the candidate pair and timing
                     Text(
                         text = "Списание $formattedAmount со счёта «$fromAccountName» и зачисление на «$toAccountName». Разница во времени: $timeDiffFormatted.",
-                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                        style = MaterialTheme.typography.bodyMedium.tabularMoney(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
                     // Action buttons: Dismiss and Merge
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { onDismiss(pair) },
-                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                tactile.onClick()
+                                onDismiss(pair)
+                            },
+                            shapes = ButtonDefaults.shapes(),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("internal_transfer_dismiss_btn_${pair.expenseTransaction.id}")
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("internal_transfer_dismiss_btn_${pair.expenseTransaction.id}")
                         ) {
                             Text(
                                 text = "Отклонить",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier
                                     .testTag("internal_transfer_dismiss_btn")
                                     .testTag("dismiss_transfer_btn")
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
-
                         Button(
-                            onClick = { onMerge(pair) },
-                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                tactile.onSuccess()
+                                onMerge(pair)
+                            },
+                            shapes = ButtonDefaults.shapes(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("internal_transfer_merge_btn_${pair.expenseTransaction.id}")
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("internal_transfer_merge_btn_${pair.expenseTransaction.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SwapHoriz,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Объединить в перевод",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelLargeEmphasized,
                                 modifier = Modifier
                                     .testTag("internal_transfer_merge_btn")
                                     .testTag("merge_transfer_btn")
@@ -216,4 +236,3 @@ fun InternalTransferSuggestionBanner(
         }
     }
 }
-

@@ -1,13 +1,68 @@
 package app.dapter.finance.domain.parser
 
+import android.annotation.SuppressLint
+import app.dapter.finance.core.domain.deduplication.BalanceEnrichment
+import app.dapter.finance.core.domain.deduplication.DeduplicationCandidate
+import app.dapter.finance.core.domain.deduplication.DeduplicationResult
+import app.dapter.finance.core.domain.deduplication.ExistingTransactionSnapshot
+import app.dapter.finance.core.domain.deduplication.TransactionChannel
+import app.dapter.finance.core.domain.deduplication.TransactionDeduplicator
+import app.dapter.finance.core.domain.deduplication.toDeduplicationSnapshot
+import app.dapter.finance.core.parsing.template.MessageTemplate
+import app.dapter.finance.core.parsing.template.TemplateDiagnosticResult
+import app.dapter.finance.core.parsing.template.TemplateMatchResult
+import app.dapter.finance.core.sms.RawSmsMessage
+import app.dapter.finance.core.sms.SmsInboxScanner
 import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.data.notification.BankNotificationExtractor
 import app.dapter.finance.data.notification.ParsedNotificationResult
 import app.dapter.finance.domain.model.BankBrand
+import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.regex.PatternSyntaxException
 import kotlin.math.abs
+
+enum class RuleAction {
+    PARSE_TRANSACTION,
+    BLOCK
+}
+
+sealed class RuleEvaluationOutcome {
+    data class Matched(
+        val result: ParsedNotificationResult,
+        val rule: CustomParserRuleEntity
+    ) : RuleEvaluationOutcome()
+
+    data class Blocked(
+        val rule: CustomParserRuleEntity,
+        val rawText: String
+    ) : RuleEvaluationOutcome()
+
+    data object NoMatch : RuleEvaluationOutcome()
+}
+
+data class RetrospectiveScanResult(
+    val scannedCount: Int,
+    val bankSmsCount: Int,
+    val blockedByRuleCount: Int,
+    val parsedCount: Int,
+    val deduplicationResult: DeduplicationResult,
+    val parsedCandidates: List<DeduplicationCandidate>,
+    val unmatchedMessages: List<RawSmsMessage>
+) {
+    val uniqueTransactionsToInsert: List<DeduplicationCandidate>
+        get() = deduplicationResult.uniqueToInsert
+
+    val duplicateCount: Int
+        get() = deduplicationResult.skippedAsDuplicate.size
+
+    val tombstoneSkippedCount: Int
+        get() = deduplicationResult.skippedAsDeletedTombstone.size
+
+    val balanceEnrichments: List<BalanceEnrichment>
+        get() = deduplicationResult.balanceEnrichments
+}
 
 data class SandboxMatchResult(
     val isMatch: Boolean,
@@ -36,6 +91,7 @@ sealed class PatternValidationResult {
 
 typealias RuleValidationResult = PatternValidationResult
 
+@SuppressLint("NewApi")
 fun MatchResult.getGroupValueOrNull(groupName: String): String? {
     return try {
         groups[groupName]?.value?.trim()
@@ -47,6 +103,8 @@ fun MatchResult.getGroupValueOrNull(groupName: String): String? {
 }
 
 object CustomRuleEngine {
+
+    const val BLOCK_RULE_MARKER = "[BLOCK]"
 
     private val cachedActiveRules = CopyOnWriteArrayList<CustomParserRuleEntity>()
 
@@ -76,6 +134,66 @@ object CustomRuleEngine {
 
     fun notifyRuleMatched(rule: CustomParserRuleEntity) {
         onRuleMatchedListener?.invoke(rule)
+    }
+
+    fun resolveRuleAction(rule: CustomParserRuleEntity): RuleAction {
+        val trimmed = rule.pattern.trimStart()
+        return if (trimmed.startsWith(BLOCK_RULE_MARKER, ignoreCase = true) ||
+            rule.transactionType.equals(RuleAction.BLOCK.name, ignoreCase = true)
+        ) {
+            RuleAction.BLOCK
+        } else {
+            RuleAction.PARSE_TRANSACTION
+        }
+    }
+
+    fun stripActionMarker(pattern: String): String {
+        val trimmed = pattern.trimStart()
+        return if (trimmed.startsWith(BLOCK_RULE_MARKER, ignoreCase = true)) {
+            trimmed.substring(BLOCK_RULE_MARKER.length).trim()
+        } else {
+            pattern.trim()
+        }
+    }
+
+    fun encodePatternWithAction(pattern: String, action: RuleAction): String {
+        val clean = stripActionMarker(pattern)
+        return when (action) {
+            RuleAction.BLOCK -> if (clean.isEmpty()) BLOCK_RULE_MARKER else "$BLOCK_RULE_MARKER $clean"
+            RuleAction.PARSE_TRANSACTION -> clean
+        }
+    }
+
+    fun createRule(
+        name: String,
+        pattern: String,
+        action: RuleAction = RuleAction.PARSE_TRANSACTION,
+        sourceFilter: String = "",
+        transactionType: TransactionType = TransactionType.EXPENSE,
+        targetAccountId: Long? = null,
+        defaultCategoryId: Long? = null,
+        priority: Int = if (action == RuleAction.BLOCK) 100 else 10,
+        isEnabled: Boolean = true
+    ): CustomParserRuleEntity {
+        return CustomParserRuleEntity(
+            name = name,
+            sourceFilter = sourceFilter,
+            pattern = encodePatternWithAction(pattern, action),
+            transactionType = if (action == RuleAction.BLOCK) RuleAction.BLOCK.name else transactionType.name,
+            targetAccountId = targetAccountId,
+            defaultCategoryId = defaultCategoryId,
+            isEnabled = isEnabled,
+            priority = priority
+        )
+    }
+
+    private fun containsTemplateToken(pattern: String): Boolean {
+        return pattern.contains("{amount}", ignoreCase = true) ||
+            pattern.contains("{merchant}", ignoreCase = true) ||
+            pattern.contains("{account}", ignoreCase = true) ||
+            pattern.contains("{card}", ignoreCase = true) ||
+            pattern.contains("{balance}", ignoreCase = true) ||
+            pattern.contains("{currency}", ignoreCase = true)
     }
 
     // =========================================================================
@@ -144,7 +262,7 @@ object CustomRuleEngine {
                 } else {
                     """(?:₸|KZT|тенге|тг|USD|EUR|RUB|GBP|\$|€|₽|[A-Za-z]{3})"""
                 }
-                "card" -> if (isFirstOccurrence) {
+                "card", "account" -> if (isFirstOccurrence) {
                     """(?<card>\*+[0-9]{2,4}|[0-9]{2,4})"""
                 } else {
                     """(?:\*+[0-9]{2,4}|[0-9]{2,4})"""
@@ -182,54 +300,9 @@ object CustomRuleEngine {
 
     fun parseAmount(raw: String?): Double? {
         if (raw.isNullOrBlank()) return null
-
-        var cleaned = raw
-            .replace("\u00A0", "")
-            .replace("\u202F", "")
-            .replace(" ", "")
-            .trim()
-
-        if (cleaned.startsWith("-") || cleaned.startsWith("+")) {
-            cleaned = cleaned.substring(1).trim()
-        }
-
-        cleaned = cleaned.replace(Regex("""^[^\d.,]+"""), "").replace(Regex("""[^\d.,]+$"""), "")
-        if (cleaned.isEmpty()) return null
-
-        val hasComma = cleaned.contains(",")
-        val hasDot = cleaned.contains(".")
-
-        val normalizedNumericString: String = if (hasComma && hasDot) {
-            val lastComma = cleaned.lastIndexOf(',')
-            val lastDot = cleaned.lastIndexOf('.')
-            if (lastDot > lastComma) {
-                cleaned.replace(",", "")
-            } else {
-                cleaned.replace(".", "").replace(",", ".")
-            }
-        } else if (hasComma) {
-            val parts = cleaned.split(",")
-            if (parts.size == 2 && parts[1].length in 1..2) {
-                cleaned.replace(",", ".")
-            } else {
-                cleaned.replace(",", "")
-            }
-        } else if (hasDot) {
-            val parts = cleaned.split(".")
-            if (parts.size == 2 && parts[1].length in 1..2) {
-                cleaned
-            } else {
-                cleaned.replace(".", "")
-            }
-        } else {
-            cleaned
-        }
-
-        val parsed = normalizedNumericString.toDoubleOrNull() ?: return null
-        val magnitude = abs(parsed)
-        if (magnitude <= 0.0) return null
-
-        return magnitude
+        val parsed = MessageTemplate.parseSafeAmount(raw) ?: return null
+        if (parsed <= 0.0) return null
+        return parsed
     }
 
     fun normalizeAmount(raw: String?): Double? = parseAmount(raw)
@@ -279,6 +352,49 @@ object CustomRuleEngine {
         return if (digits.length >= 4) digits.takeLast(4) else if (digits.isNotEmpty()) digits else null
     }
 
+    private data class TrailingMerchantMetadata(
+        val cleanedMerchant: String?,
+        val cardLastFour: String?,
+        val accountBalance: Double?
+    )
+
+    private fun extractTrailingMetadataFromMerchant(
+        rawMerchant: String?,
+        existingCard: String?,
+        existingBalance: Double?
+    ): TrailingMerchantMetadata {
+        if (rawMerchant.isNullOrBlank()) {
+            return TrailingMerchantMetadata(rawMerchant, existingCard, existingBalance)
+        }
+        var merchant = rawMerchant
+        var card = existingCard
+        var balance = existingBalance
+
+        if (balance == null) {
+            val balanceRegex = Regex("""(?i)\s+(?:ostatok|остаток|қалдығы|доступно|баланс)\s*:?\s*([0-9\s,.]+.*)$""")
+            val balMatch = balanceRegex.find(merchant)
+            if (balMatch != null) {
+                val candidateBalance = parseAmount(balMatch.groupValues[1])
+                if (candidateBalance != null) {
+                    balance = candidateBalance
+                    merchant = merchant.substring(0, balMatch.range.first).trim()
+                }
+            }
+        }
+        if (card == null) {
+            val cardRegex = Regex("""(?i)\s+(?:karta|карта|card)\s*\*?\s*(\d{2,4})\b""")
+            val cardMatch = cardRegex.find(merchant)
+            if (cardMatch != null) {
+                val candidateCard = normalizeCardLastFour(cardMatch.groupValues[1])
+                if (candidateCard != null) {
+                    card = candidateCard
+                    merchant = merchant.substring(0, cardMatch.range.first).trim()
+                }
+            }
+        }
+        return TrailingMerchantMetadata(merchant, card, balance)
+    }
+
     // =========================================================================
     // 3. VALIDATION HELPER
     // =========================================================================
@@ -289,6 +405,21 @@ object CustomRuleEngine {
             return PatternValidationResult.Error(
                 errorMessage = "Шаблон не может быть пустым",
                 suggestion = "Введите шаблон, например: Покупка {amount} ₸ в {merchant}"
+            )
+        }
+
+        if (trimmed.startsWith(BLOCK_RULE_MARKER, ignoreCase = true)) {
+            val clean = stripActionMarker(trimmed)
+            if (clean.isBlank()) {
+                return PatternValidationResult.Error(
+                    errorMessage = "Укажите ключевую фразу для блокировки сообщения",
+                    suggestion = "Например: [BLOCK] Ваш код подтверждения"
+                )
+            }
+            return PatternValidationResult.Success(
+                compiledRegex = Regex.fromLiteral(clean),
+                detectedPlaceholders = emptySet(),
+                isRegexMode = false
             )
         }
 
@@ -329,6 +460,14 @@ object CustomRuleEngine {
                 )
             }
 
+            if (!trimmed.contains(".*")) {
+                return PatternValidationResult.Success(
+                    compiledRegex = Regex.fromLiteral(trimmed),
+                    detectedPlaceholders = foundTokens,
+                    isRegexMode = false
+                )
+            }
+
             try {
                 val compiled = compilePlaceholderToRegex(trimmed)
                 return PatternValidationResult.Success(
@@ -364,6 +503,11 @@ object CustomRuleEngine {
             )
         }
 
+        val cleanPattern = stripActionMarker(pattern)
+        if (!isRegexMode && !cleanPattern.contains(".*") && !pattern.trimStart().startsWith(BLOCK_RULE_MARKER, ignoreCase = true)) {
+            return testTemplateSandbox(cleanPattern, sampleText, defaultType)
+        }
+
         val compiledRegex = (validation as PatternValidationResult.Success).compiledRegex
         val match = compiledRegex.find(sampleText) ?: return SandboxMatchResult(
             isMatch = false,
@@ -380,36 +524,11 @@ object CustomRuleEngine {
         }
 
         val currency = normalizeCurrency(match.getGroupValueOrNull("currency"))
-        var rawMerchant = match.getGroupValueOrNull("merchant")
-        var card = normalizeCardLastFour(match.getGroupValueOrNull("card"))
-        var balance = parseAmount(match.getGroupValueOrNull("balance"))
-
-        if (!rawMerchant.isNullOrBlank()) {
-            if (balance == null) {
-                val balanceRegex = Regex("""(?i)\s+(?:ostatok|остаток|қалдығы|доступно|баланс)\s*:?\s*([0-9\s,.]+.*)$""")
-                val balMatch = balanceRegex.find(rawMerchant)
-                if (balMatch != null) {
-                    val candidateBalance = parseAmount(balMatch.groupValues[1])
-                    if (candidateBalance != null) {
-                        balance = candidateBalance
-                        rawMerchant = rawMerchant.substring(0, balMatch.range.first).trim()
-                    }
-                }
-            }
-            if (card == null) {
-                val cardRegex = Regex("""(?i)\s+(?:karta|карта|card)\s*\*?\s*(\d{2,4})\b""")
-                val cardMatch = cardRegex.find(rawMerchant)
-                if (cardMatch != null) {
-                    val candidateCard = normalizeCardLastFour(cardMatch.groupValues[1])
-                    if (candidateCard != null) {
-                        card = candidateCard
-                        rawMerchant = rawMerchant.substring(0, cardMatch.range.first).trim()
-                    }
-                }
-            }
-        }
-
-        val merchant = normalizeMerchant(rawMerchant, "Песочница", sampleText)
+        val rawMerchant = match.getGroupValueOrNull("merchant")
+        val initialCard = normalizeCardLastFour(match.getGroupValueOrNull("card"))
+        val initialBalance = parseAmount(match.getGroupValueOrNull("balance"))
+        val trailing = extractTrailingMetadataFromMerchant(rawMerchant, initialCard, initialBalance)
+        val merchant = normalizeMerchant(trailing.cleanedMerchant, "Песочница", sampleText)
 
         return SandboxMatchResult(
             isMatch = true,
@@ -417,69 +536,144 @@ object CustomRuleEngine {
             currency = currency,
             merchant = merchant,
             type = defaultType,
-            cardLastFour = card,
-            accountBalance = balance,
+            cardLastFour = trailing.cardLastFour,
+            accountBalance = trailing.accountBalance,
             rawMatchedSubstring = match.value
         )
+    }
+
+    private fun testTemplateSandbox(
+        pattern: String,
+        sampleText: String,
+        defaultType: TransactionType
+    ): SandboxMatchResult {
+        val template = MessageTemplate.fromPattern(pattern)
+        return when (val diagnostic = template.matchDetailed(sampleText)) {
+            is TemplateDiagnosticResult.NoMatch -> SandboxMatchResult(
+                isMatch = false,
+                failureReason = "Шаблон скомпилирован успешно, но не совпадает с текстом уведомления."
+            )
+            is TemplateDiagnosticResult.InvalidAmount -> SandboxMatchResult(
+                isMatch = false,
+                failureReason = "Совпадение найдено, но сумма ('${diagnostic.rawAmount}') не является положительным числом."
+            )
+            is TemplateDiagnosticResult.Matched -> {
+                val res = diagnostic.result
+                val amount = res.amount
+                if (amount == null || amount <= 0.0) {
+                    return SandboxMatchResult(
+                        isMatch = false,
+                        failureReason = "Совпадение найдено, но сумма ('${res.tokens[app.dapter.finance.core.parsing.template.TokenType.AMOUNT]}') не является положительным числом."
+                    )
+                }
+                val trailing = extractTrailingMetadataFromMerchant(
+                    rawMerchant = res.merchant,
+                    existingCard = normalizeCardLastFour(res.account),
+                    existingBalance = res.balanceAfter
+                )
+                SandboxMatchResult(
+                    isMatch = true,
+                    amount = amount,
+                    currency = normalizeCurrency(res.currency),
+                    merchant = normalizeMerchant(trailing.cleanedMerchant, "Песочница", sampleText),
+                    type = defaultType,
+                    cardLastFour = trailing.cardLastFour,
+                    accountBalance = trailing.accountBalance,
+                    rawMatchedSubstring = res.matchedSubstring
+                )
+            }
+        }
     }
 
     // =========================================================================
     // 5. EVALUATE RULE (CORE ENGINE)
     // =========================================================================
 
-    fun evaluateRule(
+    fun evaluateTemplate(
+        template: MessageTemplate,
+        text: String,
+        bankBrand: BankBrand = BankBrand.OTHER,
+        defaultType: TransactionType = TransactionType.EXPENSE,
+        defaultCategoryId: Long? = null,
+        ruleName: String = "",
+        timestampMillis: Long = System.currentTimeMillis()
+    ): ParsedNotificationResult? {
+        val match = template.match(text) ?: return null
+        return buildParsedResultFromTemplate(
+            match = match,
+            text = text,
+            bankBrand = bankBrand,
+            type = defaultType,
+            defaultCategoryId = defaultCategoryId,
+            ruleName = ruleName,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    private fun buildParsedResultFromTemplate(
+        match: TemplateMatchResult,
+        text: String,
+        bankBrand: BankBrand,
+        type: TransactionType,
+        defaultCategoryId: Long?,
+        ruleName: String,
+        timestampMillis: Long
+    ): ParsedNotificationResult? {
+        val amount = match.amount ?: return null
+        if (amount <= 0.0) return null
+
+        val trailing = extractTrailingMetadataFromMerchant(
+            rawMerchant = match.merchant,
+            existingCard = normalizeCardLastFour(match.account),
+            existingBalance = match.balanceAfter
+        )
+        val merchant = normalizeMerchant(trailing.cleanedMerchant, ruleName = ruleName, fullText = text)
+        val suggestedCategory = defaultCategoryId ?: BankNotificationExtractor.guessCategoryPublic(merchant, text, type)
+
+        return ParsedNotificationResult(
+            bankBrand = bankBrand,
+            amount = amount,
+            currency = normalizeCurrency(match.currency),
+            type = type,
+            merchant = merchant,
+            cardLastFour = trailing.cardLastFour,
+            suggestedCategoryId = suggestedCategory,
+            rawText = text,
+            timestamp = timestampMillis,
+            accountBalance = trailing.accountBalance,
+            isAtmWithdrawal = false,
+            p2pContactName = null
+        )
+    }
+
+    fun evaluateRuleWithOutcome(
         rule: CustomParserRuleEntity,
         text: String,
-        bankBrand: BankBrand = BankBrand.OTHER
-    ): ParsedNotificationResult? {
-        if (!rule.isEnabled) return null
+        bankBrand: BankBrand = BankBrand.OTHER,
+        action: RuleAction = resolveRuleAction(rule),
+        timestampMillis: Long = System.currentTimeMillis()
+    ): RuleEvaluationOutcome {
+        if (!rule.isEnabled) return RuleEvaluationOutcome.NoMatch
 
-        val regex = try {
-            if (rule.isRegexMode) {
-                Regex(rule.pattern.trim(), setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+        val cleanPattern = stripActionMarker(rule.pattern)
+        if (cleanPattern.isBlank()) return RuleEvaluationOutcome.NoMatch
+
+        if (action == RuleAction.BLOCK) {
+            val matchedBlock = if (cleanPattern.startsWith("(?<")) {
+                try {
+                    Regex(cleanPattern, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).containsMatchIn(text)
+                } catch (_: Exception) {
+                    false
+                }
             } else {
-                compilePlaceholderToRegex(rule.pattern.trim())
+                MessageTemplate.fromPattern(cleanPattern).match(text) != null
             }
-        } catch (_: Exception) {
-            return null
-        }
-
-        val match = regex.find(text) ?: return null
-
-        val amountRaw = match.getGroupValueOrNull("amount") ?: match.groupValues.getOrNull(1)
-        val amount = parseAmount(amountRaw) ?: return null
-
-        val currency = normalizeCurrency(match.getGroupValueOrNull("currency"))
-        var rawMerchant = match.getGroupValueOrNull("merchant")
-        var cardLastFour = normalizeCardLastFour(match.getGroupValueOrNull("card"))
-        var accountBalance = parseAmount(match.getGroupValueOrNull("balance"))
-
-        if (!rawMerchant.isNullOrBlank()) {
-            if (accountBalance == null) {
-                val balanceRegex = Regex("""(?i)\s+(?:ostatok|остаток|қалдығы|доступно|баланс)\s*:?\s*([0-9\s,.]+.*)$""")
-                val balMatch = balanceRegex.find(rawMerchant)
-                if (balMatch != null) {
-                    val candidateBalance = parseAmount(balMatch.groupValues[1])
-                    if (candidateBalance != null) {
-                        accountBalance = candidateBalance
-                        rawMerchant = rawMerchant.substring(0, balMatch.range.first).trim()
-                    }
-                }
-            }
-            if (cardLastFour == null) {
-                val cardRegex = Regex("""(?i)\s+(?:karta|карта|card)\s*\*?\s*(\d{2,4})\b""")
-                val cardMatch = cardRegex.find(rawMerchant)
-                if (cardMatch != null) {
-                    val candidateCard = normalizeCardLastFour(cardMatch.groupValues[1])
-                    if (candidateCard != null) {
-                        cardLastFour = candidateCard
-                        rawMerchant = rawMerchant.substring(0, cardMatch.range.first).trim()
-                    }
-                }
+            return if (matchedBlock) {
+                RuleEvaluationOutcome.Blocked(rule = rule, rawText = text)
+            } else {
+                RuleEvaluationOutcome.NoMatch
             }
         }
-
-        val merchant = normalizeMerchant(rawMerchant, ruleName = rule.name, fullText = text)
 
         val type = try {
             TransactionType.valueOf(rule.transactionType)
@@ -487,22 +681,116 @@ object CustomRuleEngine {
             TransactionType.EXPENSE
         }
 
+        val useTemplateEngine = !cleanPattern.startsWith("(?<") &&
+            containsTemplateToken(cleanPattern) &&
+            !cleanPattern.contains(".*")
+
+        if (useTemplateEngine) {
+            val parsed = evaluateTemplate(
+                template = MessageTemplate.fromPattern(cleanPattern),
+                text = text,
+                bankBrand = bankBrand,
+                defaultType = type,
+                defaultCategoryId = rule.defaultCategoryId,
+                ruleName = rule.name,
+                timestampMillis = timestampMillis
+            ) ?: return RuleEvaluationOutcome.NoMatch
+            return RuleEvaluationOutcome.Matched(parsed, rule)
+        }
+
+        val regex = try {
+            if (rule.isRegexMode) {
+                Regex(cleanPattern, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+            } else {
+                compilePlaceholderToRegex(cleanPattern)
+            }
+        } catch (_: Exception) {
+            return RuleEvaluationOutcome.NoMatch
+        }
+
+        val match = regex.find(text) ?: return RuleEvaluationOutcome.NoMatch
+        val amountRaw = match.getGroupValueOrNull("amount") ?: match.groupValues.getOrNull(1)
+        val amount = parseAmount(amountRaw) ?: return RuleEvaluationOutcome.NoMatch
+
+        val currency = normalizeCurrency(match.getGroupValueOrNull("currency"))
+        val rawMerchant = match.getGroupValueOrNull("merchant")
+        val initialCard = normalizeCardLastFour(match.getGroupValueOrNull("card"))
+        val initialBalance = parseAmount(match.getGroupValueOrNull("balance"))
+        val trailing = extractTrailingMetadataFromMerchant(rawMerchant, initialCard, initialBalance)
+        val merchant = normalizeMerchant(trailing.cleanedMerchant, ruleName = rule.name, fullText = text)
         val suggestedCategory = rule.defaultCategoryId ?: BankNotificationExtractor.guessCategoryPublic(merchant, text, type)
 
-        return ParsedNotificationResult(
+        val parsed = ParsedNotificationResult(
             bankBrand = bankBrand,
             amount = amount,
             currency = currency,
             type = type,
             merchant = merchant,
-            cardLastFour = cardLastFour,
+            cardLastFour = trailing.cardLastFour,
             suggestedCategoryId = suggestedCategory,
             rawText = text,
-            timestamp = System.currentTimeMillis(),
-            accountBalance = accountBalance,
+            timestamp = timestampMillis,
+            accountBalance = trailing.accountBalance,
             isAtmWithdrawal = false,
             p2pContactName = null
         )
+        return RuleEvaluationOutcome.Matched(parsed, rule)
+    }
+
+    fun evaluateRules(
+        rules: List<CustomParserRuleEntity>,
+        text: String,
+        bankBrand: BankBrand = BankBrand.OTHER,
+        packageName: String? = null,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): RuleEvaluationOutcome {
+        val sortedRules = rules
+            .filter { it.isEnabled }
+            .filter { rule ->
+                rule.sourceFilter.isBlank() ||
+                    packageName == null ||
+                    packageName.contains(rule.sourceFilter.trim(), ignoreCase = true)
+            }
+            .sortedWith(compareByDescending<CustomParserRuleEntity> { it.priority }.thenBy { it.id })
+
+        for (rule in sortedRules) {
+            val outcome = evaluateRuleWithOutcome(
+                rule = rule,
+                text = text,
+                bankBrand = bankBrand,
+                timestampMillis = timestampMillis
+            )
+            when (outcome) {
+                is RuleEvaluationOutcome.Blocked -> return outcome
+                is RuleEvaluationOutcome.Matched -> return outcome
+                RuleEvaluationOutcome.NoMatch -> continue
+            }
+        }
+        return RuleEvaluationOutcome.NoMatch
+    }
+
+    fun evaluateRule(
+        rule: CustomParserRuleEntity,
+        text: String,
+        bankBrand: BankBrand = BankBrand.OTHER
+    ): ParsedNotificationResult? = evaluateRule(
+        rule = rule,
+        text = text,
+        bankBrand = bankBrand,
+        action = resolveRuleAction(rule)
+    )
+
+    fun evaluateRule(
+        rule: CustomParserRuleEntity,
+        text: String,
+        bankBrand: BankBrand = BankBrand.OTHER,
+        action: RuleAction
+    ): ParsedNotificationResult? {
+        return when (val outcome = evaluateRuleWithOutcome(rule, text, bankBrand, action)) {
+            is RuleEvaluationOutcome.Matched -> outcome.result
+            is RuleEvaluationOutcome.Blocked,
+            RuleEvaluationOutcome.NoMatch -> null
+        }
     }
 
     fun evaluateRule(
@@ -516,4 +804,143 @@ object CustomRuleEngine {
         val combined = if (t.isNotBlank() && b.isNotBlank()) "$t\n$b" else t.ifBlank { b }
         return evaluateRule(rule, combined, bankBrand)
     }
+
+    // =========================================================================
+    // 6. RETROSPECTIVE SMS SCAN PIPELINE
+    // =========================================================================
+
+    fun runRetrospectiveScan(
+        messages: List<RawSmsMessage>,
+        rules: List<CustomParserRuleEntity> = getActiveRules(),
+        deduplicator: TransactionDeduplicator = TransactionDeduplicator.inMemory(),
+        existingTransactions: List<ExistingTransactionSnapshot> = emptyList(),
+        sinceMillis: Long = 0L,
+        fallbackToBuiltIn: Boolean = true,
+        defaultAccountId: Long? = null
+    ): RetrospectiveScanResult {
+        val recentMessages = messages.filter { it.timestampMillis >= sinceMillis }
+        val activeRules = rules
+            .filter { it.isEnabled }
+            .sortedWith(compareByDescending<CustomParserRuleEntity> { it.priority }.thenBy { it.id })
+
+        var bankSmsCount = 0
+        var blockedByRuleCount = 0
+        val parsedCandidates = ArrayList<DeduplicationCandidate>()
+        val unmatchedMessages = ArrayList<RawSmsMessage>()
+
+        for (msg in recentMessages) {
+            val isFinancialBankSms = SmsInboxScanner.isBankSms(msg, sinceMillis)
+            val isKnownBankSender = SmsInboxScanner.isBankSender(msg.address)
+            val matchingSenderRules = activeRules.filter { rule ->
+                if (rule.sourceFilter.isBlank()) {
+                    isKnownBankSender
+                } else {
+                    msg.address.contains(rule.sourceFilter.trim(), ignoreCase = true)
+                }
+            }
+
+            if (!isFinancialBankSms && matchingSenderRules.isEmpty()) {
+                continue
+            }
+
+            if (isFinancialBankSms) {
+                bankSmsCount++
+            }
+
+            val brand = SmsInboxScanner.detectBankBrand(msg.address, msg.body)
+            when (val ruleOutcome = evaluateRules(
+                rules = matchingSenderRules,
+                text = msg.body,
+                bankBrand = brand,
+                packageName = msg.address,
+                timestampMillis = msg.timestampMillis
+            )) {
+                is RuleEvaluationOutcome.Blocked -> {
+                    blockedByRuleCount++
+                }
+                is RuleEvaluationOutcome.Matched -> {
+                    val parsed = ruleOutcome.result
+                    parsedCandidates.add(
+                        DeduplicationCandidate(
+                            amount = parsed.amount,
+                            currency = parsed.currency,
+                            merchant = parsed.merchant,
+                            timestampMillis = msg.timestampMillis,
+                            type = parsed.type,
+                            accountId = ruleOutcome.rule.targetAccountId ?: defaultAccountId,
+                            cardLastFour = parsed.cardLastFour,
+                            balanceAfter = parsed.accountBalance,
+                            channel = TransactionChannel.SMS,
+                            rawText = msg.body,
+                            suggestedCategoryId = parsed.suggestedCategoryId
+                        )
+                    )
+                }
+                RuleEvaluationOutcome.NoMatch -> {
+                    if (isFinancialBankSms && fallbackToBuiltIn) {
+                        BankNotificationExtractor.clearDeduplicationCache()
+                        val builtInParsed = BankNotificationExtractor.parseNotificationText(
+                            fullText = msg.body,
+                            forcedBrand = brand,
+                            activeCustomRules = emptyList()
+                        )
+                        if (builtInParsed != null) {
+                            parsedCandidates.add(
+                                DeduplicationCandidate(
+                                    amount = builtInParsed.amount,
+                                    currency = builtInParsed.currency,
+                                    merchant = builtInParsed.merchant,
+                                    timestampMillis = msg.timestampMillis,
+                                    type = builtInParsed.type,
+                                    accountId = defaultAccountId,
+                                    cardLastFour = builtInParsed.cardLastFour,
+                                    balanceAfter = builtInParsed.accountBalance,
+                                    channel = TransactionChannel.SMS,
+                                    rawText = msg.body,
+                                    suggestedCategoryId = builtInParsed.suggestedCategoryId
+                                )
+                            )
+                        } else {
+                            unmatchedMessages.add(msg)
+                        }
+                    } else if (isFinancialBankSms) {
+                        unmatchedMessages.add(msg)
+                    }
+                }
+            }
+        }
+
+        val dedupResult = deduplicator.deduplicateAndFilter(
+            candidates = parsedCandidates,
+            existingTransactions = existingTransactions
+        )
+
+        return RetrospectiveScanResult(
+            scannedCount = recentMessages.size,
+            bankSmsCount = bankSmsCount,
+            blockedByRuleCount = blockedByRuleCount,
+            parsedCount = parsedCandidates.size,
+            deduplicationResult = dedupResult,
+            parsedCandidates = parsedCandidates,
+            unmatchedMessages = unmatchedMessages
+        )
+    }
+
+    fun runRetrospectiveScanWithTransactions(
+        messages: List<RawSmsMessage>,
+        rules: List<CustomParserRuleEntity> = getActiveRules(),
+        deduplicator: TransactionDeduplicator = TransactionDeduplicator.inMemory(),
+        existingTransactions: List<Transaction> = emptyList(),
+        sinceMillis: Long = 0L,
+        fallbackToBuiltIn: Boolean = true,
+        defaultAccountId: Long? = null
+    ): RetrospectiveScanResult = runRetrospectiveScan(
+        messages = messages,
+        rules = rules,
+        deduplicator = deduplicator,
+        existingTransactions = existingTransactions.map { it.toDeduplicationSnapshot() },
+        sinceMillis = sinceMillis,
+        fallbackToBuiltIn = fallbackToBuiltIn,
+        defaultAccountId = defaultAccountId
+    )
 }

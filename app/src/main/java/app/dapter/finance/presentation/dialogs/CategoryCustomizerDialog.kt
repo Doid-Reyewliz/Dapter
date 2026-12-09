@@ -1,6 +1,5 @@
 ﻿package app.dapter.finance.presentation.dialogs
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -14,21 +13,23 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -40,7 +41,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,19 +51,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.domain.model.BankBrand
 import app.dapter.finance.domain.model.Category
-import app.dapter.finance.presentation.components.BentoCard
-import app.dapter.finance.presentation.components.CategoryColorOption
-import app.dapter.finance.presentation.components.CategoryIconOption
-import app.dapter.finance.presentation.components.CategoryVisualRegistry
-import app.dapter.finance.presentation.components.rememberTactileFeedback
-
-import androidx.compose.material.icons.filled.Add
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.presentation.components.BentoCard
+import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.ExpressiveDialog
+import app.dapter.finance.presentation.components.getAccessibleBankBrandTextColor
+import app.dapter.finance.presentation.components.rememberTactileFeedback
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.KaspiRed
+import app.dapter.finance.ui.theme.OnPrimaryLight
+import app.dapter.finance.ui.theme.OnSurfaceLight
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.isDapterDarkTheme
+import app.dapter.finance.ui.theme.tabularMoney
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -75,6 +84,7 @@ fun CategoryCustomizerDialog(
     onAddCategory: ((name: String, iconName: String, colorHex: String, type: TransactionType) -> Unit)? = null
 ) {
     val tactile = rememberTactileFeedback()
+    val isDark = isDapterDarkTheme()
     val allCategories = remember(categories) {
         categories.ifEmpty { emptyList() }
     }
@@ -117,39 +127,50 @@ fun CategoryCustomizerDialog(
     }
 
     val activeColor = CategoryVisualRegistry.getColor(selectedColorHex)
+    val activeContentColor = if (activeColor.luminance() > 0.4f) OnSurfaceLight else OnPrimaryLight
     val activeIcon = CategoryVisualRegistry.getIcon(selectedIconKey)
+    val kaspiTextColor = remember(isDark) { getAccessibleBankBrandTextColor(BankBrand.KASPI, isDark) }
 
-    AlertDialog(
+    ExpressiveDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("category_customizer_dialog"),
-        title = {
+        modifier = Modifier.testTag("category_customizer_dialog")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .padding(24.dp)
+        ) {
+            // Sticky Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(activeColor.copy(alpha = 0.18f)),
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Palette,
                             contentDescription = null,
-                            tint = activeColor,
-                            modifier = Modifier.size(20.dp)
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
                             text = if (isCreatingNew) "New Category" else "Category Visuals",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = if (isCreatingNew) "Add custom tracking category" else "Custom icon & color identifiers",
@@ -158,17 +179,23 @@ fun CategoryCustomizerDialog(
                         )
                     }
                 }
-                IconButton(onClick = {
-                    tactile.onClick()
-                    onDismiss()
-                }) {
+                IconButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    modifier = Modifier.size(48.dp)
+                ) {
                     Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
                 }
             }
-        },
-        text = {
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Scrollable Body
             Column(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -177,8 +204,7 @@ fun CategoryCustomizerDialog(
                 Column {
                     Text(
                         text = "SELECT OR CREATE CATEGORY",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 0.8.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -190,7 +216,6 @@ fun CategoryCustomizerDialog(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // + New Category Chip
                         FilterChip(
                             selected = isCreatingNew,
                             onClick = {
@@ -208,17 +233,17 @@ fun CategoryCustomizerDialog(
                             label = {
                                 Text(
                                     text = "New",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    style = MaterialTheme.typography.labelSmallEmphasized
                                 )
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = ChipShape,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            modifier = Modifier.testTag("customizer_add_new_cat_chip")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("customizer_add_new_cat_chip")
                         )
 
                         allCategories.forEach { cat ->
@@ -237,22 +262,27 @@ fun CategoryCustomizerDialog(
                                     Icon(
                                         imageVector = catIcon,
                                         contentDescription = cat.name,
-                                        tint = if (isChosen) MaterialTheme.colorScheme.onSecondaryContainer else catColor,
+                                        tint = if (isChosen) MaterialTheme.colorScheme.onPrimaryContainer else catColor,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 },
                                 label = {
                                     Text(
                                         text = cat.name,
-                                        style = MaterialTheme.typography.labelSmall
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 200.dp)
                                     )
                                 },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ChipShape,
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = catColor.copy(alpha = 0.22f),
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSurface
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ),
-                                modifier = Modifier.testTag("customizer_cat_chip_${cat.id}")
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("customizer_cat_chip_${cat.id}")
                             )
                         }
                     }
@@ -263,16 +293,16 @@ fun CategoryCustomizerDialog(
                     Column {
                         Text(
                             text = "CATEGORY TYPE",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 0.8.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             TransactionType.entries.forEach { type ->
                                 val isSelected = newCategoryType == type
@@ -299,13 +329,13 @@ fun CategoryCustomizerDialog(
                                     label = {
                                         Text(
                                             text = type.name.lowercase().replaceFirstChar { it.uppercase() },
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                            )
+                                            style = if (isSelected) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f)
+                                    shape = ChipShape,
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 )
                             }
                         }
@@ -316,8 +346,7 @@ fun CategoryCustomizerDialog(
                 Column {
                     Text(
                         text = "LIVE TRANSACTION LIST PREVIEW",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 0.8.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -325,8 +354,8 @@ fun CategoryCustomizerDialog(
                     Spacer(modifier = Modifier.height(6.dp))
                     BentoCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerSize = 18.dp,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        shape = CardShape,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Row(
                             modifier = Modifier
@@ -334,19 +363,17 @@ fun CategoryCustomizerDialog(
                                 .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Custom Icon squircle with custom color background
                             Box(
                                 modifier = Modifier
                                     .size(46.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(activeColor.copy(alpha = 0.16f))
-                                    .border(1.dp, activeColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                                    .clip(CircleShape)
+                                    .background(activeColor),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = activeIcon,
                                     contentDescription = nameText,
-                                    tint = activeColor,
+                                    tint = activeContentColor,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -356,9 +383,10 @@ fun CategoryCustomizerDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (nameText.isNotBlank()) nameText else "Category Name",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
                                 FlowRow(
@@ -367,9 +395,8 @@ fun CategoryCustomizerDialog(
                                     modifier = Modifier.padding(top = 2.dp)
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = activeColor.copy(alpha = 0.12f),
-                                        border = BorderStroke(1.dp, activeColor.copy(alpha = 0.28f))
+                                        shape = ChipShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -384,19 +411,18 @@ fun CategoryCustomizerDialog(
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = nameText.ifBlank { "Category" },
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = activeColor,
-                                                maxLines = 1
+                                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
 
-                                    // Kaspi Gold Bank Pill
-                                    val kaspiRed = Color(0xFFF14635)
+                                    // Kaspi Gold Bank Pill (WCAG AA solid tonal)
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = kaspiRed.copy(alpha = 0.12f),
-                                        border = BorderStroke(1.dp, kaspiRed.copy(alpha = 0.32f))
+                                        shape = ChipShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -406,13 +432,13 @@ fun CategoryCustomizerDialog(
                                                 modifier = Modifier
                                                     .size(6.dp)
                                                     .clip(CircleShape)
-                                                    .background(kaspiRed)
+                                                    .background(KaspiRed)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = "Kaspi Gold",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = kaspiRed,
+                                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                                color = kaspiTextColor,
                                                 maxLines = 1
                                             )
                                         }
@@ -423,14 +449,13 @@ fun CategoryCustomizerDialog(
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = "-14,500 ₸",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "Today, 14:32",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -443,7 +468,7 @@ fun CategoryCustomizerDialog(
                     onValueChange = { nameText = it },
                     label = { Text("Category Title") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CardShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("category_name_input")
@@ -458,16 +483,15 @@ fun CategoryCustomizerDialog(
                     ) {
                         Text(
                             text = "ASSIGN COLOR IDENTIFIER",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 0.8.sp
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = CategoryVisualRegistry.colors.firstOrNull { it.hex.equals(selectedColorHex, true) }?.name ?: selectedColorHex,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = activeColor
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
@@ -475,23 +499,18 @@ fun CategoryCustomizerDialog(
 
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         CategoryVisualRegistry.colors.forEach { colorOption ->
                             val isSelected = selectedColorHex.equals(colorOption.hex, ignoreCase = true)
                             val optColor = CategoryVisualRegistry.getColor(colorOption.hex)
+                            val checkTint = if (optColor.luminance() > 0.4f) OnSurfaceLight else OnPrimaryLight
 
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(optColor)
-                                    .border(
-                                        width = if (isSelected) 3.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                        shape = CircleShape
-                                    )
                                     .clickable {
                                         tactile.onToggle()
                                         selectedColorHex = colorOption.hex
@@ -499,13 +518,26 @@ fun CategoryCustomizerDialog(
                                     .testTag("color_swatch_${colorOption.hex}"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(optColor)
+                                        .border(
+                                            width = if (isSelected) 3.dp else 1.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = checkTint,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -516,8 +548,7 @@ fun CategoryCustomizerDialog(
                 Column {
                     Text(
                         text = "ASSIGN ICON IDENTIFIER",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 0.8.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -529,23 +560,26 @@ fun CategoryCustomizerDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val iconAnimSpec = ExpressiveMotionTokens.fastEffects<Color>()
                         CategoryVisualRegistry.icons.forEach { iconOption ->
                             val isSelected = selectedIconKey.equals(iconOption.key, ignoreCase = true)
                             val containerBg by animateColorAsState(
-                                targetValue = if (isSelected) activeColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                animationSpec = iconAnimSpec,
                                 label = "icon_bg"
                             )
                             val iconTint by animateColorAsState(
-                                targetValue = if (isSelected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = iconAnimSpec,
                                 label = "icon_tint"
                             )
 
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = SubCardShape,
                                 color = containerBg,
-                                border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, activeColor) else null,
+                                border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                                 modifier = Modifier
-                                    .size(46.dp)
+                                    .size(48.dp)
                                     .clickable {
                                         tactile.onToggle()
                                         selectedIconKey = iconOption.key
@@ -554,7 +588,7 @@ fun CategoryCustomizerDialog(
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxSize()
                                 ) {
                                     Icon(
                                         imageVector = iconOption.icon,
@@ -568,66 +602,81 @@ fun CategoryCustomizerDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    tactile.onClick()
-                    if (nameText.isNotBlank()) {
-                        if (isCreatingNew) {
-                            if (onAddCategory != null) {
-                                onAddCategory(nameText.trim(), selectedIconKey, selectedColorHex, newCategoryType)
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Sticky Actions
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                }
+
+                Button(
+                    onClick = {
+                        tactile.onClick()
+                        if (nameText.isNotBlank()) {
+                            if (isCreatingNew) {
+                                if (onAddCategory != null) {
+                                    onAddCategory(nameText.trim(), selectedIconKey, selectedColorHex, newCategoryType)
+                                } else {
+                                    onSaveCategory(
+                                        Category(
+                                            id = 0,
+                                            name = nameText.trim(),
+                                            iconName = selectedIconKey,
+                                            colorHex = selectedColorHex,
+                                            type = newCategoryType
+                                        )
+                                    )
+                                }
                             } else {
-                                onSaveCategory(
-                                    Category(
-                                        id = 0,
+                                val cat = selectedCategory
+                                if (cat != null) {
+                                    val updated = cat.copy(
                                         name = nameText.trim(),
                                         iconName = selectedIconKey,
-                                        colorHex = selectedColorHex,
-                                        type = newCategoryType
+                                        colorHex = selectedColorHex
                                     )
-                                )
+                                    onSaveCategory(updated)
+                                }
                             }
-                        } else {
-                            val cat = selectedCategory
-                            if (cat != null) {
-                                val updated = cat.copy(
-                                    name = nameText.trim(),
-                                    iconName = selectedIconKey,
-                                    colorHex = selectedColorHex
-                                )
-                                onSaveCategory(updated)
-                            }
+                            onDismiss()
                         }
-                        onDismiss()
-                    }
-                },
-                enabled = nameText.isNotBlank() && (isCreatingNew || selectedCategory != null),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = activeColor
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("save_category_visuals_button")
-            ) {
-                Icon(
-                    imageVector = if (isCreatingNew) Icons.Default.Add else Icons.Default.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isCreatingNew) "Create Category" else "Save Visuals")
-            }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = {
-                    tactile.onClick()
-                    onDismiss()
-                },
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Cancel")
+                    },
+                    enabled = nameText.isNotBlank() && (isCreatingNew || selectedCategory != null),
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = activeColor,
+                        contentColor = activeContentColor
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("save_category_visuals_button")
+                ) {
+                    Icon(
+                        imageVector = if (isCreatingNew) Icons.Default.Add else Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isCreatingNew) "Create Category" else "Save Visuals",
+                        style = MaterialTheme.typography.labelLargeEmphasized
+                    )
+                }
             }
         }
-    )
+    }
 }

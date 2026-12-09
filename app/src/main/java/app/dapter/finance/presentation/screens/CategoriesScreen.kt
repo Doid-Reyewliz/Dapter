@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,8 +30,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -43,13 +47,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SyncAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,7 +59,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,34 +67,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.formatKzt
 import app.dapter.finance.presentation.components.rememberTactileFeedback
+import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.presentation.viewmodel.MainUiState
-import app.dapter.finance.ui.theme.ExpenseRose
-import app.dapter.finance.ui.theme.IncomeEmerald
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.listItemPositionShape
+import app.dapter.finance.ui.theme.resolveListItemPosition
+import app.dapter.finance.ui.theme.tabularMoney
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import app.dapter.finance.R
-import app.dapter.finance.presentation.localization.LocalAppStrings
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -220,8 +218,8 @@ fun CategoriesScreen(
                         onBack()
                     },
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
+                        .size(48.dp)
+                        .clip(DapterShapes.large)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     Icon(
@@ -236,17 +234,20 @@ fun CategoriesScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = strings.navCategories,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${state.categories.size} ${strings.navCategories.lowercase()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Clean Icon Button for Expand / Collapse All
                 Spacer(modifier = Modifier.width(8.dp))
 
                 // Auto-Recategorize Button
@@ -256,8 +257,8 @@ fun CategoriesScreen(
                         showRecategorizeDialog = true
                     },
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
+                        .size(48.dp)
+                        .clip(DapterShapes.large)
                         .background(
                             if (state.isRecategorizing)
                                 MaterialTheme.colorScheme.primaryContainer
@@ -300,9 +301,13 @@ fun CategoriesScreen(
                         tactile.onClick()
                         onAddCategoryClick()
                     },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -312,7 +317,9 @@ fun CategoriesScreen(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Создать",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -331,7 +338,10 @@ fun CategoriesScreen(
             },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
+                    IconButton(
+                        onClick = { searchQuery = "" },
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Очистить",
@@ -341,11 +351,11 @@ fun CategoriesScreen(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(20.dp),
+            shape = DapterShapes.largeIncreased,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -362,14 +372,13 @@ fun CategoriesScreen(
                         tactile.onClick()
                         showRecategorizeDialog = true
                     },
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                shape = CardShape,
+                color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -380,9 +389,9 @@ fun CategoriesScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -395,25 +404,32 @@ fun CategoriesScreen(
                         Column {
                             Text(
                                 text = "Нераспределенные: $unassignedTransactionsCount",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney(),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = if (state.isRecategorizing) "Идет распределение..." else "Назначить категории и подкатегории",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     FilledTonalButton(
                         onClick = {
                             tactile.onClick()
                             showRecategorizeDialog = true
                         },
                         enabled = !state.isRecategorizing,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.testTag("btn_recategorize_categories_banner")
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("btn_recategorize_categories_banner")
                     ) {
                         if (state.isRecategorizing) {
                             CircularProgressIndicator(
@@ -424,7 +440,9 @@ fun CategoriesScreen(
                         } else {
                             Text(
                                 text = strings.recategorizeButton,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -432,11 +450,11 @@ fun CategoriesScreen(
             }
         }
 
-        // 3. Categories Grid (max 3 columns)
+        // 3. Categories Grid (max 3 columns; outer Column applies 32.dp total horizontal padding)
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val columns = when {
-                maxWidth >= 840.dp -> 3
-                maxWidth >= 540.dp -> 2
+                maxWidth >= 800.dp -> 3
+                maxWidth >= 500.dp -> 2
                 else -> 1
             }
 
@@ -445,7 +463,7 @@ fun CategoriesScreen(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)
+                contentPadding = PaddingValues(bottom = 96.dp)
             ) {
                 items(filteredCategories, key = { it.id }) { cat ->
                     val txCount = txCountMap[cat.id] ?: 0
@@ -479,46 +497,88 @@ fun CategoriesScreen(
 
     // 5. Delete Category Confirmation Dialog
     categoryToDelete?.let { cat ->
-        AlertDialog(
-            onDismissRequest = { categoryToDelete = null },
-            title = {
-                Text("Удалить категорию «${cat.name}»?", fontWeight = FontWeight.Bold)
-            },
-            text = {
+        ExpressiveDialog(onDismissRequest = { categoryToDelete = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .padding(24.dp)
+            ) {
                 Text(
-                    "Все существующие транзакции (${txCountMap[cat.id] ?: 0} шт.) будут автоматически безопасно перенесены в категорию «Другое». Вы уверены?"
+                    text = "Удалить категорию «${cat.name}»?",
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        tactile.onClick()
-                        onDeleteCategory(cat.id)
-                        categoryToDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                Spacer(modifier = Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    Text(strings.btnDelete)
+                    Text(
+                        text = "Все существующие транзакции (${txCountMap[cat.id] ?: 0} шт.) будут автоматически безопасно перенесены в категорию «Другое». Вы уверены?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { categoryToDelete = null }) {
-                    Text(strings.btnCancel)
+                Spacer(modifier = Modifier.height(24.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            categoryToDelete = null
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnCancel)
+                    }
+                    Button(
+                        onClick = {
+                            tactile.onDelete()
+                            onDeleteCategory(cat.id)
+                            categoryToDelete = null
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnDelete)
+                    }
                 }
             }
-        )
+        }
     }
 
     // 6. Add Keyword Dialog
     categoryForAddKeyword?.let { cat ->
         var keywordInput by remember(cat.id) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { categoryForAddKeyword = null },
-            title = {
-                Text("Добавить ключевое слово", fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column {
+        ExpressiveDialog(onDismissRequest = { categoryForAddKeyword = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = "Добавить ключевое слово",
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Text(
                         text = "Категория: «${cat.name}»\nВведите слово или фразу (например: wolt, magnum, яндекс). Вы также можете ввести несколько слов через запятую.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -533,39 +593,64 @@ fun CategoriesScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val words = keywordInput.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                        if (words.isNotEmpty()) {
-                            onAddKeywords(cat.id, words)
-                        }
-                        categoryForAddKeyword = null
-                    },
-                    enabled = keywordInput.isNotBlank()
+                Spacer(modifier = Modifier.height(24.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(strings.btnAdd)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { categoryForAddKeyword = null }) {
-                    Text(strings.btnCancel)
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            categoryForAddKeyword = null
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnCancel)
+                    }
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            val words = keywordInput.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                            if (words.isNotEmpty()) {
+                                onAddKeywords(cat.id, words)
+                            }
+                            categoryForAddKeyword = null
+                        },
+                        enabled = keywordInput.isNotBlank(),
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnAdd)
+                    }
                 }
             }
-        )
+        }
     }
 
     // 7. Edit Keyword Dialog
     keywordToEditState?.let { (cat, oldKeyword) ->
         var editInput by remember(cat.id, oldKeyword) { mutableStateOf(oldKeyword) }
-        AlertDialog(
-            onDismissRequest = { keywordToEditState = null },
-            title = {
-                Text("Редактировать ключевое слово", fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column {
+        ExpressiveDialog(onDismissRequest = { keywordToEditState = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = "Редактировать ключевое слово",
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Text(
                         text = "Категория: «${cat.name}»",
                         style = MaterialTheme.typography.bodyMedium,
@@ -579,67 +664,86 @@ fun CategoriesScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val trimmed = editInput.trim()
-                        if (trimmed.isNotBlank() && trimmed != oldKeyword) {
-                            onEditKeyword(cat.id, oldKeyword, trimmed)
-                        }
-                        keywordToEditState = null
-                    },
-                    enabled = editInput.isNotBlank()
+                Spacer(modifier = Modifier.height(24.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(strings.btnSave)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { keywordToEditState = null }) {
-                    Text(strings.btnCancel)
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            keywordToEditState = null
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnCancel)
+                    }
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            val trimmed = editInput.trim()
+                            if (trimmed.isNotBlank() && trimmed != oldKeyword) {
+                                onEditKeyword(cat.id, oldKeyword, trimmed)
+                            }
+                            keywordToEditState = null
+                        },
+                        enabled = editInput.isNotBlank(),
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnSave)
+                    }
                 }
             }
-        )
+        }
     }
 
     // 7.5 Auto Recategorize Dialog
     if (showRecategorizeDialog) {
-        AlertDialog(
+        ExpressiveDialog(
             onDismissRequest = {
                 if (!state.isRecategorizing) showRecategorizeDialog = false
-            },
-            icon = {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(52.dp)
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .padding(24.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.AutoFixHigh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.AutoFixHigh,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
-            },
-            title = {
+                Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = strings.recategorizeDialogTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            },
-            text = {
+                Spacer(modifier = Modifier.height(12.dp))
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = CardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -661,7 +765,7 @@ fun CategoriesScreen(
                                 )
                                 Text(
                                     text = "$unassignedTransactionsCount",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleLargeEmphasized.tabularMoney(),
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -698,40 +802,52 @@ fun CategoriesScreen(
                         }
                     }
                 }
-            },
-            confirmButton = {
-                if (unassignedTransactionsCount > 0) {
-                    Button(
-                        onClick = {
-                            tactile.onClick()
-                            onAutoRecategorize()
-                            showRecategorizeDialog = false
-                        },
-                        enabled = !state.isRecategorizing,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(strings.recategorizeButton)
-                    }
-                } else {
-                    Button(
-                        onClick = { showRecategorizeDialog = false },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("OK")
-                    }
-                }
-            },
-            dismissButton = {
-                if (unassignedTransactionsCount > 0) {
-                    TextButton(
-                        onClick = { showRecategorizeDialog = false },
-                        enabled = !state.isRecategorizing
-                    ) {
-                        Text(strings.cancel)
+                Spacer(modifier = Modifier.height(24.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (unassignedTransactionsCount > 0) {
+                        OutlinedButton(
+                            onClick = {
+                                tactile.onClick()
+                                showRecategorizeDialog = false
+                            },
+                            enabled = !state.isRecategorizing,
+                            shapes = ButtonDefaults.shapes(),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text(strings.cancel)
+                        }
+                        Button(
+                            onClick = {
+                                tactile.onClick()
+                                onAutoRecategorize()
+                                showRecategorizeDialog = false
+                            },
+                            enabled = !state.isRecategorizing,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text(strings.recategorizeButton)
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                tactile.onClick()
+                                showRecategorizeDialog = false
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text("OK")
+                        }
                     }
                 }
             }
-        )
+        }
     }
 
     // 8. Bulk Recategorize Dialog
@@ -803,13 +919,24 @@ fun CategoriesScreen(
     // 13. Edit Subcategory Keyword Dialog
     subcategoryKeywordToEditState?.let { (sub, oldKeyword) ->
         var editInput by remember(sub.id, oldKeyword) { mutableStateOf(oldKeyword) }
-        AlertDialog(
-            onDismissRequest = { subcategoryKeywordToEditState = null },
-            title = {
-                Text("Редактировать ключевое слово", fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column {
+        ExpressiveDialog(onDismissRequest = { subcategoryKeywordToEditState = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = "Редактировать ключевое слово",
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Text(
                         text = "Подкатегория: «${sub.name}»",
                         style = MaterialTheme.typography.bodyMedium,
@@ -823,27 +950,41 @@ fun CategoriesScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val trimmed = editInput.trim()
-                        if (trimmed.isNotBlank() && trimmed != oldKeyword) {
-                            onEditSubcategoryKeyword(sub.id, oldKeyword, trimmed)
-                        }
-                        subcategoryKeywordToEditState = null
-                    },
-                    enabled = editInput.isNotBlank()
+                Spacer(modifier = Modifier.height(24.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Сохранить")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { subcategoryKeywordToEditState = null }) {
-                    Text("Отмена")
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            subcategoryKeywordToEditState = null
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text("Отмена")
+                    }
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            val trimmed = editInput.trim()
+                            if (trimmed.isNotBlank() && trimmed != oldKeyword) {
+                                onEditSubcategoryKeyword(sub.id, oldKeyword, trimmed)
+                            }
+                            subcategoryKeywordToEditState = null
+                        },
+                        enabled = editInput.isNotBlank(),
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text("Сохранить")
+                    }
                 }
             }
-        )
+        }
     }
     }
 }
@@ -884,35 +1025,40 @@ private fun CategoryCardItem(
 
     BentoCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerSize = 18.dp,
-        containerColor = MaterialTheme.colorScheme.surface,
-        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        shape = DapterShapes.largeIncreased,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             // Top Row: Icon, Title, Stats, Action buttons, Expand Chevron
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(DapterShapes.large)
                     .clickable {
                         tactile.onClick()
                         isCardExpanded = !isCardExpanded
                     },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(color.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
+                val catIconBg = CategoryVisualRegistry.getContainerColor(
+                    catColor = color,
+                    baseSurface = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    isDark = app.dapter.finance.ui.theme.isDapterDarkTheme()
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = catIconBg,
+                    modifier = Modifier.size(46.dp)
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
@@ -920,26 +1066,30 @@ private fun CategoryCardItem(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = category.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
 
                     Spacer(modifier = Modifier.height(2.dp))
 
                     Text(
                         text = "$txCount операций • ${formatKzt(totalAmount)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Quick Action Icons
+                // Quick Action Icons (>= 48.dp touch targets)
                 IconButton(
                     onClick = {
                         tactile.onClick()
                         onEditClick()
                     },
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
@@ -954,12 +1104,12 @@ private fun CategoryCardItem(
                         tactile.onClick()
                         onDeleteClick()
                     },
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Удалить",
-                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+                        tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -969,7 +1119,7 @@ private fun CategoryCardItem(
                         tactile.onClick()
                         isCardExpanded = !isCardExpanded
                     },
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = if (isCardExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -990,19 +1140,21 @@ private fun CategoryCardItem(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Action: Bulk Recategorize Button & Keywords Toggle
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
                                 tactile.onClick()
                                 onBulkRecategorizeClick()
                             },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+                            shapes = ButtonDefaults.shapes(),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SyncAlt,
@@ -1012,24 +1164,26 @@ private fun CategoryCardItem(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Массовая замена",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                maxLines = 1
                             )
                         }
 
                         // Toggle Keywords View
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(SubCardShape)
                                 .clickable {
                                     tactile.onClick()
                                     isKeywordsExpanded = !isKeywordsExpanded
                                 }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "${category.keywords.size} ключевых слов",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1062,71 +1216,91 @@ private fun CategoryCardItem(
                             ) {
                                 displayedKeywords.forEach { kw ->
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        onClick = {
+                                            tactile.onClick()
+                                            onEditKeyword(kw)
+                                        },
+                                        shape = ChipShape,
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = androidx.compose.foundation.BorderStroke(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                        )
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp)
+                                            modifier = Modifier.padding(start = 12.dp, end = 2.dp)
                                         ) {
                                             Text(
                                                 text = kw,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.clickable { onEditKeyword(kw) }
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
                                             )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Удалить слово",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier
-                                                    .size(14.dp)
-                                                    .clip(CircleShape)
-                                                    .clickable { onRemoveKeyword(kw) }
-                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    tactile.onClick()
+                                                    onRemoveKeyword(kw)
+                                                },
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Удалить слово",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
 
                                 // Add Keyword Chip
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                    modifier = Modifier.clickable { onAddKeywordClick() }
+                                    onClick = {
+                                        tactile.onClick()
+                                        onAddKeywordClick()
+                                    },
+                                    shape = ChipShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Add,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(13.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "Добавить слово",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.labelMediumEmphasized,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                     }
                                 }
 
                                 if (!isKeywordsExpanded && category.keywords.size > 6) {
-                                    Text(
-                                        text = "+еще ${category.keywords.size - 6}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .padding(horizontal = 4.dp, vertical = 4.dp)
-                                            .clickable { isKeywordsExpanded = true }
-                                    )
+                                    Surface(
+                                        onClick = {
+                                            tactile.onClick()
+                                            isKeywordsExpanded = true
+                                        },
+                                        shape = ChipShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                                        ) {
+                                            Text(
+                                                text = "+еще ${category.keywords.size - 6}",
+                                                style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1134,41 +1308,43 @@ private fun CategoryCardItem(
 
                     // Subcategories Section
                     Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "Подкатегории (${subcategories.size})",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                            modifier = Modifier.clickable {
+                            onClick = {
                                 tactile.onClick()
                                 onAddSubcategoryClick()
-                            }
+                            },
+                            shape = ChipShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Подкатегория",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
@@ -1179,12 +1355,18 @@ private fun CategoryCardItem(
                         Spacer(modifier = Modifier.height(8.dp))
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            subcategories.forEach { sub ->
+                            subcategories.forEachIndexed { idx, sub ->
+                                val subShape = listItemPositionShape(
+                                    resolveListItemPosition(idx, subcategories.size),
+                                    outerRadius = 24.dp,
+                                    innerRadius = 6.dp
+                                )
                                 SubcategoryRowItem(
                                     subcategory = sub,
                                     txCount = subTxCountMap[sub.id] ?: 0,
+                                    shape = subShape,
                                     onEditClick = { onEditSubcategoryClick(sub) },
                                     onDeleteClick = { onDeleteSubcategoryClick(sub) },
                                     onAddKeywordClick = { onAddSubcategoryKeywordClick(sub) },
@@ -1205,6 +1387,7 @@ private fun CategoryCardItem(
 private fun SubcategoryRowItem(
     subcategory: Subcategory,
     txCount: Int,
+    shape: Shape = CardShape,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onAddKeywordClick: () -> Unit,
@@ -1215,7 +1398,7 @@ private fun SubcategoryRowItem(
     var isKwExpanded by remember { mutableStateOf(false) }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1230,37 +1413,39 @@ private fun SubcategoryRowItem(
             ) {
                 Text(
                     text = subcategory.name,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.bodyMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = DapterShapes.extraSmall,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     Text(
                         text = "$txCount оп.",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.tabularMoney(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
 
                 IconButton(
                     onClick = {
                         tactile.onClick()
                         onEditClick()
                     },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "Изменить подкатегорию",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
@@ -1269,13 +1454,13 @@ private fun SubcategoryRowItem(
                         tactile.onClick()
                         onDeleteClick()
                     },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Удалить подкатегорию",
-                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                        modifier = Modifier.size(15.dp)
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -1285,83 +1470,104 @@ private fun SubcategoryRowItem(
             val displayedKeywords = if (isKwExpanded) subcategory.keywords else subcategory.keywords.take(4)
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 displayedKeywords.forEach { kw ->
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        onClick = {
+                            tactile.onClick()
+                            onEditKeyword(kw)
+                        },
+                        shape = ChipShape,
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                        )
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(start = 6.dp, end = 3.dp, top = 2.dp, bottom = 2.dp)
+                            modifier = Modifier.padding(start = 10.dp, end = 2.dp)
                         ) {
                             Text(
                                 text = kw,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.clickable { onEditKeyword(kw) }
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Удалить ключевое слово",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onRemoveKeyword(kw) }
-                            )
+                            IconButton(
+                                onClick = {
+                                    tactile.onClick()
+                                    onRemoveKeyword(kw)
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Удалить ключевое слово",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
                 }
 
                 // Add keyword chip for subcategory
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                    modifier = Modifier.clickable { onAddKeywordClick() }
+                    onClick = {
+                        tactile.onClick()
+                        onAddKeywordClick()
+                    },
+                    shape = ChipShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(11.dp)
+                            modifier = Modifier.size(14.dp)
                         )
-                        Spacer(modifier = Modifier.width(2.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Ключ. слово",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
+                            style = MaterialTheme.typography.labelSmallEmphasized,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
 
                 if (!isKwExpanded && subcategory.keywords.size > 4) {
-                    Text(
-                        text = "+${subcategory.keywords.size - 4}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                            .clickable { isKwExpanded = true }
-                    )
+                    Surface(
+                        onClick = {
+                            tactile.onClick()
+                            isKwExpanded = true
+                        },
+                        shape = ChipShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = "+${subcategory.keywords.size - 4}",
+                                style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddEditSubcategoryDialog(
     parentCategory: Category,
@@ -1369,24 +1575,33 @@ private fun AddEditSubcategoryDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String, keywords: List<String>) -> Unit
 ) {
+    val tactile = rememberTactileFeedback()
     var name by remember { mutableStateOf(existingSubcategory?.name ?: "") }
     var keywordsInput by remember {
         mutableStateOf(existingSubcategory?.keywords?.joinToString(", ") ?: "")
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
+    ExpressiveDialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 600.dp)
+                .padding(24.dp)
+        ) {
             Text(
                 text = if (existingSubcategory == null) "Новая подкатегория" else "Редактировать подкатегорию",
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        text = {
-            Column {
+            Spacer(modifier = Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     text = "Категория: «${parentCategory.name}»",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmallEmphasized,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1407,26 +1622,41 @@ private fun AddEditSubcategoryDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val kws = keywordsInput.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                    onConfirm(name.trim(), kws)
-                },
-                enabled = name.isNotBlank()
+            Spacer(modifier = Modifier.height(24.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Сохранить")
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Отмена")
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text("Отмена")
+                }
+                Button(
+                    onClick = {
+                        tactile.onClick()
+                        val kws = keywordsInput.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                        onConfirm(name.trim(), kws)
+                    },
+                    enabled = name.isNotBlank(),
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text("Сохранить")
+                }
             }
         }
-    )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeleteSubcategoryDialog(
     category: Category,
@@ -1435,46 +1665,94 @@ private fun DeleteSubcategoryDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text("Удалить подкатегорию «${subcategory.name}»?", fontWeight = FontWeight.Bold)
-        },
-        text = {
+    val tactile = rememberTactileFeedback()
+    ExpressiveDialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 600.dp)
+                .padding(24.dp)
+        ) {
             Text(
-                "Все существующие транзакции ($txCount шт.) останутся в категории «${category.name}», но у них будет снята данная подкатегория. Вы уверены?"
+                text = "Удалить подкатегорию «${subcategory.name}»?",
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            Spacer(modifier = Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
             ) {
-                Text("Удалить")
+                Text(
+                    text = "Все существующие транзакции ($txCount шт.) останутся в категории «${category.name}», но у них будет снята данная подкатегория. Вы уверены?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Отмена")
+            Spacer(modifier = Modifier.height(24.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text("Отмена")
+                }
+                Button(
+                    onClick = {
+                        tactile.onDelete()
+                        onConfirm()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text("Удалить")
+                }
             }
         }
-    )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddSubcategoryKeywordDialog(
     subcategory: Subcategory,
     onDismiss: () -> Unit,
     onConfirmWords: (words: List<String>) -> Unit
 ) {
+    val tactile = rememberTactileFeedback()
     var keywordInput by remember(subcategory.id) { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text("Добавить ключевое слово", fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column {
+    ExpressiveDialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 600.dp)
+                .padding(24.dp)
+        ) {
+            Text(
+                text = "Добавить ключевое слово",
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     text = "Подкатегория: «${subcategory.name}»\nВведите слово или несколько слов через запятую:",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1489,32 +1767,47 @@ private fun AddSubcategoryKeywordDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val words = keywordInput.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                    if (words.isNotEmpty()) {
-                        onConfirmWords(words)
-                    }
-                },
-                enabled = keywordInput.isNotBlank()
+            Spacer(modifier = Modifier.height(24.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Добавить")
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Отмена")
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text("Отмена")
+                }
+                Button(
+                    onClick = {
+                        tactile.onClick()
+                        val words = keywordInput.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                        if (words.isNotEmpty()) {
+                            onConfirmWords(words)
+                        }
+                    },
+                    enabled = keywordInput.isNotBlank(),
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text("Добавить")
+                }
             }
         }
-    )
+    }
 }
 
 /**
  * Modal dialog enabling bulk reassignment of all transactions whose merchant, rawDetails,
  * or notes match a search query to the target category.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BulkRecategorizeDialog(
     targetCategory: Category,
@@ -1548,73 +1841,73 @@ private fun BulkRecategorizeDialog(
 
     val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
+    ExpressiveDialog(onDismissRequest = onDismiss) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .heightIn(max = 680.dp)
-                .clip(RoundedCornerShape(28.dp)),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .padding(24.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp)
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Массовая перекатегоризация",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Перенос в категорию «${targetCategory.name}»",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Закрыть")
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Массовая перекатегоризация",
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Перенос в категорию «${targetCategory.name}»",
+                        style = MaterialTheme.typography.bodySmallEmphasized,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                IconButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Закрыть")
+                }
+            }
 
-                // Query Field
-                OutlinedTextField(
-                    value = queryText,
-                    onValueChange = { queryText = it },
-                    label = { Text("Поисковый запрос / Название") },
-                    placeholder = { Text("Например: wolt, yandex, dodo, magnum") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            Spacer(modifier = Modifier.height(14.dp))
 
-                Spacer(modifier = Modifier.height(12.dp))
+            // Query Field
+            OutlinedTextField(
+                value = queryText,
+                onValueChange = { queryText = it },
+                label = { Text("Поисковый запрос / Название") },
+                placeholder = { Text("Например: wolt, yandex, dodo, magnum") },
+                singleLine = true,
+                shape = DapterShapes.large,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-                // Matches count banner
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Matches count banner
+            Surface(
+                shape = CardShape,
+                color = if (matchingTransactions.isNotEmpty()) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (matchingTransactions.isNotEmpty()) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                            else MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1623,109 +1916,139 @@ private fun BulkRecategorizeDialog(
                             "Найдено транзакций: ${matchingTransactions.size}"
                         else if (queryText.isBlank()) "Введите запрос для поиска"
                         else "Транзакций не найдено",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (matchingTransactions.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodyMediumEmphasized.tabularMoney(),
+                        color = if (matchingTransactions.isNotEmpty()) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
                     )
 
                     if (matchingTransactions.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(8.dp))
                         val totalMatchedAmount = matchingTransactions.sumOf { it.amount }
                         Text(
                             text = formatKzt(totalMatchedAmount),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney(),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-                // Preview list
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(matchingTransactions, key = { it.id }) { tx ->
-                        val currentCat = categoryMap[tx.categoryId]
-                        val curColor = currentCat?.let { CategoryVisualRegistry.getColor(it.colorHex) } ?: Color.Gray
+            // Preview list
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                itemsIndexed(matchingTransactions, key = { _, tx -> tx.id }) { idx, tx ->
+                    val currentCat = categoryMap[tx.categoryId]
+                    val curColor = currentCat?.let { CategoryVisualRegistry.getColor(it.colorHex) } ?: MaterialTheme.colorScheme.onSurfaceVariant
+                    val previewShape = listItemPositionShape(
+                        resolveListItemPosition(idx, matchingTransactions.size),
+                        outerRadius = 24.dp,
+                        innerRadius = 6.dp
+                    )
 
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
+                    Surface(
+                        shape = previewShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = tx.merchant,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        maxLines = 1
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = dateFormat.format(Date(tx.timestamp)),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(" • ", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(
-                                            text = currentCat?.name ?: "Категория",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = curColor
-                                        )
-                                    }
-                                }
-
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = formatKzt(tx.amount),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (tx.type == TransactionType.INCOME) IncomeEmerald else ExpenseRose
+                                    text = tx.merchant,
+                                    style = MaterialTheme.typography.bodyMediumEmphasized,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = dateFormat.format(Date(tx.timestamp)),
+                                        style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(" • ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(curColor)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = currentCat?.name ?: "Категория",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Text(
+                                text = formatKzt(tx.amount),
+                                style = MaterialTheme.typography.bodyMediumEmphasized.tabularMoney(),
+                                color = if (tx.type == TransactionType.INCOME) MaterialTheme.incomeColor else MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-                // Actions
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // Actions
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Отмена")
-                    }
+                    Text("Отмена")
+                }
 
-                    Button(
-                        onClick = {
-                            tactile.onClick()
-                            onConfirmBulk(queryText)
-                        },
-                        enabled = matchingTransactions.isNotEmpty(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.weight(1.5f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SwapHoriz,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Перенести все (${matchingTransactions.size})")
-                    }
+                Button(
+                    onClick = {
+                        tactile.onClick()
+                        onConfirmBulk(queryText)
+                    },
+                    enabled = matchingTransactions.isNotEmpty(),
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Перенести все (${matchingTransactions.size})",
+                        style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney()
+                    )
                 }
             }
         }
