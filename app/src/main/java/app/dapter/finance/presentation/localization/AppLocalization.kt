@@ -2,6 +2,8 @@ package app.dapter.finance.presentation.localization
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import app.dapter.finance.core.ai.facts.FactViolation
+import app.dapter.finance.presentation.chat.MutationToolType
 
 enum class AppLanguage(val code: String, val displayName: String, val nativeName: String, val flag: String) {
     KAZAKH("kk", "Қазақша", "Қазақ тілі", "🇰🇿"),
@@ -1531,6 +1533,401 @@ class AppStrings(val language: AppLanguage) {
         AppLanguage.KAZAKH -> "Барлығын көшіру ($count)"
         AppLanguage.RUSSIAN -> "Перенести все ($count)"
         AppLanguage.ENGLISH -> "Reassign all ($count)"
+    }
+
+    // AI Chat & Hybrid Routing
+    val aiChatTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "ЖИ-көмекші"
+        AppLanguage.RUSSIAN -> "ИИ-ассистент"
+        AppLanguage.ENGLISH -> "AI Assistant"
+    }
+
+    val aiSubtitleAutoCloudReady: String = when (language) {
+        AppLanguage.KAZAKH -> "Авто • Бұлт + Оффлайн"
+        AppLanguage.RUSSIAN -> "Авто • Облако + Оффлайн"
+        AppLanguage.ENGLISH -> "Auto • Cloud + Offline"
+    }
+
+    val aiSubtitleAutoLocalOnly: String = when (language) {
+        AppLanguage.KAZAKH -> "Авто • Құрылғыда"
+        AppLanguage.RUSSIAN -> "Авто • На устройстве"
+        AppLanguage.ENGLISH -> "Auto • On-device"
+    }
+
+    val aiSubtitleCloud: String = when (language) {
+        AppLanguage.KAZAKH -> "Бұлт режимі"
+        AppLanguage.RUSSIAN -> "Облачный режим"
+        AppLanguage.ENGLISH -> "Cloud mode"
+    }
+
+    val aiSubtitleOffline: String = when (language) {
+        AppLanguage.KAZAKH -> "Оффлайн • Құрылғыда"
+        AppLanguage.RUSSIAN -> "Оффлайн • На устройстве"
+        AppLanguage.ENGLISH -> "Offline • On-device"
+    }
+
+    val aiBackCd: String = when (language) {
+        AppLanguage.KAZAKH -> "Артқа"
+        AppLanguage.RUSSIAN -> "Назад"
+        AppLanguage.ENGLISH -> "Back"
+    }
+
+    val aiSendCd: String = when (language) {
+        AppLanguage.KAZAKH -> "Жіберу"
+        AppLanguage.RUSSIAN -> "Отправить"
+        AppLanguage.ENGLISH -> "Send"
+    }
+
+    val aiResetChatCd: String = when (language) {
+        AppLanguage.KAZAKH -> "Жаңа чат"
+        AppLanguage.RUSSIAN -> "Новый чат"
+        AppLanguage.ENGLISH -> "New chat"
+    }
+
+    val aiSettingsCd: String = when (language) {
+        AppLanguage.KAZAKH -> "ЖИ баптаулары"
+        AppLanguage.RUSSIAN -> "Настройки ИИ"
+        AppLanguage.ENGLISH -> "AI settings"
+    }
+
+    val aiModeAuto: String = when (language) {
+        AppLanguage.KAZAKH -> "Авто"
+        AppLanguage.RUSSIAN -> "Авто"
+        AppLanguage.ENGLISH -> "Auto"
+    }
+
+    val aiModeCloud: String = when (language) {
+        AppLanguage.KAZAKH -> "Бұлт"
+        AppLanguage.RUSSIAN -> "Облако"
+        AppLanguage.ENGLISH -> "Cloud"
+    }
+
+    val aiModeOffline: String = when (language) {
+        AppLanguage.KAZAKH -> "Оффлайн"
+        AppLanguage.RUSSIAN -> "Оффлайн"
+        AppLanguage.ENGLISH -> "Offline"
+    }
+
+    val aiEngineErrorFallback: String = when (language) {
+        AppLanguage.KAZAKH -> "ЖИ қозғалтқышының қатесі"
+        AppLanguage.RUSSIAN -> "Ошибка ИИ-движка"
+        AppLanguage.ENGLISH -> "AI engine error"
+    }
+
+    fun aiContextStrip(balance: String, safeToday: String): String = when (language) {
+        AppLanguage.KAZAKH -> "Қаржы сүзгісі: $balance ₸ • Бүгінге: $safeToday ₸"
+        AppLanguage.RUSSIAN -> "Срез: $balance ₸ • Можно сегодня: $safeToday ₸"
+        AppLanguage.ENGLISH -> "Snapshot: $balance ₸ • Safe today: $safeToday ₸"
+    }
+
+    val aiWelcomeTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Ақылды қаржылық чат"
+        AppLanguage.RUSSIAN -> "Умный финансовый чат"
+        AppLanguage.ENGLISH -> "Smart Financial Chat"
+    }
+
+    val aiWelcomeSubtitle: String = ""
+
+    val aiWelcomeBody: String = when (language) {
+        AppLanguage.KAZAKH -> "Күндік лимит, айлық шығындар немесе бюджет туралы сұраңыз, не болмаса транзакция жазыңыз. Растау карточкасында мақұлдамайынша дерекқорға ештеңе жазылмайды."
+        AppLanguage.RUSSIAN -> "Спросите про остаток на день, траты за месяц или попросите подготовить транзакцию. Ни одна запись не попадёт в базу без вашего подтверждения в карточке проверки."
+        AppLanguage.ENGLISH -> "Ask about your daily allowance, monthly spending, or log a transaction. No entry is saved to the database until you confirm it in the review card."
+    }
+
+    fun aiSnapshotConnected(count: Int): String = when (language) {
+        AppLanguage.KAZAKH -> "Бюджет қимасы қосылды ($count шот)"
+        AppLanguage.RUSSIAN -> "Срез бюджета подключён ($count счетов)"
+        AppLanguage.ENGLISH -> "Budget snapshot connected ($count accounts)"
+    }
+
+    fun aiSnapshotSummary(balance: String, safeToday: String): String = when (language) {
+        AppLanguage.KAZAKH -> "Баланс: $balance ₸ • Күндік лимит: $safeToday ₸"
+        AppLanguage.RUSSIAN -> "Баланс: $balance ₸ • Лимит дня: $safeToday ₸"
+        AppLanguage.ENGLISH -> "Balance: $balance ₸ • Daily limit: $safeToday ₸"
+    }
+
+    val aiAssistantAuthor: String = when (language) {
+        AppLanguage.KAZAKH -> "Көмекші"
+        AppLanguage.RUSSIAN -> "Ассистент"
+        AppLanguage.ENGLISH -> "Assistant"
+    }
+
+    fun aiThinkingIndicator(isCloud: Boolean): String = when (language) {
+        AppLanguage.KAZAKH -> "Ойланудамын…"
+        AppLanguage.RUSSIAN -> "Думаю…"
+        AppLanguage.ENGLISH -> "Thinking…"
+    }
+
+    val aiInputPlaceholder: String = when (language) {
+        AppLanguage.KAZAKH -> "Бюджет туралы сұраңыз немесе шығын жазыңыз…"
+        AppLanguage.RUSSIAN -> "Спросите про бюджет или запишите трату…"
+        AppLanguage.ENGLISH -> "Ask about your budget or log an expense…"
+    }
+
+    val aiQuickPrompts: List<Pair<String, String>> = when (language) {
+        AppLanguage.KAZAKH -> listOf(
+            "Бүгін қанша жұмсауға болады?" to "Бүгін қанша жұмсауға болады?",
+            "Осы айдағы шығындар" to "Осы айдағы шығындар",
+            "Топ шығын санаттары" to "Топ шығын санаттары",
+            "Кофе 1500 ₸ шығын жаз" to "Кофе 1500 ₸ шығын жаз",
+        )
+        AppLanguage.RUSSIAN -> listOf(
+            "Сколько можно потратить сегодня?" to "Сколько можно потратить сегодня?",
+            "Расходы за месяц" to "Расходы за месяц",
+            "Топ категории трат" to "Топ категории трат",
+            "Запиши расход 1500 ₸ кофе" to "Запиши расход 1500 ₸ кофе",
+        )
+        AppLanguage.ENGLISH -> listOf(
+            "How much can I spend today?" to "How much can I spend today?",
+            "Monthly expenses" to "Monthly expenses",
+            "Top spending categories" to "Top spending categories",
+            "Log expense 1500 ₸ coffee" to "Log expense 1500 ₸ coffee",
+        )
+    }
+
+    fun aiViolationBadge(violation: FactViolation): String = when (language) {
+        AppLanguage.KAZAKH -> "Факт тексерісі • ${violation.name}"
+        AppLanguage.RUSSIAN -> "Проверка фактов • ${violation.name}"
+        AppLanguage.ENGLISH -> "Fact check • ${violation.name}"
+    }
+
+    fun aiViolationExplanation(violation: FactViolation): String = when (violation) {
+        FactViolation.AMOUNT_NOT_IN_MESSAGE -> when (language) {
+            AppLanguage.KAZAKH -> "Ұсынылған сома пайдаланушының бастапқы хабарламасында жоқ."
+            AppLanguage.RUSSIAN -> "Предложенная сумма отсутствует в исходном сообщении пользователя."
+            AppLanguage.ENGLISH -> "The proposed amount was not found in the user's original message."
+        }
+        FactViolation.NOT_A_PAYMENT -> when (language) {
+            AppLanguage.KAZAKH -> "Сұраныс төлемге немесе транзакцияны өзгерту пәрменіне ұқсамайды."
+            AppLanguage.RUSSIAN -> "Запрос не похож на платёж или команду изменения транзакции."
+            AppLanguage.ENGLISH -> "The message does not look like a payment or transaction mutation command."
+        }
+        FactViolation.UNAPPROVED_STATE_CHANGE_CLAIM -> when (language) {
+            AppLanguage.KAZAKH -> "Модель ДҚ-ға жазылды деп хабарлады, бірақ ешбір операция расталған жоқ."
+            AppLanguage.RUSSIAN -> "Модель сообщила о записи в БД, хотя ни одна операция не была подтверждена."
+            AppLanguage.ENGLISH -> "The model claimed a database change even though no mutation was confirmed."
+        }
+    }
+
+    fun aiMutationLabel(type: MutationToolType): String = when (type) {
+        MutationToolType.ADD_TRANSACTION -> when (language) {
+            AppLanguage.KAZAKH -> "Транзакция қосу"
+            AppLanguage.RUSSIAN -> "Добавление транзакции"
+            AppLanguage.ENGLISH -> "Add transaction"
+        }
+        MutationToolType.UPDATE_TRANSACTION -> when (language) {
+            AppLanguage.KAZAKH -> "Транзакцияны өзгерту"
+            AppLanguage.RUSSIAN -> "Изменение транзакции"
+            AppLanguage.ENGLISH -> "Update transaction"
+        }
+        MutationToolType.DELETE_TRANSACTION -> when (language) {
+            AppLanguage.KAZAKH -> "Транзакцияны өшіру"
+            AppLanguage.RUSSIAN -> "Удаление транзакции"
+            AppLanguage.ENGLISH -> "Delete transaction"
+        }
+    }
+
+    val aiReviewAmountLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Операция сомасы"
+        AppLanguage.RUSSIAN -> "Сумма операции"
+        AppLanguage.ENGLISH -> "Transaction amount"
+    }
+
+    val aiReviewMerchantLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Мерчант"
+        AppLanguage.RUSSIAN -> "Мерчант"
+        AppLanguage.ENGLISH -> "Merchant"
+    }
+
+    val aiReviewNotSpecified: String = when (language) {
+        AppLanguage.KAZAKH -> "Көрсетілмеген"
+        AppLanguage.RUSSIAN -> "Не указан"
+        AppLanguage.ENGLISH -> "Not specified"
+    }
+
+    val aiReviewCategoryLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Санат"
+        AppLanguage.RUSSIAN -> "Категория"
+        AppLanguage.ENGLISH -> "Category"
+    }
+
+    val aiReviewNoCategory: String = when (language) {
+        AppLanguage.KAZAKH -> "Санатсыз"
+        AppLanguage.RUSSIAN -> "Без категории"
+        AppLanguage.ENGLISH -> "Uncategorized"
+    }
+
+    val aiReviewReject: String = when (language) {
+        AppLanguage.KAZAKH -> "Бас тарту"
+        AppLanguage.RUSSIAN -> "Отклонить"
+        AppLanguage.ENGLISH -> "Reject"
+    }
+
+    val aiReviewFactsOk: String = when (language) {
+        AppLanguage.KAZAKH -> "Фактілер ЖАРАМДЫ"
+        AppLanguage.RUSSIAN -> "Факты ОК"
+        AppLanguage.ENGLISH -> "Facts OK"
+    }
+
+    val aiReviewHallucinationRisk: String = when (language) {
+        AppLanguage.KAZAKH -> "Галлюцинация қаупі"
+        AppLanguage.RUSSIAN -> "Риск галлюцинации"
+        AppLanguage.ENGLISH -> "Hallucination risk"
+    }
+
+    fun aiReviewViolationText(violation: FactViolation): String = when (violation) {
+        FactViolation.AMOUNT_NOT_IN_MESSAGE -> when (language) {
+            AppLanguage.KAZAKH -> "Сома пайдаланушының бастапқы хабарламасында табылмады."
+            AppLanguage.RUSSIAN -> "Сумма не найдена в исходном сообщении пользователя."
+            AppLanguage.ENGLISH -> "Amount not found in the user's original message."
+        }
+        FactViolation.NOT_A_PAYMENT -> when (language) {
+            AppLanguage.KAZAKH -> "Хабарлама төлемге емес, сұраққа/сәлемдесуге/кодқа ұқсайды."
+            AppLanguage.RUSSIAN -> "Сообщение выглядит как вопрос/приветствие/код, а не платёж."
+            AppLanguage.ENGLISH -> "Message looks like a question, greeting, or OTP code rather than a payment."
+        }
+        FactViolation.UNAPPROVED_STATE_CHANGE_CLAIM -> when (language) {
+            AppLanguage.KAZAKH -> "Модель расталмаған транзакциясыз ДҚ өзгерді деп мәлімдеді."
+            AppLanguage.RUSSIAN -> "Модель заявила об изменении БД без подтверждённой транзакции."
+            AppLanguage.ENGLISH -> "Model claimed a DB change without a confirmed transaction."
+        }
+    }
+
+    val aiReviewViolationFallback: String = when (language) {
+        AppLanguage.KAZAKH -> "Бастапқы хабарламамен сәйкессіздік анықталды."
+        AppLanguage.RUSSIAN -> "Обнаружено расхождение с исходным сообщением."
+        AppLanguage.ENGLISH -> "Mismatch detected with the original message."
+    }
+
+    val aiReviewAmountMissing: String = when (language) {
+        AppLanguage.KAZAKH -> "Сома көрсетілмеген"
+        AppLanguage.RUSSIAN -> "Сумма не указана"
+        AppLanguage.ENGLISH -> "Amount not specified"
+    }
+
+    val aiTransactionFallback: String = when (language) {
+        AppLanguage.KAZAKH -> "Транзакция"
+        AppLanguage.RUSSIAN -> "Транзакция"
+        AppLanguage.ENGLISH -> "Transaction"
+    }
+
+    val aiDraftPreparedMessage: String = when (language) {
+        AppLanguage.KAZAKH -> "Операция жобасы дайындалды. Төмендегі деректерді тексеріп, сақтауды растаңыз."
+        AppLanguage.RUSSIAN -> "Подготовлен черновик операции. Проверьте детали и подтвердите сохранение ниже."
+        AppLanguage.ENGLISH -> "Transaction draft prepared. Review the details and confirm saving below."
+    }
+
+    val aiFactBlockedMessage: String = when (language) {
+        AppLanguage.KAZAKH -> "Жауап факт тексерісімен бұғатталды: растаусыз ДҚ-ға өзгерістер енгізілмейді."
+        AppLanguage.RUSSIAN -> "Ответ заблокирован проверкой фактов: без подтверждения операции изменения в БД не выполняются."
+        AppLanguage.ENGLISH -> "Reply blocked by fact check: database changes are not performed without confirmation."
+    }
+
+    fun aiUnavailableMessage(error: String): String = when (language) {
+        AppLanguage.KAZAKH -> "ЖИ уақытша қолжетімсіз: $error"
+        AppLanguage.RUSSIAN -> "ИИ временно недоступен: $error"
+        AppLanguage.ENGLISH -> "AI temporarily unavailable: $error"
+    }
+
+    fun aiConfirmedMutation(label: String): String = when (language) {
+        AppLanguage.KAZAKH -> "Расталды: ${label.lowercase()} орындалды."
+        AppLanguage.RUSSIAN -> "Подтверждено: ${label.lowercase()} выполнена."
+        AppLanguage.ENGLISH -> "Confirmed: ${label.lowercase()} executed."
+    }
+
+    val aiMutationFailedFallback: String = when (language) {
+        AppLanguage.KAZAKH -> "Операцияны орындау мүмкін болмады"
+        AppLanguage.RUSSIAN -> "Не удалось выполнить операцию"
+        AppLanguage.ENGLISH -> "Failed to execute operation"
+    }
+
+    fun aiRejectedMutation(label: String): String = when (language) {
+        AppLanguage.KAZAKH -> "Қабылданбады: ${label.lowercase()} тоқтатылды, ДҚ өзгермеді."
+        AppLanguage.RUSSIAN -> "Отклонено: ${label.lowercase()} отменена, БД не изменена."
+        AppLanguage.ENGLISH -> "Rejected: ${label.lowercase()} cancelled, DB unchanged."
+    }
+
+    // Cloud Provider Settings Sheet
+    val aiSettingsTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "ЖИ провайдер баптаулары"
+        AppLanguage.RUSSIAN -> "Настройки ИИ-провайдера"
+        AppLanguage.ENGLISH -> "AI Provider Settings"
+    }
+
+    val aiSettingsSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Гибридті бағыттау, API-кілт және құпиялылық"
+        AppLanguage.RUSSIAN -> "Гибридная маршрутизация, API-ключ и приватность"
+        AppLanguage.ENGLISH -> "Hybrid routing, API key, and privacy"
+    }
+
+    val aiRoutingModeLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Бағыттау режимі"
+        AppLanguage.RUSSIAN -> "Режим маршрутизации"
+        AppLanguage.ENGLISH -> "Routing mode"
+    }
+
+    val aiProviderLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Бұлттық провайдер"
+        AppLanguage.RUSSIAN -> "Облачный провайдер"
+        AppLanguage.ENGLISH -> "Cloud provider"
+    }
+
+    val aiProviderGemini: String = "Google Gemini"
+
+    val aiProviderOpenAi: String = when (language) {
+        AppLanguage.KAZAKH -> "OpenAI-үйлесімді"
+        AppLanguage.RUSSIAN -> "OpenAI-совместимый"
+        AppLanguage.ENGLISH -> "OpenAI-compatible"
+    }
+
+    val aiPresetsLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Жылдам шаблондар"
+        AppLanguage.RUSSIAN -> "Пресеты"
+        AppLanguage.ENGLISH -> "Presets"
+    }
+
+    val aiBaseUrlLabel: String = "Base URL"
+
+    val aiBaseUrlPlaceholder: String = "https://api.openai.com/v1"
+
+    val aiModelNameLabel: String = when (language) {
+        AppLanguage.KAZAKH -> "Модель атауы"
+        AppLanguage.RUSSIAN -> "Имя модели"
+        AppLanguage.ENGLISH -> "Model name"
+    }
+
+    val aiModelNamePlaceholder: String = "gemini-2.5-flash"
+
+    val aiApiKeyLabel: String = "API Key"
+
+    val aiApiKeyPlaceholder: String = when (language) {
+        AppLanguage.KAZAKH -> "API-кілтті енгізіңіз"
+        AppLanguage.RUSSIAN -> "Введите API-ключ"
+        AppLanguage.ENGLISH -> "Enter API key"
+    }
+
+    val aiShowKeyCd: String = when (language) {
+        AppLanguage.KAZAKH -> "Кілтті көрсету"
+        AppLanguage.RUSSIAN -> "Показать ключ"
+        AppLanguage.ENGLISH -> "Show key"
+    }
+
+    val aiHideKeyCd: String = when (language) {
+        AppLanguage.KAZAKH -> "Кілтті жасыру"
+        AppLanguage.RUSSIAN -> "Скрыть ключ"
+        AppLanguage.ENGLISH -> "Hide key"
+    }
+
+    val aiPrivacyToggleTitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Қаржылық деректерді бұлтқа жіберу"
+        AppLanguage.RUSSIAN -> "Отправлять финансовый контекст в облако"
+        AppLanguage.ENGLISH -> "Send financial context to cloud"
+    }
+
+    val aiPrivacyToggleSubtitle: String = when (language) {
+        AppLanguage.KAZAKH -> "Өшірілген кезде баланс, шоттар және сомалар бұлт сұраныстарынан жасырылады (карталар мен OTP әрқашан өшіріледі)."
+        AppLanguage.RUSSIAN -> "При выключении балансы, счета и суммы не отправляются в облачный API (номера карт, СМС и OTP скрываются всегда)."
+        AppLanguage.ENGLISH -> "When off, balances, accounts, and amounts are stripped from cloud prompts (card numbers, SMS, and OTPs are always redacted)."
     }
 
     // Helper for category names

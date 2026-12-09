@@ -807,6 +807,11 @@ fun TransactionsScreen(
                                         )
                                     }
 
+                                    app.dapter.finance.presentation.components.AiChatHeaderButton(
+                                        tab = app.dapter.finance.presentation.viewmodel.NavTab.TRANSACTIONS,
+                                        size = 38.dp
+                                    )
+
                                     ProfileAvatarButton(
                                         userProfile = state.userProfile,
                                         onClick = onProfileAvatarClick,

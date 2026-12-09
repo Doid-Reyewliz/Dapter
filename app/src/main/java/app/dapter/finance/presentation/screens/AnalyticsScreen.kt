@@ -824,6 +824,9 @@ private fun AnalyticsTopHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            app.dapter.finance.presentation.components.AiChatHeaderButton(
+                tab = app.dapter.finance.presentation.viewmodel.NavTab.ANALYTICS
+            )
             ProfileAvatarButton(
                 userProfile = userProfile,
                 onClick = onProfileAvatarClick

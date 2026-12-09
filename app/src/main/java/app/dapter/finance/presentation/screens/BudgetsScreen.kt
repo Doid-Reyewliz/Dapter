@@ -588,6 +588,10 @@ fun BudgetsScreen(
                                 }
                             }
                         }
+                        app.dapter.finance.presentation.components.AiChatHeaderButton(
+                            tab = app.dapter.finance.presentation.viewmodel.NavTab.BUDGETS,
+                            size = 40.dp
+                        )
                         ProfileAvatarButton(
                             userProfile = state.userProfile,
                             onClick = onProfileAvatarClick,

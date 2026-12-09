@@ -6,9 +6,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,9 +26,64 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.data.local.UserProfile
+import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.presentation.viewmodel.NavTab
 import app.dapter.finance.ui.theme.CircleAvatarShape
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+
+@Immutable
+data class AiChatHeaderAction(
+    val activeTab: NavTab,
+    val visible: Boolean,
+    val onOpenAiChat: () -> Unit
+)
+
+val LocalAiChatHeaderAction = compositionLocalOf<AiChatHeaderAction?> { null }
+
+/**
+ * Compact M3 Expressive tonal circular AI Chat entry button placed in the TopAppBar
+ * next to [ProfileAvatarButton] so it never overlaps bottom charts or cards.
+ */
+@Composable
+fun AiChatHeaderButton(
+    tab: NavTab,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp
+) {
+    val action = LocalAiChatHeaderAction.current ?: return
+    if (!action.visible) return
+    val tactile = rememberTactileFeedback()
+    val strings = LocalAppStrings.current
+    val isActiveTab = action.activeTab == tab
+
+    Box(
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(CircleAvatarShape)
+            .clickable(role = Role.Button) {
+                tactile.onClick()
+                action.onOpenAiChat()
+            }
+            .then(if (isActiveTab) Modifier.testTag("ai_chat_entry_button") else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleAvatarShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = strings.aiChatTitle,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
 
 /**
  * Circular Profile Avatar Button for Top App Bar Navigation.
