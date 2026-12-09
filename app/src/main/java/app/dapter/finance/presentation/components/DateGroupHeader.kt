@@ -5,10 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -16,22 +13,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.AppStrings
+import app.dapter.finance.ui.theme.ChipShape
 import app.dapter.finance.ui.theme.DapterTheme
-import app.dapter.finance.ui.theme.GoogleSansFlexFontFamily
 import app.dapter.finance.ui.theme.mintBadgeColor
 import app.dapter.finance.ui.theme.onMintBadgeColor
+import app.dapter.finance.ui.theme.tabularMoney
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 /**
- * Formats a date relative to today/yesterday or as full day string matching Image 2 mockup.
+ * Formats a date relative to today/yesterday or as full day string.
  * E.g. "Today, Oct 15", "Yesterday", "15 October 2026".
  */
 fun formatRelativeDateTitle(
@@ -64,10 +59,10 @@ fun formatRelativeDateTitle(
 }
 
 /**
- * Date Group Header matching Image 2 mockup:
+ * Material 3 Expressive Date Group Header:
  * - Relative day title (e.g. "Today, Oct 15", "Yesterday", "15 October 2026")
- * - Right-aligned daily net balance pill (+ / - amount in KZT)
- * - Semantic testTag: date_group_header_${dateString}
+ * - Right-aligned daily net balance pill (+ / - amount in KZT with `tnum` figures)
+ * - Semantic testTag: `date_group_header_${dayKey}` / `date_group_header_${dateTitle}`
  */
 @Composable
 fun DateGroupHeader(
@@ -110,38 +105,23 @@ fun DateGroupHeader(
         ) {
             Text(
                 text = dateTitle,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    fontFamily = GoogleSansFlexFontFamily
-                ),
+                style = MaterialTheme.typography.titleMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.testTag("date_group_header_$dateTitle")
             )
 
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = ChipShape,
                 color = pillContainerColor
             ) {
                 Text(
                     text = netPillText,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp,
-                        fontFamily = GoogleSansFlexFontFamily
-                    ),
+                    style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney(),
                     color = pillTextColor,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-            thickness = 0.8.dp
-        )
     }
 }
 

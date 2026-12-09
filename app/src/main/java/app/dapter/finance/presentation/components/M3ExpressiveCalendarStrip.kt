@@ -1,26 +1,20 @@
 ﻿package app.dapter.finance.presentation.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -34,19 +28,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.HeroCardShape
+import app.dapter.finance.ui.theme.PillShape
+import app.dapter.finance.ui.theme.tabularMoney
 import java.util.Calendar
 
 data class CalendarDayItem(
@@ -62,7 +62,7 @@ data class CalendarDayItem(
  * Inspired by modern Google Material 3 Expressive UI (Image 1, 4).
  *
  * Features:
- * - Dynamic week date strip with squircle day capsules
+ * - Dynamic week date strip with rounded day capsules
  * - Transaction dot indicator
  * - Bouncy animated active day selection
  * - Month pill badge with dropdown indicator
@@ -130,38 +130,39 @@ fun M3ExpressiveCalendarStrip(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
-    val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = HeroCardShape,
         color = surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
         ) {
             // Top Bar: Month Dropdown Pill + Week Navigator
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Month Dropdown Pill (Image 4 "Tokyo ✏️" capsule style)
+                // Month Dropdown Pill
                 Surface(
                     onClick = {
                         tactile.onClick()
                         onOpenFullCalendar?.invoke()
                     },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    shape = CardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -173,8 +174,11 @@ fun M3ExpressiveCalendarStrip(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = monthTitle,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = onSurface
+                            style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
+                            color = onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
@@ -193,11 +197,11 @@ fun M3ExpressiveCalendarStrip(
                             tactile.onClick()
                             weekOffset--
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Previous week",
+                            contentDescription = "${strings.calendar} -",
                             tint = onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -209,16 +213,24 @@ fun M3ExpressiveCalendarStrip(
                                 tactile.onClick()
                                 weekOffset = 0
                             },
-                            shape = RoundedCornerShape(12.dp),
-                            color = primaryColor.copy(alpha = 0.15f),
-                            modifier = Modifier.padding(horizontal = 2.dp)
+                            shape = ChipShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .padding(horizontal = 2.dp)
                         ) {
-                            Text(
-                                text = strings.today,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
-                                color = primaryColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = strings.today,
+                                    style = MaterialTheme.typography.labelSmallEmphasized.copy(fontSize = 10.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -227,11 +239,11 @@ fun M3ExpressiveCalendarStrip(
                             tactile.onClick()
                             weekOffset++
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Next week",
+                            contentDescription = "${strings.calendar} +",
                             tint = onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -254,18 +266,22 @@ fun M3ExpressiveCalendarStrip(
 
                     val capsuleBg by animateColorAsState(
                         targetValue = if (isSelected) primaryColor else Color.Transparent,
+                        animationSpec = ExpressiveMotionTokens.fastEffects(),
                         label = "cal_day_bg"
                     )
                     val contentColor by animateColorAsState(
                         targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else onSurface,
+                        animationSpec = ExpressiveMotionTokens.fastEffects(),
                         label = "cal_day_text"
                     )
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(18.dp))
+                            .heightIn(min = 48.dp)
+                            .clip(DapterShapes.largeIncreased)
                             .background(capsuleBg)
                             .clickable {
                                 tactile.onClick()
@@ -284,7 +300,9 @@ fun M3ExpressiveCalendarStrip(
                                 fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
                             ),
-                            color = if (isSelected) contentColor else onSurfaceVariant
+                            color = if (isSelected) contentColor else onSurfaceVariant,
+                            softWrap = false,
+                            maxLines = 1
                         )
 
                         Spacer(modifier = Modifier.height(4.dp))
@@ -292,11 +310,13 @@ fun M3ExpressiveCalendarStrip(
                         // Day number (15, 16, ...)
                         Text(
                             text = item.dayOfMonth.toString(),
-                            style = MaterialTheme.typography.titleSmall.copy(
+                            style = MaterialTheme.typography.titleSmallEmphasized.copy(
                                 fontWeight = if (isSelected || item.isToday) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 fontSize = 15.sp
-                            ),
-                            color = contentColor
+                            ).tabularMoney(),
+                            color = contentColor,
+                            softWrap = false,
+                            maxLines = 1
                         )
 
                         Spacer(modifier = Modifier.height(4.dp))
@@ -305,7 +325,7 @@ fun M3ExpressiveCalendarStrip(
                         Box(
                             modifier = Modifier
                                 .size(4.dp)
-                                .clip(CircleShape)
+                                .clip(PillShape)
                                 .background(
                                     when {
                                         isSelected -> contentColor

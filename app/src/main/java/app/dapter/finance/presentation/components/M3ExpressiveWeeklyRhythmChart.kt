@@ -1,7 +1,12 @@
 ﻿package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,16 +14,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -33,12 +38,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.CashFlowDay
 import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.HeroCardShape
+import app.dapter.finance.ui.theme.PillShape
+import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.tabularMoney
 
 /**
  * Material 3 Expressive Weekly Rhythm Chart.
@@ -84,12 +95,13 @@ fun M3ExpressiveWeeklyRhythmChart(
     val weekendRatio = 1f - weekdayRatio
 
     val primaryTeal = MaterialTheme.colorScheme.primary
-    val secondaryTeal = Color(0xFF00A887)
-    val weekendAccent = Color(0xFF2A7C6F)
-    val trackBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    val secondaryTeal = MaterialTheme.incomeColor
+    val weekendAccent = MaterialTheme.colorScheme.tertiary
+    val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
 
     BentoCard(
-        cornerSize = 28.dp,
+        shape = HeroCardShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
@@ -98,37 +110,42 @@ fun M3ExpressiveWeeklyRhythmChart(
                 .fillMaxWidth()
                 .padding(20.dp)
         ) {
-            // Title & Collapse capsule button (Image 1 style)
+            // Title & Collapse capsule button
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = strings.weeklySpendingRhythm,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = strings.weeklyRhythmDesc,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Capsule pill button: "Show chart ⌵" / "Hide chart ⌃"
+                // Capsule pill button: "Show chart" / "Hide chart"
                 Surface(
                     onClick = {
                         tactile.onClick()
                         isExpanded = !isExpanded
                     },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    shape = ChipShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -139,7 +156,9 @@ fun M3ExpressiveWeeklyRhythmChart(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (isExpanded) strings.hideChart else strings.showChart,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -147,22 +166,27 @@ fun M3ExpressiveWeeklyRhythmChart(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 1. Weekday vs Weekend Ratio Bar (Image 1 "Focus-break ratio" style)
+            // 1. Weekday vs Weekend Ratio Bar
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "${(weekdayRatio * 100).toInt()}% ${strings.weekdayVsWeekend.split(" ")[0]}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = secondaryTeal
+                        style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                        color = secondaryTeal,
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${(weekendRatio * 100).toInt()}% ${strings.weekdayVsWeekend.split(" ").lastOrNull() ?: ""}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = weekendAccent
+                        style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                        color = weekendAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -170,7 +194,7 @@ fun M3ExpressiveWeeklyRhythmChart(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(14.dp)
-                        .clip(RoundedCornerShape(7.dp))
+                        .clip(PillShape)
                 ) {
                     Box(
                         modifier = Modifier
@@ -188,7 +212,22 @@ fun M3ExpressiveWeeklyRhythmChart(
                 }
             }
 
-            AnimatedVisibility(visible = isExpanded) {
+            val expandEnter = if (animatorsEnabled) {
+                fadeIn(ExpressiveMotionTokens.fastEffects()) + expandVertically(ExpressiveMotionTokens.defaultSpatial())
+            } else {
+                EnterTransition.None
+            }
+            val expandExit = if (animatorsEnabled) {
+                fadeOut(ExpressiveMotionTokens.fastEffects()) + shrinkVertically(ExpressiveMotionTokens.fastSpatial())
+            } else {
+                ExitTransition.None
+            }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandEnter,
+                exit = expandExit
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -198,7 +237,7 @@ fun M3ExpressiveWeeklyRhythmChart(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 28.dp, end = 4.dp),
+                            .padding(start = 34.dp, end = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         listOf("10%", "30%", "50%", "70%", "90%").forEach { pct ->
@@ -207,15 +246,16 @@ fun M3ExpressiveWeeklyRhythmChart(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                ).tabularMoney(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // 7 Rows for Days (Image 1 style)
+                    // 7 Rows for Days
                     weekDays.forEachIndexed { idx, day ->
                         val dayOfWeekLabel = strings.daysOfWeekShort.getOrElse(idx % 7) { "D$idx" }
                         val isWeekend = (idx % 7) >= 5
@@ -231,11 +271,13 @@ fun M3ExpressiveWeeklyRhythmChart(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 3.dp)
+                                .heightIn(min = 48.dp)
+                                .clip(ChipShape)
                                 .clickable {
                                     tactile.onClick()
                                     selectedDayIdx = if (isSelected) null else idx
-                                },
+                                }
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Day letter (M, T, W, T, F, S, S / Дс, Сс, Ср, Бс, Жм, Сн, Жс)
@@ -246,15 +288,16 @@ fun M3ExpressiveWeeklyRhythmChart(
                                     fontSize = 11.sp
                                 ),
                                 color = if (isSelected) primaryTeal else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(26.dp)
+                                modifier = Modifier.widthIn(min = 32.dp),
+                                maxLines = 1
                             )
 
-                            // Segmented pill bar with 3 segments (Image 1 segmented bar aesthetic)
+                            // Segmented pill bar with 3 segments
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(18.dp)
-                                    .clip(RoundedCornerShape(9.dp))
+                                    .clip(PillShape)
                                     .background(trackBg)
                             ) {
                                 val s1Ratio = (ratio * 0.45f).coerceAtLeast(0.02f)
@@ -265,7 +308,7 @@ fun M3ExpressiveWeeklyRhythmChart(
                                     modifier = Modifier
                                         .weight(s1Ratio)
                                         .fillMaxHeight()
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .clip(PillShape)
                                         .background(activeColor)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
@@ -273,7 +316,7 @@ fun M3ExpressiveWeeklyRhythmChart(
                                     modifier = Modifier
                                         .weight(s2Ratio)
                                         .fillMaxHeight()
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .clip(PillShape)
                                         .background(activeColor.copy(alpha = 0.85f))
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
@@ -281,7 +324,7 @@ fun M3ExpressiveWeeklyRhythmChart(
                                     modifier = Modifier
                                         .weight(s3Ratio)
                                         .fillMaxHeight()
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .clip(PillShape)
                                         .background(activeColor.copy(alpha = 0.65f))
                                 )
                                 // Remaining empty space in track
@@ -295,22 +338,30 @@ fun M3ExpressiveWeeklyRhythmChart(
                         }
 
                         // Selected Day spending detail
-                        AnimatedVisibility(visible = isSelected) {
+                        AnimatedVisibility(
+                            visible = isSelected,
+                            enter = expandEnter,
+                            exit = expandExit
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 28.dp, top = 2.dp, bottom = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .padding(start = 34.dp, top = 2.dp, bottom = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = day.dateString,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = formatKzt(day.expense),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = primaryTeal
+                                    style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                    color = primaryTeal,
+                                    maxLines = 1
                                 )
                             }
                         }

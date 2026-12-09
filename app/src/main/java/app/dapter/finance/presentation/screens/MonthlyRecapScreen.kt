@@ -2,9 +2,7 @@ package app.dapter.finance.presentation.screens
 
 import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,8 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -40,6 +39,8 @@ import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -51,24 +52,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.core.sensor.LocalPrivacyModeEnabled
 import app.dapter.finance.domain.export.RecapImageExporter
 import app.dapter.finance.domain.export.RecapPdfExporter
-import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.recap.MonthlyRecapData
@@ -76,18 +78,27 @@ import app.dapter.finance.domain.recap.MonthlyRecapEngine
 import app.dapter.finance.domain.recap.TopCategoryRecapItem
 import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.ShareCard
 import app.dapter.finance.presentation.components.formatKzt
+import app.dapter.finance.presentation.components.maskCurrencyForPrivateMode
 import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.viewmodel.MainUiState
-import app.dapter.finance.ui.theme.DapterBlue
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
 import app.dapter.finance.ui.theme.DapterTheme
-import app.dapter.finance.ui.theme.DapterViolet
-import app.dapter.finance.ui.theme.ExpenseRose
-import app.dapter.finance.ui.theme.GoogleSansFlexFontFamily
-import app.dapter.finance.ui.theme.IncomeEmerald
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.PillShape
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.brandBlue
+import app.dapter.finance.ui.theme.expenseColor
+import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.mintBadgeColor
+import app.dapter.finance.ui.theme.onMintBadgeColor
+import app.dapter.finance.ui.theme.onPeachBadgeColor
+import app.dapter.finance.ui.theme.peachBadgeColor
+import app.dapter.finance.ui.theme.tabularMoney
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Wrapped-style 5-card Monthly Financial Recap experience with instant PNG poster & A4 PDF export.
@@ -127,14 +138,20 @@ fun MonthlyRecapScreen(
         )
     }
 
+    val globalPrivacyMode = LocalPrivacyModeEnabled.current
+    var isPrivateMode by rememberSaveable(globalPrivacyMode) { mutableStateOf(globalPrivacyMode) }
+
     MonthlyRecapContent(
         recapData = recapData,
         onBack = onBack,
         onExportPng = {
             tactile.onClick()
-            val posterBitmap = RecapImageExporter.renderRecapPosterBitmap(recapData)
-            val uri = RecapImageExporter.exportRecapBitmapToCache(context, posterBitmap, recapData.monthKey)
-            RecapImageExporter.shareRecapImage(context, uri, recapData.monthDisplayName, launchChooser = true)
+            RecapImageExporter.exportAndShare(
+                context = context,
+                recapData = recapData,
+                isPrivateMode = isPrivateMode,
+                launchChooser = true
+            )
             onShowMessage("PNG отчёт ${recapData.monthDisplayName} готов к отправке")
         },
         onExportPdf = {
@@ -143,7 +160,9 @@ fun MonthlyRecapScreen(
             RecapPdfExporter.shareRecapPdf(context, uri, recapData.monthDisplayName, launchChooser = true)
             onShowMessage("PDF отчёт ${recapData.monthDisplayName} сформирован")
         },
-        modifier = modifier
+        modifier = modifier,
+        isPrivateMode = isPrivateMode,
+        onPrivateModeChange = { isPrivateMode = it }
     )
 }
 
@@ -153,12 +172,24 @@ fun MonthlyRecapContent(
     onBack: () -> Unit,
     onExportPng: () -> Unit,
     onExportPdf: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPrivateMode: Boolean = false,
+    onPrivateModeChange: ((Boolean) -> Unit)? = null
 ) {
     val tactile = rememberTactileFeedback()
     val coroutineScope = rememberCoroutineScope()
     val pageCount = 5
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
+    var fallbackPrivateMode by rememberSaveable(isPrivateMode) { mutableStateOf(isPrivateMode) }
+    val effectivePrivateMode = if (onPrivateModeChange != null) isPrivateMode else fallbackPrivateMode
+    val togglePrivateMode: (Boolean) -> Unit = { newValue ->
+        tactile.onToggle()
+        if (onPrivateModeChange != null) {
+            onPrivateModeChange(newValue)
+        } else {
+            fallbackPrivateMode = newValue
+        }
+    }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -173,7 +204,7 @@ fun MonthlyRecapContent(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // 1. Story Progress Bar (5 segments)
+            // 1. Story Progress Bar (5 segments, each wrapped in >= 48.dp touch target)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -183,27 +214,35 @@ fun MonthlyRecapContent(
                 for (index in 0 until pageCount) {
                     val isCompletedOrCurrent = index <= pagerState.currentPage
                     val barColor by animateColorAsState(
-                        targetValue = if (isCompletedOrCurrent) DapterBlue else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        targetValue = if (isCompletedOrCurrent) MaterialTheme.brandBlue else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        animationSpec = ExpressiveMotionTokens.effectsTween(220),
                         label = "storySegmentColor_$index"
                     )
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(barColor)
+                            .height(48.dp)
+                            .clip(ChipShape)
                             .clickable {
                                 tactile.onToggle()
                                 coroutineScope.launch {
                                     pagerState.animateScrollToPage(index)
                                 }
-                            }
-                    )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(barColor)
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // 2. Top Header Row
             Row(
@@ -213,38 +252,37 @@ fun MonthlyRecapContent(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(DapterBlue.copy(alpha = 0.14f)),
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = DapterBlue,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                     Column {
                         Text(
                             text = "DAPTER WRAPPED",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 1.1.sp
                             ),
-                            color = DapterBlue
+                            color = MaterialTheme.brandBlue
                         )
                         Text(
                             text = recapData.monthDisplayName,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = GoogleSansFlexFontFamily
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -255,7 +293,7 @@ fun MonthlyRecapContent(
                         onBack()
                     },
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .testTag("recap_close_btn")
@@ -268,7 +306,54 @@ fun MonthlyRecapContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Private Mode Toggle ("Скрыть суммы")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val toggleContainerColor by animateColorAsState(
+                    targetValue = if (effectivePrivateMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    animationSpec = ExpressiveMotionTokens.effectsTween(200),
+                    label = "privateModeBg"
+                )
+                Surface(
+                    shape = PillShape,
+                    color = toggleContainerColor,
+                    border = if (effectivePrivateMode) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(PillShape)
+                        .toggleable(
+                            value = effectivePrivateMode,
+                            role = Role.Switch,
+                            onValueChange = togglePrivateMode
+                        )
+                        .testTag("recap_private_mode_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (effectivePrivateMode) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = null,
+                            tint = if (effectivePrivateMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Скрыть суммы",
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = if (effectivePrivateMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             // 3. 5-Card Wrapped Story Carousel
             HorizontalPager(
@@ -285,11 +370,11 @@ fun MonthlyRecapContent(
                         .padding(horizontal = 2.dp)
                 ) {
                     when (page) {
-                        0 -> NetBalanceHeroSlide(recapData)
-                        1 -> IncomeHighlightsSlide(recapData)
-                        2 -> SpendingBreakdownSlide(recapData)
-                        3 -> TopCategoriesSlide(recapData)
-                        4 -> ShareablePosterSlide(recapData)
+                        0 -> NetBalanceHeroSlide(recapData, effectivePrivateMode)
+                        1 -> IncomeHighlightsSlide(recapData, effectivePrivateMode)
+                        2 -> SpendingBreakdownSlide(recapData, effectivePrivateMode)
+                        3 -> TopCategoriesSlide(recapData, effectivePrivateMode)
+                        4 -> ShareablePosterSlide(recapData, effectivePrivateMode)
                     }
                 }
             }
@@ -309,7 +394,8 @@ fun MonthlyRecapContent(
                         coroutineScope.launch {
                             pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
                         }
-                    }
+                    },
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -319,7 +405,7 @@ fun MonthlyRecapContent(
 
                 Text(
                     text = "${pagerState.currentPage + 1} / $pageCount",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -330,7 +416,8 @@ fun MonthlyRecapContent(
                         coroutineScope.launch {
                             pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(pageCount - 1))
                         }
-                    }
+                    },
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -348,37 +435,41 @@ fun MonthlyRecapContent(
             ) {
                 OutlinedButton(
                     onClick = onExportPdf,
-                    shape = RoundedCornerShape(16.dp),
+                    shapes = ButtonDefaults.shapes(),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     contentPadding = PaddingValues(vertical = 14.dp, horizontal = 12.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("recap_export_pdf_btn")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Description,
                         contentDescription = null,
-                        tint = DapterBlue,
+                        tint = MaterialTheme.brandBlue,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "PDF Отчёт",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Button(
                     onClick = onExportPng,
-                    shape = RoundedCornerShape(16.dp),
+                    shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = DapterBlue,
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     contentPadding = PaddingValues(vertical = 14.dp, horizontal = 12.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("recap_share_png_btn")
                 ) {
                     Icon(
@@ -389,7 +480,9 @@ fun MonthlyRecapContent(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Recap PNG",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -398,9 +491,16 @@ fun MonthlyRecapContent(
 }
 
 @Composable
-private fun NetBalanceHeroSlide(recapData: MonthlyRecapData) {
+private fun NetBalanceHeroSlide(
+    recapData: MonthlyRecapData,
+    isPrivateMode: Boolean
+) {
     val isPositive = recapData.netBalance >= 0.0
     val sign = if (isPositive) "+" else "-"
+    val netBalanceDisplay = maskCurrencyForPrivateMode(
+        "$sign${formatKzt(kotlin.math.abs(recapData.netBalance))}",
+        isPrivateMode
+    )
 
     BentoCard(
         modifier = Modifier
@@ -415,16 +515,15 @@ private fun NetBalanceHeroSlide(recapData: MonthlyRecapData) {
         ) {
             Column {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = DapterBlue.copy(alpha = 0.14f)
+                    shape = SubCardShape,
+                    color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
                         text = "ИТОГИ МЕСЯЦА • КАРТОЧКА 1/5",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 0.8.sp
                         ),
-                        color = DapterBlue,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
@@ -433,25 +532,22 @@ private fun NetBalanceHeroSlide(recapData: MonthlyRecapData) {
 
                 Text(
                     text = "Чистый баланс за ${recapData.monthDisplayName}",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "$sign${formatKzt(kotlin.math.abs(recapData.netBalance))}",
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = GoogleSansFlexFontFamily
-                    ),
-                    color = if (isPositive) IncomeEmerald else ExpenseRose
+                    text = netBalanceDisplay,
+                    style = MaterialTheme.typography.displaySmallEmphasized.tabularMoney(),
+                    color = if (isPositive) MaterialTheme.incomeColor else MaterialTheme.expenseColor
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CardShape,
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Row(
@@ -467,7 +563,7 @@ private fun NetBalanceHeroSlide(recapData: MonthlyRecapData) {
                         )
                         Text(
                             text = String.format(Locale.US, "Норма сбережений: %.1f%%", recapData.savingsRate),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney(),
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
@@ -481,7 +577,7 @@ private fun NetBalanceHeroSlide(recapData: MonthlyRecapData) {
                 )
                 SummaryStatRow(
                     label = "Средний расход в день",
-                    value = formatKzt(recapData.dailyAverageSpending)
+                    value = maskCurrencyForPrivateMode(formatKzt(recapData.dailyAverageSpending), isPrivateMode)
                 )
             }
         }
@@ -489,7 +585,10 @@ private fun NetBalanceHeroSlide(recapData: MonthlyRecapData) {
 }
 
 @Composable
-private fun IncomeHighlightsSlide(recapData: MonthlyRecapData) {
+private fun IncomeHighlightsSlide(
+    recapData: MonthlyRecapData,
+    isPrivateMode: Boolean
+) {
     BentoCard(
         modifier = Modifier
             .fillMaxSize()
@@ -503,8 +602,8 @@ private fun IncomeHighlightsSlide(recapData: MonthlyRecapData) {
         ) {
             Column {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = IncomeEmerald.copy(alpha = 0.15f)
+                    shape = SubCardShape,
+                    color = MaterialTheme.mintBadgeColor
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -514,13 +613,13 @@ private fun IncomeHighlightsSlide(recapData: MonthlyRecapData) {
                         Icon(
                             imageVector = Icons.Default.TrendingUp,
                             contentDescription = null,
-                            tint = IncomeEmerald,
+                            tint = MaterialTheme.onMintBadgeColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "ДОХОДЫ И СБЕРЕЖЕНИЯ • 2/5",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = IncomeEmerald
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            color = MaterialTheme.onMintBadgeColor
                         )
                     }
                 }
@@ -536,19 +635,16 @@ private fun IncomeHighlightsSlide(recapData: MonthlyRecapData) {
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "+${formatKzt(recapData.totalIncome)}",
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = GoogleSansFlexFontFamily
-                    ),
-                    color = IncomeEmerald
+                    text = maskCurrencyForPrivateMode("+${formatKzt(recapData.totalIncome)}", isPrivateMode),
+                    style = MaterialTheme.typography.displaySmallEmphasized.tabularMoney(),
+                    color = MaterialTheme.incomeColor
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
                     text = "Доля сохранённого дохода",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -556,12 +652,12 @@ private fun IncomeHighlightsSlide(recapData: MonthlyRecapData) {
                 val normalizedSavings = (recapData.savingsRate.toFloat() / 100f).coerceIn(0f, 1f)
                 val animatedProgress by animateFloatAsState(
                     targetValue = normalizedSavings,
-                    animationSpec = tween(500, easing = FastOutSlowInEasing),
+                    animationSpec = ExpressiveMotionTokens.effectsTween(500),
                     label = "savingsProgress"
                 )
                 LinearProgressIndicator(
                     progress = { animatedProgress },
-                    color = DapterBlue,
+                    color = MaterialTheme.brandBlue,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -571,21 +667,24 @@ private fun IncomeHighlightsSlide(recapData: MonthlyRecapData) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = String.format(Locale.US, "%.1f%% от всех поступлений сохранено", recapData.savingsRate),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tabularMoney(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             SummaryStatRow(
                 label = "Чистый остаток",
-                value = formatKzt(recapData.netBalance)
+                value = maskCurrencyForPrivateMode(formatKzt(recapData.netBalance), isPrivateMode)
             )
         }
     }
 }
 
 @Composable
-private fun SpendingBreakdownSlide(recapData: MonthlyRecapData) {
+private fun SpendingBreakdownSlide(
+    recapData: MonthlyRecapData,
+    isPrivateMode: Boolean
+) {
     BentoCard(
         modifier = Modifier
             .fillMaxSize()
@@ -599,8 +698,8 @@ private fun SpendingBreakdownSlide(recapData: MonthlyRecapData) {
         ) {
             Column {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ExpenseRose.copy(alpha = 0.15f)
+                    shape = SubCardShape,
+                    color = MaterialTheme.peachBadgeColor
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -610,13 +709,13 @@ private fun SpendingBreakdownSlide(recapData: MonthlyRecapData) {
                         Icon(
                             imageVector = Icons.Default.TrendingDown,
                             contentDescription = null,
-                            tint = ExpenseRose,
+                            tint = MaterialTheme.onPeachBadgeColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = " СТРУКТУРА РАСХОДОВ • 3/5",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = ExpenseRose
+                            text = "СТРУКТУРА РАСХОДОВ • 3/5",
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            color = MaterialTheme.onPeachBadgeColor
                         )
                     }
                 }
@@ -632,21 +731,17 @@ private fun SpendingBreakdownSlide(recapData: MonthlyRecapData) {
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "-${formatKzt(recapData.totalExpenses)}",
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = GoogleSansFlexFontFamily
-                    ),
-                    color = ExpenseRose
+                    text = maskCurrencyForPrivateMode("-${formatKzt(recapData.totalExpenses)}", isPrivateMode),
+                    style = MaterialTheme.typography.displaySmallEmphasized.tabularMoney(),
+                    color = MaterialTheme.expenseColor
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))
 
                 recapData.largestExpense?.let { largest ->
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = CardShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -657,28 +752,26 @@ private fun SpendingBreakdownSlide(recapData: MonthlyRecapData) {
                                 Icon(
                                     imageVector = Icons.Default.ShoppingBag,
                                     contentDescription = null,
-                                    tint = DapterBlue,
+                                    tint = MaterialTheme.brandBlue,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = "Крупнейшая покупка месяца",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = DapterBlue
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
+                                    color = MaterialTheme.brandBlue
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = largest.merchant.ifBlank { "Расход" },
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = formatKzt(largest.amount),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = ExpenseRose
-                                )
+                                text = maskCurrencyForPrivateMode(formatKzt(largest.amount), isPrivateMode),
+                                style = MaterialTheme.typography.titleLargeEmphasized.tabularMoney(),
+                                color = MaterialTheme.expenseColor
                             )
                         }
                     }
@@ -687,14 +780,17 @@ private fun SpendingBreakdownSlide(recapData: MonthlyRecapData) {
 
             SummaryStatRow(
                 label = "Средний чек в день",
-                value = formatKzt(recapData.dailyAverageSpending)
+                value = maskCurrencyForPrivateMode(formatKzt(recapData.dailyAverageSpending), isPrivateMode)
             )
         }
     }
 }
 
 @Composable
-private fun TopCategoriesSlide(recapData: MonthlyRecapData) {
+private fun TopCategoriesSlide(
+    recapData: MonthlyRecapData,
+    isPrivateMode: Boolean
+) {
     BentoCard(
         modifier = Modifier
             .fillMaxSize()
@@ -707,20 +803,20 @@ private fun TopCategoriesSlide(recapData: MonthlyRecapData) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = DapterBlue.copy(alpha = 0.14f)
+                shape = SubCardShape,
+                color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Text(
                     text = "ТОП КАТЕГОРИЙ • 4/5",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = DapterBlue,
+                    style = MaterialTheme.typography.labelSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
 
             Text(
                 text = "Куда уходили деньги",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
@@ -742,10 +838,10 @@ private fun TopCategoriesSlide(recapData: MonthlyRecapData) {
                 recapData.topCategories.forEachIndexed { index, item ->
                     val catColor = CategoryVisualRegistry.getColor(item.colorHex)
                     val catIcon = CategoryVisualRegistry.getIcon(item.iconName)
+                    val maskedAmount = maskCurrencyForPrivateMode(formatKzt(item.amount), isPrivateMode)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CardShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
@@ -763,7 +859,8 @@ private fun TopCategoriesSlide(recapData: MonthlyRecapData) {
                                         modifier = Modifier
                                             .size(34.dp)
                                             .clip(CircleShape)
-                                            .background(catColor.copy(alpha = 0.16f)),
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                                            .border(1.5.dp, catColor, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -775,16 +872,18 @@ private fun TopCategoriesSlide(recapData: MonthlyRecapData) {
                                     }
                                     Text(
                                         text = "#${index + 1} ${item.categoryName}",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.bodyMediumEmphasized,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
+                                Spacer(modifier = Modifier.width(8.dp))
+
                                 Text(
-                                    text = "${formatKzt(item.amount)} (${String.format(Locale.US, "%.1f%%", item.percentageOfTotal)})",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    text = "$maskedAmount (${String.format(Locale.US, "%.1f%%", item.percentageOfTotal)})",
+                                    style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney(),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -809,13 +908,10 @@ private fun TopCategoriesSlide(recapData: MonthlyRecapData) {
 }
 
 @Composable
-private fun ShareablePosterSlide(recapData: MonthlyRecapData) {
-    val posterGradient = remember {
-        Brush.linearGradient(
-            colors = listOf(DapterBlue, DapterViolet)
-        )
-    }
-
+private fun ShareablePosterSlide(
+    recapData: MonthlyRecapData,
+    isPrivateMode: Boolean
+) {
     BentoCard(
         modifier = Modifier
             .fillMaxSize()
@@ -827,101 +923,12 @@ private fun ShareablePosterSlide(recapData: MonthlyRecapData) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(posterGradient)
-                        .padding(18.dp)
-                ) {
-                    Column {
-                        Text(
-                            text = "DAPTER WRAPPED • ${recapData.monthDisplayName.uppercase(Locale.US)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.sp
-                            ),
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val sign = if (recapData.netBalance >= 0) "+" else "-"
-                        Text(
-                            text = "$sign${formatKzt(kotlin.math.abs(recapData.netBalance))}",
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontFamily = GoogleSansFlexFontFamily
-                            ),
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = String.format(Locale.US, "Норма сбережений: %.1f%%", recapData.savingsRate),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White.copy(alpha = 0.92f)
-                        )
-                    }
-                }
+            ShareCard(
+                recapData = recapData,
+                isPrivateMode = isPrivateMode
+            )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "Доходы",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "+${formatKzt(recapData.totalIncome)}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = IncomeEmerald
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "Расходы",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "-${formatKzt(recapData.totalExpenses)}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = ExpenseRose
-                            )
-                        }
-                    }
-                }
-
-                if (recapData.topCategories.isNotEmpty()) {
-                    Text(
-                        text = "Топ категорий месяца",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    recapData.topCategories.take(3).forEachIndexed { idx, cat ->
-                        SummaryStatRow(
-                            label = "#${idx + 1} ${cat.categoryName}",
-                            value = "${formatKzt(cat.amount)} (${cat.percentageOfTotal.roundToInt()}%)"
-                        )
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
                 text = "Нажмите «Recap PNG» или «PDF Отчёт» ниже, чтобы поделиться карточкой итогов месяца.",
@@ -940,7 +947,7 @@ private fun SummaryStatRow(
     value: String
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = CardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -954,11 +961,12 @@ private fun SummaryStatRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney(),
                 color = MaterialTheme.colorScheme.onSurface
             )
         }

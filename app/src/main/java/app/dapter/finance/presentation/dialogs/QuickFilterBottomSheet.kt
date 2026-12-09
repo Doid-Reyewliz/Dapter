@@ -1,11 +1,8 @@
 package app.dapter.finance.presentation.dialogs
 
 import android.content.res.Configuration
-import androidx.compose.ui.tooling.preview.Preview
-import app.dapter.finance.ui.theme.DapterTheme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,16 +11,19 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -42,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -53,11 +55,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Subcategory
@@ -68,19 +71,14 @@ import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.presentation.viewmodel.DateRangeFilter
 import app.dapter.finance.presentation.viewmodel.QuickFilterSection
 import app.dapter.finance.ui.theme.BottomSheetShape
+import app.dapter.finance.ui.theme.CardShape
 import app.dapter.finance.ui.theme.ChipShape
-import app.dapter.finance.ui.theme.GoogleSansFlexFontFamily
+import app.dapter.finance.ui.theme.DapterTheme
+import app.dapter.finance.ui.theme.PillShape
 
 /**
  * Material 3 Expressive FAB Menu that pops up above the contextual filter button
  * on the Transactions screen (`NavTab.TRANSACTIONS`).
- *
- * Displays 5 rounded pill items aligned to the end:
- * 1. Category Filter (`fab_menu_item_category`)
- * 2. Search (`fab_menu_item_search`)
- * 3. Date Selection (`fab_menu_item_date`)
- * 4. Account Filter (`fab_menu_item_account`)
- * 5. Auto-categorization (`fab_menu_item_autocategorize`)
  */
 @Composable
 fun TransactionsFilterFabMenu(
@@ -210,20 +208,16 @@ private fun FilterFabMenuPillItem(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
+        shape = PillShape,
         color = containerColor,
         contentColor = contentColor,
         tonalElevation = 6.dp,
         shadowElevation = 8.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isActive) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            }
-        ),
-        modifier = Modifier.testTag(testTag)
+        border = if (isActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .widthIn(max = 320.dp)
+            .testTag(testTag)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
@@ -238,13 +232,10 @@ private fun FilterFabMenuPillItem(
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontFamily = GoogleSansFlexFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp
-                ),
+                style = MaterialTheme.typography.labelLargeEmphasized,
                 color = contentColor,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -252,8 +243,6 @@ private fun FilterFabMenuPillItem(
 
 /**
  * Quick Filter Popup / Bottom Sheet triggered by contextual action button or FAB menu on Transactions tab.
- * Supports viewing all filter sections (`QuickFilterSection.ALL`) or focusing on a specific section
- * (`CATEGORY`, `SEARCH`, `DATE`, `ACCOUNT`) selected from `TransactionsFilterFabMenu`.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -325,15 +314,19 @@ fun QuickFilterBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = true),
         shape = BottomSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { DapterSheetDragHandle() },
         modifier = Modifier.testTag("quick_filter_bottom_sheet")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
             // Header
@@ -342,7 +335,10 @@ fun QuickFilterBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = headerIcon,
                         contentDescription = null,
@@ -352,8 +348,10 @@ fun QuickFilterBottomSheet(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = sheetTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (activeFilterCount > 0) {
                         Spacer(modifier = Modifier.width(8.dp))
@@ -377,11 +375,13 @@ fun QuickFilterBottomSheet(
                                 onSelectCategory(null)
                                 onSelectSubcategory(null)
                                 onSelectDateRange(DateRangeFilter.THIS_MONTH)
-                            }
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Text(
                                 text = "Reset",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelMediumEmphasized,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -390,7 +390,8 @@ fun QuickFilterBottomSheet(
                         onClick = {
                             tactile.onClick()
                             onDismiss()
-                        }
+                        },
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -418,18 +419,21 @@ fun QuickFilterBottomSheet(
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
+                            IconButton(
+                                onClick = { onSearchChange("") },
+                                modifier = Modifier.size(48.dp)
+                            ) {
                                 Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear")
                             }
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CardShape,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -446,7 +450,7 @@ fun QuickFilterBottomSheet(
                 if (focusedSection == QuickFilterSection.ALL) {
                     Text(
                         text = "Date Range",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -473,12 +477,20 @@ fun QuickFilterBottomSheet(
                                 tactile.onToggle()
                                 onSelectDateRange(filter)
                             },
-                            label = { Text(label, fontSize = 13.sp) },
+                            label = {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             shape = ChipShape,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
@@ -496,9 +508,11 @@ fun QuickFilterBottomSheet(
                             onDismiss()
                             onOpenCustomDateRange()
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .testTag("quick_filter_custom_date_btn")
                     ) {
                         Icon(
@@ -509,7 +523,9 @@ fun QuickFilterBottomSheet(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = customRangeLabel,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -524,7 +540,7 @@ fun QuickFilterBottomSheet(
                 if (focusedSection == QuickFilterSection.ALL) {
                     Text(
                         text = "Account",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -542,12 +558,13 @@ fun QuickFilterBottomSheet(
                             tactile.onToggle()
                             onSelectAccount(null)
                         },
-                        label = { Text(allLabel, fontSize = 13.sp) },
+                        label = { Text(allLabel, style = MaterialTheme.typography.labelMedium) },
                         shape = ChipShape,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     accounts.forEach { account ->
                         val isSelected = selectedAccountId == account.id
@@ -557,12 +574,21 @@ fun QuickFilterBottomSheet(
                                 tactile.onToggle()
                                 onSelectAccount(if (isSelected) null else account.id)
                             },
-                            label = { Text(account.name, fontSize = 13.sp) },
+                            label = {
+                                Text(
+                                    text = account.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 200.dp)
+                                )
+                            },
                             shape = ChipShape,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
@@ -577,7 +603,7 @@ fun QuickFilterBottomSheet(
                 if (focusedSection == QuickFilterSection.ALL) {
                     Text(
                         text = "Category",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -595,12 +621,13 @@ fun QuickFilterBottomSheet(
                                 tactile.onToggle()
                                 onSelectCategory(null)
                             },
-                            label = { Text(allLabel, fontSize = 13.sp) },
+                            label = { Text(allLabel, style = MaterialTheme.typography.labelMedium) },
                             shape = ChipShape,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                         categories.forEach { category ->
                             val isSelected = selectedCategoryId == category.id
@@ -613,27 +640,36 @@ fun QuickFilterBottomSheet(
                                     onSelectCategory(if (isSelected) null else category.id)
                                 },
                                 leadingIcon = {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = catColor.copy(alpha = 0.2f),
-                                        modifier = Modifier.size(22.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = catIcon,
-                                                contentDescription = null,
-                                                tint = catColor,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = catIcon,
+                                            contentDescription = null,
+                                            tint = catColor,
+                                            modifier = Modifier.size(13.dp)
+                                        )
                                     }
                                 },
-                                label = { Text(category.name, fontSize = 13.sp) },
+                                label = {
+                                    Text(
+                                        text = category.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 200.dp)
+                                    )
+                                },
                                 shape = ChipShape,
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = catColor.copy(alpha = 0.22f),
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSurface
-                                )
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -659,12 +695,13 @@ fun QuickFilterBottomSheet(
                                             tactile.onToggle()
                                             onSelectCategory(null)
                                         },
-                                        label = { Text(allLabel, fontSize = 13.sp) },
+                                        label = { Text(allLabel, style = MaterialTheme.typography.labelMedium) },
                                         shape = ChipShape,
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
+                                        ),
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     )
                                 } else {
                                     val isSelected = selectedCategoryId == category.id
@@ -674,12 +711,21 @@ fun QuickFilterBottomSheet(
                                             tactile.onToggle()
                                             onSelectCategory(if (isSelected) null else category.id)
                                         },
-                                        label = { Text(category.name, fontSize = 13.sp) },
+                                        label = {
+                                            Text(
+                                                text = category.name,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 200.dp)
+                                            )
+                                        },
                                         shape = ChipShape,
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
+                                        ),
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     )
                                 }
                             }
@@ -697,12 +743,13 @@ fun QuickFilterBottomSheet(
                                                 tactile.onToggle()
                                                 onSelectCategory(null)
                                             },
-                                            label = { Text(allLabel, fontSize = 13.sp) },
+                                            label = { Text(allLabel, style = MaterialTheme.typography.labelMedium) },
                                             shape = ChipShape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
+                                            ),
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         )
                                     } else {
                                         val isSelected = selectedCategoryId == category.id
@@ -712,12 +759,21 @@ fun QuickFilterBottomSheet(
                                                 tactile.onToggle()
                                                 onSelectCategory(if (isSelected) null else category.id)
                                             },
-                                            label = { Text(category.name, fontSize = 13.sp) },
+                                            label = {
+                                                Text(
+                                                    text = category.name,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.widthIn(max = 200.dp)
+                                                )
+                                            },
                                             shape = ChipShape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
+                                            ),
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         )
                                     }
                                 }
@@ -754,8 +810,9 @@ fun QuickFilterBottomSheet(
                                             tactile.onToggle()
                                             onSelectSubcategory(null)
                                         },
-                                        label = { Text(allLabel, fontSize = 12.sp) },
-                                        shape = ChipShape
+                                        label = { Text(allLabel, style = MaterialTheme.typography.labelSmall) },
+                                        shape = ChipShape,
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     )
                                 } else {
                                     val isSubSelected = selectedSubcategoryId == sub.id
@@ -765,8 +822,17 @@ fun QuickFilterBottomSheet(
                                             tactile.onToggle()
                                             onSelectSubcategory(if (isSubSelected) null else sub.id)
                                         },
-                                        label = { Text(sub.name, fontSize = 12.sp) },
-                                        shape = ChipShape
+                                        label = {
+                                            Text(
+                                                text = sub.name,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 200.dp)
+                                            )
+                                        },
+                                        shape = ChipShape,
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     )
                                 }
                             }
@@ -784,8 +850,9 @@ fun QuickFilterBottomSheet(
                                                 tactile.onToggle()
                                                 onSelectSubcategory(null)
                                             },
-                                            label = { Text(allLabel, fontSize = 12.sp) },
-                                            shape = ChipShape
+                                            label = { Text(allLabel, style = MaterialTheme.typography.labelSmall) },
+                                            shape = ChipShape,
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         )
                                     } else {
                                         val isSubSelected = selectedSubcategoryId == sub.id
@@ -795,8 +862,17 @@ fun QuickFilterBottomSheet(
                                                 tactile.onToggle()
                                                 onSelectSubcategory(if (isSubSelected) null else sub.id)
                                             },
-                                            label = { Text(sub.name, fontSize = 12.sp) },
-                                            shape = ChipShape
+                                            label = {
+                                                Text(
+                                                    text = sub.name,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.widthIn(max = 200.dp)
+                                                )
+                                            },
+                                            shape = ChipShape,
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         )
                                     }
                                 }

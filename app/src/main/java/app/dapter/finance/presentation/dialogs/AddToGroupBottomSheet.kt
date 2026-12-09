@@ -1,5 +1,6 @@
 ﻿package app.dapter.finance.presentation.dialogs
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -8,9 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,7 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Layers
@@ -32,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -46,9 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
@@ -59,8 +62,11 @@ import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.formatKzt
 import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.localization.LocalAppStrings
-import app.dapter.finance.ui.theme.ExpenseRose
-import app.dapter.finance.ui.theme.IncomeEmerald
+import app.dapter.finance.ui.theme.BottomSheetShape
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.tabularMoney
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -129,13 +135,16 @@ fun AddToGroupBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = true),
+        shape = BottomSheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { DapterSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
             // Header
@@ -146,15 +155,15 @@ fun AddToGroupBottomSheet(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(48.dp)
+                        .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Layers,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -162,9 +171,10 @@ fun AddToGroupBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Группировка с «${targetParent.merchant.ifBlank { "Основной" }}»",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Выберите кэшбэк, возврат или связанные траты",
@@ -190,12 +200,15 @@ fun AddToGroupBottomSheet(
                 },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.size(48.dp)
+                        ) {
                             Icon(Icons.Default.Clear, contentDescription = "Clear")
                         }
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = CardShape,
                 colors = OutlinedTextFieldDefaults.colors(
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -219,8 +232,9 @@ fun AddToGroupBottomSheet(
                         tactile.onToggle()
                         selectedFilter = CandidateTypeFilter.ALL
                     },
-                    label = { Text("Все") },
-                    shape = RoundedCornerShape(12.dp)
+                    label = { Text("Все", maxLines = 1) },
+                    shape = ChipShape,
+                    modifier = Modifier.heightIn(min = 48.dp)
                 )
                 FilterChip(
                     selected = selectedFilter == CandidateTypeFilter.REFUNDS_AND_INCOME,
@@ -228,8 +242,9 @@ fun AddToGroupBottomSheet(
                         tactile.onToggle()
                         selectedFilter = CandidateTypeFilter.REFUNDS_AND_INCOME
                     },
-                    label = { Text("Возвраты и кэшбэк") },
-                    shape = RoundedCornerShape(12.dp)
+                    label = { Text("Возвраты и кэшбэк", maxLines = 1) },
+                    shape = ChipShape,
+                    modifier = Modifier.heightIn(min = 48.dp)
                 )
                 FilterChip(
                     selected = selectedFilter == CandidateTypeFilter.EXPENSES,
@@ -237,8 +252,9 @@ fun AddToGroupBottomSheet(
                         tactile.onToggle()
                         selectedFilter = CandidateTypeFilter.EXPENSES
                     },
-                    label = { Text("Расходы") },
-                    shape = RoundedCornerShape(12.dp)
+                    label = { Text("Расходы", maxLines = 1) },
+                    shape = ChipShape,
+                    modifier = Modifier.heightIn(min = 48.dp)
                 )
             }
 
@@ -255,7 +271,7 @@ fun AddToGroupBottomSheet(
                     Text(
                         text = "Подходящих транзакций не найдено",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else {
@@ -273,11 +289,12 @@ fun AddToGroupBottomSheet(
                         val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
 
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isChecked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                            else MaterialTheme.colorScheme.surfaceContainer,
+                            shape = CardShape,
+                            color = if (isChecked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                            border = if (isChecked) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clickable {
                                     tactile.onToggle()
                                     selectedChildIds = if (isChecked) selectedChildIds - tx.id else selectedChildIds + tx.id
@@ -291,17 +308,14 @@ fun AddToGroupBottomSheet(
                             ) {
                                 Checkbox(
                                     checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        tactile.onToggle()
-                                        selectedChildIds = if (checked) selectedChildIds + tx.id else selectedChildIds - tx.id
-                                    }
+                                    onCheckedChange = null
                                 )
 
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(catColor.copy(alpha = 0.16f)),
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -317,14 +331,17 @@ fun AddToGroupBottomSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = tx.merchant.ifBlank { category?.name ?: "Транзакция" },
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
+                                        style = MaterialTheme.typography.bodyMediumEmphasized,
+                                        color = if (isChecked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${timeFormat.format(Date(tx.timestamp))} • ${account?.name ?: ""}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isChecked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
@@ -336,13 +353,13 @@ fun AddToGroupBottomSheet(
                                     TransactionType.TRANSFER -> ""
                                 }
                                 val amountColor = when (tx.type) {
-                                    TransactionType.EXPENSE -> ExpenseRose
-                                    TransactionType.INCOME -> IncomeEmerald
+                                    TransactionType.EXPENSE -> if (isChecked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    TransactionType.INCOME -> MaterialTheme.incomeColor
                                     TransactionType.TRANSFER -> MaterialTheme.colorScheme.primary
                                 }
                                 Text(
                                     text = "$amountSign${formatKzt(tx.amount)}",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.bodyMediumEmphasized.tabularMoney(),
                                     color = amountColor
                                 )
                             }
@@ -357,7 +374,7 @@ fun AddToGroupBottomSheet(
             if (selectedChildIds.isNotEmpty()) {
                 BentoCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerSize = 14.dp,
+                    shape = CardShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     Row(
@@ -367,10 +384,10 @@ fun AddToGroupBottomSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Чистый итог (${selectedChildIds.size + 1} в группе):",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelSmallEmphasized,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             val displayNet = kotlin.math.abs(netAmount)
@@ -379,8 +396,12 @@ fun AddToGroupBottomSheet(
                             } else "+"
                             Text(
                                 text = "$sign${formatKzt(displayNet)}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (targetParent.type == TransactionType.EXPENSE) ExpenseRose else IncomeEmerald
+                                style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                                color = if (targetParent.type == TransactionType.EXPENSE) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.incomeColor
+                                }
                             )
                         }
 
@@ -389,10 +410,11 @@ fun AddToGroupBottomSheet(
                                 tactile.onToggle()
                                 onConfirmGroup(targetParent, selectedChildTxs)
                             },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
-                            Text("Сгруппировать")
+                            Text("Сгруппировать", style = MaterialTheme.typography.labelLargeEmphasized)
                         }
                     }
                 }
@@ -401,8 +423,15 @@ fun AddToGroupBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Отмена")
+                    TextButton(
+                        onClick = {
+                            tactile.onClick()
+                            onDismiss()
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text("Отмена", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

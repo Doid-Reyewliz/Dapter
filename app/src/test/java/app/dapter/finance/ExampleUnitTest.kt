@@ -1,10 +1,19 @@
 ﻿package app.dapter.finance
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.viewmodel.MainUiState
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.HeaderTypographyConfig
+import app.dapter.finance.ui.theme.M3ExpressiveShapes
+import app.dapter.finance.ui.theme.Typography
+import app.dapter.finance.ui.theme.createAppTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,19 +64,14 @@ class ExampleUnitTest {
     fun testSixMonthComparisonStructure() {
         val state = MainUiState()
         val sixMonths = state.sixMonthComparison
-        
-        // Must contain exactly 6 months of trends
-        assertEquals(6, sixMonths.size)
 
-        // The last item must be marked as the current month
+        assertEquals(6, sixMonths.size)
         assertTrue(sixMonths.last().isCurrentMonth)
 
-        // Preceding 5 items must NOT be current month
         for (i in 0 until 5) {
             assertFalse(sixMonths[i].isCurrentMonth)
         }
 
-        // Each item must have a valid non-empty month label (e.g. "Jan", "Feb", "Sep")
         sixMonths.forEach { item ->
             assertTrue(item.monthLabel.isNotBlank())
             assertTrue(item.monthKey.matches(Regex("\\d{4}-\\d{2}")))
@@ -76,22 +80,43 @@ class ExampleUnitTest {
 
     @Test
     fun testM3ExpressiveShapes() {
-        // Verify official M3 shape scale and component shapes
-        org.junit.Assert.assertNotNull(app.dapter.finance.ui.theme.M3ExpressiveShapes.None)
-        org.junit.Assert.assertNotNull(app.dapter.finance.ui.theme.M3ExpressiveShapes.ExtraSmall)
-        org.junit.Assert.assertNotNull(app.dapter.finance.ui.theme.M3ExpressiveShapes.Small)
-        org.junit.Assert.assertNotNull(app.dapter.finance.ui.theme.M3ExpressiveShapes.Medium)
-        org.junit.Assert.assertNotNull(app.dapter.finance.ui.theme.M3ExpressiveShapes.Large)
-        org.junit.Assert.assertNotNull(app.dapter.finance.ui.theme.M3ExpressiveShapes.ExtraLarge)
-        org.junit.Assert.assertNotNull(app.dapter.finance.ui.theme.M3ExpressiveShapes.Full)
-        org.junit.Assert.assertNotNull(app.dapter.finance.ui.theme.M3ExpressiveShapes.BentoCard)
-        org.junit.Assert.assertNotNull(app.dapter.finance.ui.theme.M3ExpressiveShapes.HeroCard)
+        // Verify 8-token DapterShapes scale
+        assertEquals(RoundedCornerShape(4.dp), DapterShapes.extraSmall)
+        assertEquals(RoundedCornerShape(8.dp), DapterShapes.small)
+        assertEquals(RoundedCornerShape(12.dp), DapterShapes.medium)
+        assertEquals(RoundedCornerShape(16.dp), DapterShapes.large)
+        assertEquals(RoundedCornerShape(20.dp), DapterShapes.largeIncreased)
+        assertEquals(RoundedCornerShape(28.dp), DapterShapes.extraLarge)
+        assertEquals(RoundedCornerShape(32.dp), DapterShapes.extraLargeIncreased)
+        assertEquals(RoundedCornerShape(48.dp), DapterShapes.extraExtraLarge)
+
+        // Verify M3ExpressiveShapes scale + MaterialShapes-backed polygons
+        assertNotNull(M3ExpressiveShapes.None)
+        assertNotNull(M3ExpressiveShapes.ExtraSmall)
+        assertNotNull(M3ExpressiveShapes.Small)
+        assertNotNull(M3ExpressiveShapes.Medium)
+        assertNotNull(M3ExpressiveShapes.Large)
+        assertNotNull(M3ExpressiveShapes.LargeIncreased)
+        assertNotNull(M3ExpressiveShapes.ExtraLarge)
+        assertNotNull(M3ExpressiveShapes.ExtraLargeIncreased)
+        assertNotNull(M3ExpressiveShapes.ExtraExtraLarge)
+        assertNotNull(M3ExpressiveShapes.Full)
+        assertNotNull(M3ExpressiveShapes.BentoCard)
+        assertNotNull(M3ExpressiveShapes.HeroCard)
+        assertNotNull(M3ExpressiveShapes.Cookie9Sided)
+        assertNotNull(M3ExpressiveShapes.Clover4Leaf)
+        assertNotNull(M3ExpressiveShapes.Clover8Leaf)
+        assertNotNull(M3ExpressiveShapes.Sunny)
+        assertNotNull(M3ExpressiveShapes.VerySunny)
+        assertNotNull(M3ExpressiveShapes.Heart)
+        assertNotNull(M3ExpressiveShapes.Flower)
+        assertNotNull(M3ExpressiveShapes.Gem)
     }
 
     @Test
     fun testM3TypographyHarmonyPresets() {
-        val presets = app.dapter.finance.ui.theme.HeaderTypographyConfig.ALL_PRESETS
-        assertTrue(presets.isNotEmpty())
+        val presets = HeaderTypographyConfig.ALL_PRESETS
+        assertEquals(9, presets.size)
 
         val serafina = presets.first { it.presetName == "Serafina" }
         assertEquals("SERAFINA_SERIF", serafina.fontChoice)
@@ -100,5 +125,32 @@ class ExampleUnitTest {
         val condensed = presets.first { it.presetName == "Condensed Tension" }
         assertEquals("CONDENSED_PUNCH", condensed.fontChoice)
         assertTrue(condensed.isUppercase)
+
+        // Verify all 30 styles on static Typography & every preset-generated Typography
+        val typographies = listOf(Typography) + presets.map { createAppTypography(it) }
+        typographies.forEach { t ->
+            val pairs = listOf(
+                t.displayLarge to t.displayLargeEmphasized,
+                t.displayMedium to t.displayMediumEmphasized,
+                t.displaySmall to t.displaySmallEmphasized,
+                t.headlineLarge to t.headlineLargeEmphasized,
+                t.headlineMedium to t.headlineMediumEmphasized,
+                t.headlineSmall to t.headlineSmallEmphasized,
+                t.titleLarge to t.titleLargeEmphasized,
+                t.titleMedium to t.titleMediumEmphasized,
+                t.titleSmall to t.titleSmallEmphasized,
+                t.bodyLarge to t.bodyLargeEmphasized,
+                t.bodyMedium to t.bodyMediumEmphasized,
+                t.bodySmall to t.bodySmallEmphasized,
+                t.labelLarge to t.labelLargeEmphasized,
+                t.labelMedium to t.labelMediumEmphasized,
+                t.labelSmall to t.labelSmallEmphasized
+            )
+            pairs.forEach { (base, emph) ->
+                assertEquals("tnum", base.fontFeatureSettings)
+                assertEquals("tnum", emph.fontFeatureSettings)
+                assertNotEquals(base, emph)
+            }
+        }
     }
 }

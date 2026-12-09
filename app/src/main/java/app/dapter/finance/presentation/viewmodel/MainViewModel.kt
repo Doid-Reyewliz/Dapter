@@ -28,12 +28,14 @@ import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.parser.KaspiStatementParser
 import app.dapter.finance.domain.parser.RawTransactionDto
 import app.dapter.finance.domain.parser.UniversalCsvStatementParser
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.flowOn
@@ -191,7 +193,18 @@ data class MainUiState(
     val hasPrecomputedLargestMonthlyExpense: Boolean = false,
     val precomputedMonthlyExpenseDeltaPercent: Double? = null,
     val hasPrecomputedMonthlyExpenseDeltaPercent: Boolean = false,
-    val precomputedLeakHunterReport: LeakHunterReport? = null
+    val precomputedLeakHunterReport: LeakHunterReport? = null,
+    val lastLearnedCategoryMove: app.dapter.finance.domain.model.LearnedCategoryMove? = null,
+    val previousTab: NavTab = NavTab.DASHBOARD,
+    val precomputedRecentTransactions: List<Transaction>? = null,
+    val precomputedUnreviewedCount: Int? = null,
+    val precomputedCurrentMonthDistribution: List<CategoryDistributionItem>? = null,
+    val precomputedCurrentWeekDays: List<CashFlowDay>? = null,
+    val precomputedUpcomingBills: List<app.dapter.finance.domain.heuristics.CalendarBillEvent>? = null,
+    val precomputedDayBuckets: List<PrecomputedDayBucket>? = null,
+    val precomputedUnassignedTransactionsCount: Int? = null,
+    val precomputedAnalyticsDistributionItems: List<CategoryDistributionItem>? = null,
+    val precomputedAnalyticsSubcategoryDistributionItems: List<SubcategoryDistributionItem>? = null
 ) {
     val impulseCooldowns: List<ImpulseCooldown>
         get() = pendingImpulseCooldowns
@@ -262,7 +275,8 @@ data class MainUiState(
         get() = precomputedCashflowForecast ?: app.dapter.finance.domain.model.CashflowForecaster.calculate(
             totalBalance = totalBalance,
             transactions = transactions,
-            recurringRules = recurringRules
+            recurringRules = recurringRules,
+            enforceEarlyMonthGuard = true
         )
 
     val monthlyExpenseDeltaPercent: Double?
@@ -290,6 +304,32 @@ data class MainUiState(
 
     val detectedSubscriptions: List<DetectedSubscription>
         get() = leakHunterReport.subscriptions
+
+    val recentTransactions: List<Transaction>
+        get() = precomputedRecentTransactions ?: MainUiStateCalculations.computeRecentTransactions(transactions)
+
+    val unreviewedCount: Int
+        get() = precomputedUnreviewedCount ?: MainUiStateCalculations.computeUnreviewedCount(transactions)
+
+    val currentMonthDistribution: List<CategoryDistributionItem>
+        get() = precomputedCurrentMonthDistribution ?: getDistributionForMonth(currentMonthKey)
+
+    val currentWeekDays: List<CashFlowDay>
+        get() = precomputedCurrentWeekDays ?: MainUiStateCalculations.computeCurrentWeekDays(transactions, exchangeRates)
+
+    val upcomingBills: List<app.dapter.finance.domain.heuristics.CalendarBillEvent>
+        get() = precomputedUpcomingBills ?: MainUiStateCalculations.computeUpcomingBills(recurringRules, debts)
+
+    val dayBuckets: List<PrecomputedDayBucket>
+        get() = precomputedDayBuckets ?: MainUiStateCalculations.computeTransactionDayBuckets(
+            filteredTransactions = filteredTransactions,
+            groupedChildrenMap = groupedChildrenMap,
+            exchangeRates = exchangeRates
+        )
+
+    val unassignedTransactionsCount: Int
+        get() = precomputedUnassignedTransactionsCount
+            ?: MainUiStateCalculations.computeUnassignedTransactionsCount(transactions, categories)
 
     fun getDistributionForMonth(monthKey: String?): List<CategoryDistributionItem> {
         val targetMonthKey = monthKey
@@ -434,7 +474,9 @@ class MainViewModel(
     private val repository: FinanceRepository,
     private val userProfileManager: app.dapter.finance.data.local.UserProfileManager,
     private val currencyRateService: app.dapter.finance.data.currency.CurrencyRateService? = null,
-    private val database: FinDatabase? = null
+    private val database: FinDatabase? = null,
+    private val stateHolder: MainUiStateHolder? = null,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -528,6 +570,78 @@ class MainViewModel(
         val profile: app.dapter.finance.data.local.UserProfile
     )
 
+    private data class RepoDerivedCacheKey(
+        val repoData: RepoData,
+        val rates: Map<String, Double>,
+        val currentMonthKey: String
+    )
+
+    private data class RepoDerivedCacheValue(
+        val rawSplitCandidates: List<SplitRefundCandidate>,
+        val rawTransferCandidates: List<InternalTransferPair>,
+        val groupedChildren: Map<Long, List<Transaction>>,
+        val totalBalance: Double,
+        val monthlyTxs: List<Transaction>,
+        val monthlyInc: Double,
+        val monthlyExp: Double,
+        val monthlyNet: Double,
+        val savingsRt: Double,
+        val dailyAvg: Double,
+        val projectedExp: Double,
+        val forecast: app.dapter.finance.domain.model.CashflowForecast,
+        val sixMonths: List<MonthlyComparisonData>,
+        val cashFlowDays: List<CashFlowDay>,
+        val catSpending: Map<Long, Double>,
+        val largestExp: Transaction?,
+        val deltaPct: Double?,
+        val leakReport: LeakHunterReport,
+        val recentTxs: List<Transaction>,
+        val unreviewedCount: Int,
+        val currentMonthDist: List<CategoryDistributionItem>,
+        val currentWeekDays: List<CashFlowDay>,
+        val upcomingBills: List<app.dapter.finance.domain.heuristics.CalendarBillEvent>,
+        val unassignedCount: Int
+    )
+
+    private data class FilterCacheKey(
+        val transactions: List<Transaction>,
+        val selectedAccountId: Long?,
+        val selectedCategoryId: Long?,
+        val selectedSubcategoryId: Long?,
+        val selectedDateRange: DateRangeFilter,
+        val customDateRangeStart: Long?,
+        val customDateRangeEnd: Long?,
+        val searchQuery: String,
+        val categories: List<Category>,
+        val subcategories: List<Subcategory>,
+        val rates: Map<String, Double>
+    )
+
+    private data class FilterCacheValue(
+        val filteredTxs: List<Transaction>,
+        val dayBuckets: List<PrecomputedDayBucket>
+    )
+
+    private data class AnalyticsCacheKey(
+        val transactions: List<Transaction>,
+        val categories: List<Category>,
+        val subcategories: List<Subcategory>,
+        val rates: Map<String, Double>,
+        val activeMonthKey: String
+    )
+
+    private data class AnalyticsCacheValue(
+        val distributionItems: List<CategoryDistributionItem>,
+        val subcategoryDistributionItems: List<SubcategoryDistributionItem>
+    )
+
+    private var cachedRepoKey: RepoDerivedCacheKey? = null
+    private var cachedRepoValue: RepoDerivedCacheValue? = null
+    private var cachedFilterKey: FilterCacheKey? = null
+    private var cachedFilterValue: FilterCacheValue? = null
+    private var cachedAnalyticsKey: AnalyticsCacheKey? = null
+    private var cachedAnalyticsValue: AnalyticsCacheValue? = null
+
     val uiState: StateFlow<MainUiState> = combine(
         _uiState,
         repoDataFlow,
@@ -537,25 +651,91 @@ class MainViewModel(
     ) { baseState, repoData, isConnected, recents, profile ->
         RawStateData(baseState, repoData, isConnected, recents, profile)
     }
-    .flowOn(Dispatchers.Default)
+    .flowOn(computeDispatcher)
     .map { raw ->
-        withContext(Dispatchers.Default) {
+        withContext(computeDispatcher) {
             val baseState = raw.baseState
             val repoData = raw.repoData
             val rates = baseState.exchangeRates
 
-            // 1. Split refund candidates
-            val splitCandidates = SplitRefundMatcher.findCandidates(repoData.transactions)
-                .filter { it.parentExpense.id !in baseState.dismissedSplitRefundIds }
+            val repoKey = RepoDerivedCacheKey(repoData, rates, baseState.currentMonthKey)
+            val repoDerived = if (cachedRepoKey == repoKey && cachedRepoValue != null) {
+                cachedRepoValue!!
+            } else {
+                val rawSplit = SplitRefundMatcher.findCandidates(repoData.transactions)
+                val rawTransfer = InternalTransferMatcher.findTransferPairs(repoData.transactions)
+                val groupedChildren = MainUiStateCalculations.computeGroupedChildren(repoData.transactions)
+                val totalBalance = MainUiStateCalculations.computeTotalBalance(repoData.accounts, rates)
+                val monthlyTxs = MainUiStateCalculations.computeMonthlyTransactions(repoData.transactions)
+                val monthlyInc = MainUiStateCalculations.computeMonthlyIncome(monthlyTxs, groupedChildren, rates)
+                val monthlyExp = MainUiStateCalculations.computeMonthlyExpense(monthlyTxs, groupedChildren, rates)
+                val monthlyNet = monthlyInc - monthlyExp
+                val savingsRt = if (monthlyInc > 0) ((monthlyInc - monthlyExp) / monthlyInc * 100.0).coerceIn(-100.0, 100.0) else 0.0
+                val dailyAvg = MainUiStateCalculations.computeDailyAverageSpending(monthlyExp)
+                val projectedExp = MainUiStateCalculations.computeProjectedMonthlyExpense(dailyAvg)
+                val forecast = app.dapter.finance.domain.model.CashflowForecaster.calculate(
+                    totalBalance = totalBalance,
+                    transactions = repoData.transactions,
+                    recurringRules = repoData.recurringRules,
+                    enforceEarlyMonthGuard = true
+                )
+                val sixMonths = MainUiStateCalculations.computeSixMonthComparison(repoData.transactions, repoData.categories, rates)
+                val cashFlowDays = MainUiStateCalculations.computeCashFlowDays(repoData.transactions, rates)
+                val catSpending = MainUiStateCalculations.computeCategorySpendingMap(monthlyTxs, rates)
+                val largestExp = MainUiStateCalculations.computeLargestMonthlyExpense(monthlyTxs, rates)
+                val lastMonthData = sixMonths.getOrNull(sixMonths.size - 2)
+                val lastMonthExpense = lastMonthData?.expense ?: 0.0
+                val deltaPct = if (lastMonthExpense > 0.0) ((monthlyExp - lastMonthExpense) / lastMonthExpense) * 100.0 else null
+                val leakReport = LeakHunterEngine.analyze(repoData.transactions)
+                val recentTxs = MainUiStateCalculations.computeRecentTransactions(repoData.transactions)
+                val unreviewedCount = MainUiStateCalculations.computeUnreviewedCount(repoData.transactions)
+                val currentMonthDist = MainUiStateCalculations.computeDistributionForMonth(
+                    transactions = repoData.transactions,
+                    categories = repoData.categories,
+                    exchangeRates = rates,
+                    monthKey = baseState.currentMonthKey
+                )
+                val currentWeekDays = MainUiStateCalculations.computeCurrentWeekDays(repoData.transactions, rates)
+                val upcomingBills = MainUiStateCalculations.computeUpcomingBills(repoData.recurringRules, repoData.debts)
+                val unassignedCount = MainUiStateCalculations.computeUnassignedTransactionsCount(repoData.transactions, repoData.categories)
 
-            // 2. Internal transfer candidates
-            val transferCandidates = InternalTransferMatcher.findTransferPairs(repoData.transactions)
+                RepoDerivedCacheValue(
+                    rawSplitCandidates = rawSplit,
+                    rawTransferCandidates = rawTransfer,
+                    groupedChildren = groupedChildren,
+                    totalBalance = totalBalance,
+                    monthlyTxs = monthlyTxs,
+                    monthlyInc = monthlyInc,
+                    monthlyExp = monthlyExp,
+                    monthlyNet = monthlyNet,
+                    savingsRt = savingsRt,
+                    dailyAvg = dailyAvg,
+                    projectedExp = projectedExp,
+                    forecast = forecast,
+                    sixMonths = sixMonths,
+                    cashFlowDays = cashFlowDays,
+                    catSpending = catSpending,
+                    largestExp = largestExp,
+                    deltaPct = deltaPct,
+                    leakReport = leakReport,
+                    recentTxs = recentTxs,
+                    unreviewedCount = unreviewedCount,
+                    currentMonthDist = currentMonthDist,
+                    currentWeekDays = currentWeekDays,
+                    upcomingBills = upcomingBills,
+                    unassignedCount = unassignedCount
+                ).also {
+                    cachedRepoKey = repoKey
+                    cachedRepoValue = it
+                }
+            }
+
+            val splitCandidates = repoDerived.rawSplitCandidates
+                .filter { it.parentExpense.id !in baseState.dismissedSplitRefundIds }
+            val transferCandidates = repoDerived.rawTransferCandidates
                 .filter { "${it.expenseTransaction.id}_${it.incomeTransaction.id}" !in baseState.dismissedInternalTransferKeys }
 
-            // 3. Precompute heavy collections on background thread
-            val groupedChildren = MainUiStateCalculations.computeGroupedChildren(repoData.transactions)
-            val totalBalance = MainUiStateCalculations.computeTotalBalance(repoData.accounts, rates)
-            val filteredTxs = MainUiStateCalculations.computeFilteredTransactions(
+            val filterKey = FilterCacheKey(
                 transactions = repoData.transactions,
                 selectedAccountId = baseState.selectedAccountId,
                 selectedCategoryId = baseState.selectedCategoryId,
@@ -566,24 +746,72 @@ class MainViewModel(
                 searchQuery = baseState.searchQuery,
                 categories = repoData.categories,
                 subcategories = repoData.subcategories,
-                groupedChildrenMap = groupedChildren
+                rates = rates
             )
-            val monthlyTxs = MainUiStateCalculations.computeMonthlyTransactions(repoData.transactions)
-            val monthlyInc = MainUiStateCalculations.computeMonthlyIncome(monthlyTxs, groupedChildren, rates)
-            val monthlyExp = MainUiStateCalculations.computeMonthlyExpense(monthlyTxs, groupedChildren, rates)
-            val monthlyNet = monthlyInc - monthlyExp
-            val savingsRt = if (monthlyInc > 0) ((monthlyInc - monthlyExp) / monthlyInc * 100.0).coerceIn(-100.0, 100.0) else 0.0
-            val dailyAvg = MainUiStateCalculations.computeDailyAverageSpending(monthlyExp)
-            val projectedExp = MainUiStateCalculations.computeProjectedMonthlyExpense(dailyAvg)
-            val forecast = app.dapter.finance.domain.model.CashflowForecaster.calculate(totalBalance, repoData.transactions, repoData.recurringRules)
-            val sixMonths = MainUiStateCalculations.computeSixMonthComparison(repoData.transactions, repoData.categories, rates)
-            val cashFlowDays = MainUiStateCalculations.computeCashFlowDays(repoData.transactions, rates)
-            val catSpending = MainUiStateCalculations.computeCategorySpendingMap(monthlyTxs, rates)
-            val largestExp = MainUiStateCalculations.computeLargestMonthlyExpense(monthlyTxs, rates)
-            val lastMonthData = sixMonths.getOrNull(sixMonths.size - 2)
-            val lastMonthExpense = lastMonthData?.expense ?: 0.0
-            val deltaPct = if (lastMonthExpense > 0.0) ((monthlyExp - lastMonthExpense) / lastMonthExpense) * 100.0 else null
-            val leakReport = LeakHunterEngine.analyze(repoData.transactions)
+            val filterDerived = if (cachedFilterKey == filterKey && cachedFilterValue != null) {
+                cachedFilterValue!!
+            } else {
+                val filteredTxs = MainUiStateCalculations.computeFilteredTransactions(
+                    transactions = repoData.transactions,
+                    selectedAccountId = baseState.selectedAccountId,
+                    selectedCategoryId = baseState.selectedCategoryId,
+                    selectedSubcategoryId = baseState.selectedSubcategoryId,
+                    selectedDateRange = baseState.selectedDateRange,
+                    customDateRangeStart = baseState.customDateRangeStart,
+                    customDateRangeEnd = baseState.customDateRangeEnd,
+                    searchQuery = baseState.searchQuery,
+                    categories = repoData.categories,
+                    subcategories = repoData.subcategories,
+                    groupedChildrenMap = repoDerived.groupedChildren
+                )
+                val dayBuckets = MainUiStateCalculations.computeTransactionDayBuckets(
+                    filteredTransactions = filteredTxs,
+                    groupedChildrenMap = repoDerived.groupedChildren,
+                    exchangeRates = rates
+                )
+                FilterCacheValue(filteredTxs = filteredTxs, dayBuckets = dayBuckets).also {
+                    cachedFilterKey = filterKey
+                    cachedFilterValue = it
+                }
+            }
+
+            val activeMonthKey = baseState.analyticsSelectedMonthKey
+                ?: repoDerived.sixMonths.firstOrNull { it.isCurrentMonth }?.monthKey
+                ?: repoDerived.sixMonths.lastOrNull()?.monthKey
+                ?: baseState.currentMonthKey
+            val analyticsKey = AnalyticsCacheKey(
+                transactions = repoData.transactions,
+                categories = repoData.categories,
+                subcategories = repoData.subcategories,
+                rates = rates,
+                activeMonthKey = activeMonthKey
+            )
+            val analyticsDerived = if (cachedAnalyticsKey == analyticsKey && cachedAnalyticsValue != null) {
+                cachedAnalyticsValue!!
+            } else {
+                val distItems = MainUiStateCalculations.computeAnalyticsDistributionForMonth(
+                    transactions = repoData.transactions,
+                    categories = repoData.categories,
+                    groupedChildrenMap = repoDerived.groupedChildren,
+                    exchangeRates = rates,
+                    monthKey = activeMonthKey
+                )
+                val subDistItems = MainUiStateCalculations.computeAnalyticsSubcategoryDistributionForMonth(
+                    transactions = repoData.transactions,
+                    categories = repoData.categories,
+                    subcategories = repoData.subcategories,
+                    groupedChildrenMap = repoDerived.groupedChildren,
+                    exchangeRates = rates,
+                    monthKey = activeMonthKey
+                )
+                AnalyticsCacheValue(
+                    distributionItems = distItems,
+                    subcategoryDistributionItems = subDistItems
+                ).also {
+                    cachedAnalyticsKey = analyticsKey
+                    cachedAnalyticsValue = it
+                }
+            }
 
             baseState.copy(
                 accounts = repoData.accounts,
@@ -602,34 +830,140 @@ class MainViewModel(
                 recentCapturedNotifications = raw.recents,
                 userProfile = raw.profile,
                 // Precomputed fields:
-                precomputedGroupedChildrenMap = groupedChildren,
-                precomputedTotalBalance = totalBalance,
-                precomputedFilteredTransactions = filteredTxs,
-                precomputedMonthlyTransactions = monthlyTxs,
-                precomputedMonthlyIncome = monthlyInc,
-                precomputedMonthlyExpense = monthlyExp,
-                precomputedMonthlyNetFlow = monthlyNet,
-                precomputedSavingsRate = savingsRt,
-                precomputedDailyAverageSpending = dailyAvg,
-                precomputedProjectedMonthlyExpense = projectedExp,
-                precomputedCashflowForecast = forecast,
-                precomputedSixMonthComparison = sixMonths,
-                precomputedCashFlowDays = cashFlowDays,
-                precomputedCategorySpendingMap = catSpending,
-                precomputedLargestMonthlyExpense = largestExp,
+                precomputedGroupedChildrenMap = repoDerived.groupedChildren,
+                precomputedTotalBalance = repoDerived.totalBalance,
+                precomputedFilteredTransactions = filterDerived.filteredTxs,
+                precomputedMonthlyTransactions = repoDerived.monthlyTxs,
+                precomputedMonthlyIncome = repoDerived.monthlyInc,
+                precomputedMonthlyExpense = repoDerived.monthlyExp,
+                precomputedMonthlyNetFlow = repoDerived.monthlyNet,
+                precomputedSavingsRate = repoDerived.savingsRt,
+                precomputedDailyAverageSpending = repoDerived.dailyAvg,
+                precomputedProjectedMonthlyExpense = repoDerived.projectedExp,
+                precomputedCashflowForecast = repoDerived.forecast,
+                precomputedSixMonthComparison = repoDerived.sixMonths,
+                precomputedCashFlowDays = repoDerived.cashFlowDays,
+                precomputedCategorySpendingMap = repoDerived.catSpending,
+                precomputedLargestMonthlyExpense = repoDerived.largestExp,
                 hasPrecomputedLargestMonthlyExpense = true,
-                precomputedMonthlyExpenseDeltaPercent = deltaPct,
+                precomputedMonthlyExpenseDeltaPercent = repoDerived.deltaPct,
                 hasPrecomputedMonthlyExpenseDeltaPercent = true,
-                precomputedLeakHunterReport = leakReport
+                precomputedLeakHunterReport = repoDerived.leakReport,
+                precomputedRecentTransactions = repoDerived.recentTxs,
+                precomputedUnreviewedCount = repoDerived.unreviewedCount,
+                precomputedCurrentMonthDistribution = repoDerived.currentMonthDist,
+                precomputedCurrentWeekDays = repoDerived.currentWeekDays,
+                precomputedUpcomingBills = repoDerived.upcomingBills,
+                precomputedDayBuckets = filterDerived.dayBuckets,
+                precomputedUnassignedTransactionsCount = repoDerived.unassignedCount,
+                precomputedAnalyticsDistributionItems = analyticsDerived.distributionItems,
+                precomputedAnalyticsSubcategoryDistributionItems = analyticsDerived.subcategoryDistributionItems
             )
         }
     }
-    .flowOn(Dispatchers.Default)
+    .flowOn(computeDispatcher)
     .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = MainUiState()
     )
+
+    init {
+        stateHolder?.let { holder ->
+            viewModelScope.launch {
+                uiState.collect { state ->
+                    holder.update(state)
+                }
+            }
+        }
+    }
+
+    val themeConfigState: StateFlow<ThemeConfigState> = uiState
+        .map { it.toThemeConfigState() }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = MainUiState().toThemeConfigState()
+        )
+
+    val appChromeState: StateFlow<AppChromeState> = uiState
+        .map { it.toAppChromeState() }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = MainUiState().toAppChromeState()
+        )
+
+    val filterFabMenuState: StateFlow<FilterFabMenuState> = uiState
+        .map { it.toFilterFabMenuState() }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = MainUiState().toFilterFabMenuState()
+        )
+
+    val dashboardTabState: StateFlow<DashboardTabState> = uiState
+        .map { it.toDashboardTabState() }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = MainUiState().toDashboardTabState()
+        )
+
+    val transactionsTabState: StateFlow<TransactionsTabState> = uiState
+        .map { it.toTransactionsTabState() }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = MainUiState().toTransactionsTabState()
+        )
+
+    val analyticsTabState: StateFlow<AnalyticsTabState> = uiState
+        .map { it.toAnalyticsTabState() }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = MainUiState().toAnalyticsTabState()
+        )
+
+    val budgetsTabState: StateFlow<BudgetsTabState> = uiState
+        .map { it.toBudgetsTabState() }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = MainUiState().toBudgetsTabState()
+        )
+
+    val hasActiveDialog: StateFlow<Boolean> = uiState
+        .map { state ->
+            state.showQuickFilterPopup ||
+                state.showQuickAddSheet ||
+                state.showAddTransactionDialog ||
+                state.showAddAccountDialog ||
+                state.showAddBudgetDialog ||
+                state.showAddRecurringDialog ||
+                state.showAddGoalDialog ||
+                (state.showContributeGoalDialog && state.goalToContribute != null) ||
+                state.showEditProfileDialog ||
+                state.showCategoryCustomizerDialog ||
+                state.showAddCategoryDialog ||
+                (state.showEditTransactionDialog && state.transactionToEdit != null) ||
+                state.showInboxZeroSwipeScreen ||
+                state.showAddImpulseCooldownDialog
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
 
     fun dismissInternalTransfer(pair: InternalTransferPair) {
         val key = "${pair.expenseTransaction.id}_${pair.incomeTransaction.id}"
@@ -669,9 +1003,87 @@ class MainViewModel(
 
     fun mergeInternalTransferPair(pair: InternalTransferPair) = confirmInternalTransfer(pair)
 
+    private val primaryTabsSet = setOf(
+        NavTab.DASHBOARD,
+        NavTab.TRANSACTIONS,
+        NavTab.ANALYTICS,
+        NavTab.BUDGETS
+    )
+
     fun selectTab(tab: NavTab) {
-        _uiState.update { it.copy(currentTab = tab, showFilterFabMenu = false) }
+        _uiState.update { current ->
+            val updatedPrev = if (current.currentTab in primaryTabsSet && tab !in primaryTabsSet) {
+                current.currentTab
+            } else {
+                current.previousTab
+            }
+            current.copy(
+                currentTab = tab,
+                previousTab = updatedPrev,
+                showFilterFabMenu = false
+            )
+        }
     }
+
+    fun openAddTransaction() = selectTab(NavTab.ADD_TRANSACTION)
+
+    fun openSettings() = selectTab(NavTab.SETTINGS)
+
+    fun openMonthlyRecap() = selectTab(NavTab.MONTHLY_RECAP)
+
+    fun openTransactionDetail(tx: Transaction) {
+        _uiState.update {
+            it.copy(
+                currentTab = NavTab.TRANSACTIONS,
+                selectedDetailTransaction = tx,
+                showFilterFabMenu = false
+            )
+        }
+    }
+
+    fun navigateBack() {
+        val current = _uiState.value
+        when {
+            current.selectedDetailTransaction != null -> selectDetailTransaction(null)
+            current.currentTab == NavTab.ADD_TRANSACTION ||
+                current.currentTab == NavTab.MONTHLY_RECAP ||
+                current.currentTab == NavTab.SETTINGS -> selectTab(current.previousTab)
+            current.currentTab in listOf(
+                NavTab.CATEGORIES,
+                NavTab.BANKS,
+                NavTab.PARSER_RULES,
+                NavTab.DEBTS,
+                NavTab.RECEIPT_SCANNER
+            ) -> selectTab(NavTab.SETTINGS)
+            current.currentTab != NavTab.DASHBOARD -> selectTab(NavTab.DASHBOARD)
+        }
+    }
+
+    fun openAddAccountDialog() = toggleAddAccountDialog(true)
+
+    fun openEditAccountDialog(account: Account) = toggleEditAccountDialog(true, account)
+
+    fun dismissEditAccountDialog() = toggleEditAccountDialog(false)
+
+    fun openInboxZeroSwipe() = setInboxZeroSwipeVisible(true)
+
+    fun openEditTransactionDialog(tx: Transaction) = toggleEditTransactionDialog(true, tx)
+
+    fun openCategoryCustomizer(category: Category?) = toggleCategoryCustomizerDialog(true, category)
+
+    fun openAddBudgetDialog() = toggleAddBudgetDialog(true)
+
+    fun openAddRecurringDialog() = toggleAddRecurringDialog(true)
+
+    fun openAddRecurringDialogForDay(dayOfMonth: Int) = toggleAddRecurringDialog(true, dayOfMonth)
+
+    fun openAddGoalDialog() = toggleAddGoalDialog(true)
+
+    fun openEditGoalDialog(goal: Goal) = toggleAddGoalDialog(true, goal)
+
+    fun openContributeGoalDialog(goal: Goal) = toggleContributeGoalDialog(true, goal)
+
+    fun openAddImpulseCooldownDialog() = setAddImpulseCooldownVisible(true)
 
     fun refreshExchangeRates() {
         viewModelScope.launch {
@@ -926,36 +1338,158 @@ class MainViewModel(
 
     fun triageChangeCategory(tx: Transaction, newCategory: Category) {
         viewModelScope.launch {
-            repository.updateTransactionCategoryAndSubcategory(tx.id, newCategory.id, null)
-            learnMerchantCategory(tx.merchant, newCategory.id, null)
+            val prev = app.dapter.finance.domain.model.PreviousTxCategoryState(
+                txId = tx.id,
+                previousCategoryId = tx.categoryId,
+                previousSubcategoryId = tx.subcategoryId
+            )
+            val updated = tx.copy(
+                categoryId = newCategory.id,
+                subcategoryId = null,
+                tags = (tx.tags + "reviewed").distinct()
+            )
+            repository.updateTransaction(updated)
+            learnMerchantCategory(
+                merchant = tx.merchant,
+                categoryId = newCategory.id,
+                subcategoryId = null,
+                editedTxId = tx.id,
+                previousEditedState = prev
+            )
         }
     }
 
-    private suspend fun learnMerchantCategory(merchant: String, categoryId: Long, subcategoryId: Long? = null) {
+    private fun isOtherCategory(cat: Category?): Boolean {
+        if (cat == null) return false
+        return cat.id == 15L ||
+            cat.name.contains("Другое", ignoreCase = true) ||
+            cat.name.contains("Прочее", ignoreCase = true) ||
+            cat.name.contains("Other", ignoreCase = true) ||
+            cat.name.contains("Басқа", ignoreCase = true)
+    }
+
+    private suspend fun learnMerchantCategory(
+        merchant: String,
+        categoryId: Long,
+        subcategoryId: Long? = null,
+        editedTxId: Long? = null,
+        previousEditedState: app.dapter.finance.domain.model.PreviousTxCategoryState? = null
+    ) {
         val trimmed = merchant.trim()
-        if (trimmed.isNotBlank() && trimmed.lowercase() !in CategoryClassifier.STOP_WORDS) {
-            val existing = repository.findP2PRuleForContact(trimmed)
-            if (existing != null) {
-                repository.insertP2PRule(
-                    existing.copy(
-                        categoryId = categoryId,
-                        subcategoryId = subcategoryId,
-                        matchCount = existing.matchCount + 1,
-                        lastUsedTimestamp = System.currentTimeMillis()
-                    )
+        if (trimmed.isBlank() || trimmed.lowercase() in CategoryClassifier.STOP_WORDS) return
+
+        val categories = repository.getAllCategoriesSync()
+        val otherCatIds = categories.filter { isOtherCategory(it) }.map { it.id }.toSet() + 15L
+        if (categoryId in otherCatIds) return
+
+        val targetCatName = categories.firstOrNull { it.id == categoryId }?.name ?: "Категория"
+        val existingRule = repository.findP2PRuleForContact(trimmed)
+        val savedRuleId = if (existingRule != null) {
+            repository.insertP2PRule(
+                existingRule.copy(
+                    categoryId = categoryId,
+                    subcategoryId = subcategoryId,
+                    matchCount = existingRule.matchCount + 1,
+                    lastUsedTimestamp = System.currentTimeMillis()
                 )
-            } else {
-                repository.insertP2PRule(
-                    P2PRule(
-                        contactPattern = trimmed,
-                        categoryId = categoryId,
-                        subcategoryId = subcategoryId,
-                        merchantOverride = trimmed,
-                        matchCount = 1,
-                        lastUsedTimestamp = System.currentTimeMillis()
+            )
+            existingRule.id
+        } else {
+            repository.insertP2PRule(
+                P2PRule(
+                    contactPattern = trimmed,
+                    categoryId = categoryId,
+                    subcategoryId = subcategoryId,
+                    merchantOverride = trimmed,
+                    matchCount = 1,
+                    lastUsedTimestamp = System.currentTimeMillis()
+                )
+            )
+        }
+
+        val allTxs = repository.getAllTransactionsSync()
+        val matchingOtherTxs = allTxs.filter { candidate ->
+            candidate.id != editedTxId &&
+                candidate.categoryId in otherCatIds &&
+                candidate.merchant.trim().equals(trimmed, ignoreCase = true)
+        }
+
+        val movedStates = matchingOtherTxs.map { pastTx ->
+            repository.updateTransactionCategoryAndSubcategory(pastTx.id, categoryId, subcategoryId)
+            app.dapter.finance.domain.model.PreviousTxCategoryState(
+                txId = pastTx.id,
+                previousCategoryId = pastTx.categoryId,
+                previousSubcategoryId = pastTx.subcategoryId
+            )
+        }
+
+        if (editedTxId != null && (movedStates.isNotEmpty() || existingRule == null)) {
+            _uiState.update {
+                it.copy(
+                    lastLearnedCategoryMove = app.dapter.finance.domain.model.LearnedCategoryMove(
+                        editedTxId = editedTxId,
+                        merchant = trimmed,
+                        targetCategoryId = categoryId,
+                        targetCategoryName = targetCatName,
+                        targetSubcategoryId = subcategoryId,
+                        previousEditedState = previousEditedState,
+                        movedPastTransactions = movedStates,
+                        previousP2PRule = existingRule,
+                        createdRuleId = if (existingRule == null && savedRuleId > 0L) savedRuleId else null
                     )
                 )
             }
+        }
+    }
+
+    fun onlyThisOneCategoryMove() {
+        val move = _uiState.value.lastLearnedCategoryMove ?: return
+        viewModelScope.launch {
+            move.movedPastTransactions.forEach { prev ->
+                repository.updateTransactionCategoryAndSubcategory(
+                    prev.txId,
+                    prev.previousCategoryId,
+                    prev.previousSubcategoryId
+                )
+            }
+            revertLearnedP2PRule(move)
+            _uiState.update { it.copy(lastLearnedCategoryMove = null) }
+            showNotificationMessage("Оставлено только для этой операции «${move.merchant}»")
+        }
+    }
+
+    fun undoLearnedCategoryMove() {
+        val move = _uiState.value.lastLearnedCategoryMove ?: return
+        viewModelScope.launch {
+            move.previousEditedState?.let { prev ->
+                repository.updateTransactionCategoryAndSubcategory(
+                    prev.txId,
+                    prev.previousCategoryId,
+                    prev.previousSubcategoryId
+                )
+            }
+            move.movedPastTransactions.forEach { prev ->
+                repository.updateTransactionCategoryAndSubcategory(
+                    prev.txId,
+                    prev.previousCategoryId,
+                    prev.previousSubcategoryId
+                )
+            }
+            revertLearnedP2PRule(move)
+            _uiState.update { it.copy(lastLearnedCategoryMove = null) }
+            showNotificationMessage("Изменение категории отменено")
+        }
+    }
+
+    fun dismissLearnedCategoryMove() {
+        _uiState.update { it.copy(lastLearnedCategoryMove = null) }
+    }
+
+    private suspend fun revertLearnedP2PRule(move: app.dapter.finance.domain.model.LearnedCategoryMove) {
+        if (move.previousP2PRule != null) {
+            repository.insertP2PRule(move.previousP2PRule)
+        } else if (move.createdRuleId != null) {
+            repository.deleteP2PRule(move.createdRuleId)
         }
     }
 
@@ -1344,7 +1878,7 @@ class MainViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isRecategorizing = true, showRecategorizeConfirmDialog = false) }
             try {
-                val result = withContext(Dispatchers.Default) {
+                val result = withContext(computeDispatcher) {
                     val currentCats = repository.getAllCategoriesSync()
                     val currentSubs = repository.getAllSubcategoriesSync()
                     val allUserTxs = repository.getAllTransactionsSync()
@@ -1440,8 +1974,11 @@ class MainViewModel(
                 }
 
                 val totalUpdated = result.updates.size
+                val activeLanguage = app.dapter.finance.presentation.localization.AppLanguage.fromCode(
+                    userProfileManager.profileFlow.value.appLanguage
+                )
                 val msg = if (totalUpdated > 0) {
-                    when (_uiState.value.appLanguage) {
+                    when (activeLanguage) {
                         app.dapter.finance.presentation.localization.AppLanguage.KAZAKH ->
                             "Қайта бөлу: $totalUpdated операция жаңартылды (${result.updatedCategoriesCount} санат, ${result.updatedSubcategoriesCount} ішкі санат)"
                         app.dapter.finance.presentation.localization.AppLanguage.ENGLISH ->
@@ -1450,7 +1987,7 @@ class MainViewModel(
                             "Перекатегоризация: обновлено $totalUpdated операций (${result.updatedCategoriesCount} категорий, ${result.updatedSubcategoriesCount} подкатегорий)"
                     }
                 } else {
-                    when (_uiState.value.appLanguage) {
+                    when (activeLanguage) {
                         app.dapter.finance.presentation.localization.AppLanguage.KAZAKH ->
                             "Барлық операциялар санаттар мен ішкі санаттарға бөлінген"
                         app.dapter.finance.presentation.localization.AppLanguage.ENGLISH ->
@@ -1737,7 +2274,19 @@ class MainViewModel(
             }
 
             if (oldTx == null || oldTx.categoryId != categoryId || oldTx.subcategoryId != subcategoryId) {
-                learnMerchantCategory(merchant, categoryId, subcategoryId)
+                learnMerchantCategory(
+                    merchant = merchant,
+                    categoryId = categoryId,
+                    subcategoryId = subcategoryId,
+                    editedTxId = id,
+                    previousEditedState = oldTx?.let {
+                        app.dapter.finance.domain.model.PreviousTxCategoryState(
+                            txId = it.id,
+                            previousCategoryId = it.categoryId,
+                            previousSubcategoryId = it.subcategoryId
+                        )
+                    }
+                )
             }
 
             _uiState.update { current ->
@@ -1884,16 +2433,29 @@ class MainViewModel(
             val defaultAccountId = currentState.selectedAccountId
                 ?: currentState.accounts.firstOrNull()?.id
                 ?: 1L
-            val subCatId = currentState.categories.firstOrNull {
-                it.name.contains("РџРѕРґРїРёСЃРє", ignoreCase = true) ||
-                    it.name.contains("РЎРІСЏР·СЊ", ignoreCase = true) ||
-                    it.name.contains("Р Р°Р·РІР»РµС‡", ignoreCase = true)
-            }?.id ?: currentState.categories.firstOrNull()?.id ?: 1L
+            val subSubcategoryIds = SubscriptionCalendarEngine.findSubscriptionSubcategoryIds(currentState.subcategories)
+            val subCatId = currentState.subcategories.firstOrNull { it.id in subSubcategoryIds }?.categoryId
+                ?: currentState.categories.firstOrNull {
+                    it.name.contains("Подписк", ignoreCase = true) ||
+                        it.name.contains("Связь", ignoreCase = true) ||
+                        it.name.contains("Развлеч", ignoreCase = true)
+                }?.id ?: currentState.categories.firstOrNull()?.id ?: 1L
 
-            val frequency = if (sub.cycleDays <= 10) RecurringFrequency.WEEKLY else RecurringFrequency.MONTHLY
+            val frequency = when {
+                sub.cycleDays <= 10 -> RecurringFrequency.WEEKLY
+                sub.cycleDays >= 300 -> RecurringFrequency.YEARLY
+                else -> RecurringFrequency.MONTHLY
+            }
             val lastTx = currentState.transactions
-                .filter { it.type == TransactionType.EXPENSE && it.merchant.equals(sub.merchant, ignoreCase = true) }
+                .filter {
+                    it.type == TransactionType.EXPENSE &&
+                        (it.subcategoryId in subSubcategoryIds) &&
+                        it.merchant.ifBlank { it.note }.trim().equals(sub.merchant, ignoreCase = true)
+                }
                 .maxByOrNull { it.timestamp }
+                ?: currentState.transactions
+                    .filter { it.type == TransactionType.EXPENSE && it.merchant.equals(sub.merchant, ignoreCase = true) }
+                    .maxByOrNull { it.timestamp }
             val nextDue = if (lastTx != null) {
                 val cal = Calendar.getInstance().apply { timeInMillis = lastTx.timestamp }
                 SubscriptionCalendarEngine.computeNextDueDateForDayOfMonth(cal.get(Calendar.DAY_OF_MONTH))
@@ -1913,7 +2475,7 @@ class MainViewModel(
                 isAutoRecord = false
             )
             repository.insertRecurringRule(rule)
-            showNotificationMessage("В«${sub.merchant}В» РґРѕР±Р°РІР»РµРЅР° РІ РєР°Р»РµРЅРґР°СЂСЊ СЃРїРёСЃР°РЅРёР№")
+            showNotificationMessage("«${sub.merchant}» добавлена в календарь списаний")
         }
     }
 
@@ -1970,7 +2532,7 @@ class MainViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isParsingStatement = true) }
             try {
-                val (classified, bankName, targetAccountId) = withContext(Dispatchers.Default) {
+                val (classified, bankName, targetAccountId) = withContext(computeDispatcher) {
                     val stream = ByteArrayInputStream(text.toByteArray(Charsets.UTF_8))
                     val filename = if (isKaspi) "kaspi.csv" else "statement.csv"
                     val (results, detectedBank) = withContext(Dispatchers.IO) {
@@ -2024,7 +2586,7 @@ class MainViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isParsingStatement = true) }
             try {
-                val (classified, bankName, targetAccountId) = withContext(Dispatchers.Default) {
+                val (classified, bankName, targetAccountId) = withContext(computeDispatcher) {
                     val (results, detectedBank) = withContext(Dispatchers.IO) {
                         UnifiedStatementParser.parse(inputStream, filename)
                     }
@@ -2083,7 +2645,7 @@ class MainViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isImportingStatement = true) }
             try {
-                val (candidatesToInsert, duplicateCount) = withContext(Dispatchers.Default) {
+                val (candidatesToInsert, duplicateCount) = withContext(computeDispatcher) {
                     val currentCats = repository.getAllCategoriesSync()
                     val currentSubs = repository.getAllSubcategoriesSync()
                     val validCategoryIds = currentCats.map { it.id }.toSet()
@@ -2091,10 +2653,7 @@ class MainViewModel(
                         ?: currentCats.firstOrNull()?.id
                         ?: 1L
 
-                    // Determine bank brand tag for target account
-                    val targetAccount = repository.getAllAccountsSync().find { it.id == accountId }
-                    val bankTag = targetAccount?.bankBrand?.name?.lowercase() ?: "statement_import"
-                    val importTags = listOf("statement_import", bankTag).distinct()
+                    val importTags = listOf("statement_import")
 
                     // Fetch existing transactions for this account for deduplication and user history learning
                     val allUserTxs = repository.getAllTransactionsSync()

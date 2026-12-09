@@ -3,7 +3,6 @@
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,18 +11,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,50 +32,47 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.LocalAppStrings
-import app.dapter.finance.ui.theme.GoogleSansFlexFontFamily
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.tabularMoney
 
 /**
- * Normalization Action Banner for Activity / Transactions Screen matching Image 2 mockup.
- * Displays smart auto-categorization status:
- * - Soft lavender container (LavenderHero #EAE6FE, rounded corners 20.dp).
- * - Icons.Rounded.AutoFixHigh in circular container.
+ * Normalization Action Banner for Activity / Transactions Screen.
+ * Displays smart auto-categorization status on a pure tonal `primaryContainer` surface:
+ * - [Icons.Rounded.AutoFixHigh] in a circular `primary` badge.
  * - Dynamic uncategorized count ("889 uncategorized found").
- * - DeepPurple "Run" pill button triggering smart normalization rule pipeline.
- * - Shows loading state while isRecategorizing is true.
- * - Hidden when unassignedCount is 0 and not recategorizing.
+ * - Expressive "Run" button triggering smart normalization rule pipeline.
+ * - Shows loading state while [isRecategorizing] is true.
+ * - Hidden when [unassignedCount] is 0 and not recategorizing.
  */
 @Composable
 fun NormalizationActionBanner(
     unassignedCount: Int,
     isRecategorizing: Boolean,
     onAutoRecategorize: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
+    val fadeSpec = ExpressiveMotionTokens.fastEffects<Float>()
 
     AnimatedVisibility(
         visible = unassignedCount > 0 || isRecategorizing,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(fadeSpec),
+        exit = fadeOut(fadeSpec),
         modifier = modifier
     ) {
         val bannerContainerColor = MaterialTheme.colorScheme.primaryContainer
-        val bannerBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         val bannerTextColor = MaterialTheme.colorScheme.onPrimaryContainer
-        val bannerSubtitleColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
 
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = CardShape,
             color = bannerContainerColor,
-            border = BorderStroke(1.dp, bannerBorderColor),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("normalization_action_banner")
@@ -103,13 +101,13 @@ fun NormalizationActionBanner(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                            .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoFixHigh,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -123,11 +121,7 @@ fun NormalizationActionBanner(
                         }
                         Text(
                             text = countText,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = GoogleSansFlexFontFamily,
-                                fontSize = 13.5.sp
-                            ),
+                            style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
                             color = bannerTextColor
                         )
 
@@ -149,37 +143,37 @@ fun NormalizationActionBanner(
                         }
                         Text(
                             text = subtitleText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp,
-                                fontFamily = GoogleSansFlexFontFamily
-                            ),
-                            color = bannerSubtitleColor
+                            style = MaterialTheme.typography.bodySmall,
+                            color = bannerTextColor
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // "Run" Pill Button
+                // "Run" Expressive Pill Button
                 Button(
                     onClick = {
                         tactile.onClick()
                         onAutoRecategorize()
                     },
                     enabled = !isRecategorizing,
-                    shape = RoundedCornerShape(12.dp),
+                    shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                        disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                        disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("normalization_run_btn")
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("normalization_run_btn")
                 ) {
                     if (isRecategorizing) {
                         M3MiniLoadingIndicator(
                             dotSize = 3.5.dp,
+                            dotColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     } else {
@@ -190,7 +184,7 @@ fun NormalizationActionBanner(
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
                                 contentDescription = null,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             val runLabel = when (strings.language) {
                                 AppLanguage.KAZAKH -> "Іске қосу"
@@ -199,13 +193,32 @@ fun NormalizationActionBanner(
                             }
                             Text(
                                 text = runLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp,
-                                    fontFamily = GoogleSansFlexFontFamily
-                                )
+                                style = MaterialTheme.typography.labelLargeEmphasized
                             )
                         }
+                    }
+                }
+
+                if (onDismiss != null && !isRecategorizing) {
+                    IconButton(
+                        onClick = {
+                            tactile.onToggle()
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("normalization_dismiss_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Жасыру"
+                                AppLanguage.RUSSIAN -> "Скрыть"
+                                AppLanguage.ENGLISH -> "Dismiss"
+                            },
+                            tint = bannerTextColor.copy(alpha = 0.8f),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }

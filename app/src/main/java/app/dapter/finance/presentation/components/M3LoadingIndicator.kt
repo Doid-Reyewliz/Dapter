@@ -1,7 +1,6 @@
 ﻿package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -13,60 +12,56 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import app.dapter.finance.ui.theme.M3ExpressiveShapes
-import kotlin.math.cos
+import app.dapter.finance.ui.theme.DialogShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 import kotlin.math.sin
 
 /**
- * Material 3 Expressive Morphing Loading Indicator.
+ * Material 3 Expressive Morphing Loading Indicator backed by official M3 `1.5.0`
+ * [ContainedLoadingIndicator] and [LoadingIndicatorDefaults.IndeterminateIndicatorPolygons].
  *
- * Implements the new M3 Expressive loading specification:
- * - Fluidly morphs between rounded geometric shapes (Squircle, Clover, Circle, Diamond)
- * - Sweeping rotating gradient aura (Primary -> Tertiary -> Secondary)
- * - Concentric breathing core with soft spring pulse
- * - Orbiting micro-particles for enhanced depth
+ * When system animators are disabled, delegates to the determinate [ContainedLoadingIndicator]
+ * overload so Compose test synchronization (`waitForIdle()`) settles immediately.
  */
+@Suppress("UNUSED_PARAMETER")
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun M3ExpressiveMorphLoadingIndicator(
     modifier: Modifier = Modifier,
@@ -75,134 +70,38 @@ fun M3ExpressiveMorphLoadingIndicator(
     tertiaryColor: Color = MaterialTheme.colorScheme.tertiary,
     secondaryColor: Color = MaterialTheme.colorScheme.secondary
 ) {
-    val transition = rememberInfiniteTransition(label = "m3_morph_loader")
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val indicatorModifier = modifier
+        .size(size)
+        .testTag("m3_expressive_morph_loading_indicator")
+    val containerColor = MaterialTheme.colorScheme.primaryContainer
 
-    // Smooth continuous rotation
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotation"
-    )
-
-    // Breathing scale oscillation
-    val scale by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scale"
-    )
-
-    // Shape morphing corner radius factor (Circle <-> Squircle <-> Soft Diamond)
-    val morphPercent by transition.animateFloat(
-        initialValue = 48f,
-        targetValue = 26f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "morphPercent"
-    )
-
-    // Orbiting satellite angle
-    val orbitAngle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbitAngle"
-    )
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .scale(scale)
-            .testTag("m3_expressive_morph_loading_indicator"),
-        contentAlignment = Alignment.Center
-    ) {
-        // Outer rotating sweep gradient border
-        val sweepBrush = Brush.sweepGradient(
-            listOf(
-                primaryColor,
-                tertiaryColor,
-                secondaryColor,
-                primaryColor.copy(alpha = 0.15f),
-                primaryColor
-            )
+    if (animatorsEnabled) {
+        ContainedLoadingIndicator(
+            modifier = indicatorModifier,
+            containerColor = containerColor,
+            indicatorColor = primaryColor,
+            polygons = LoadingIndicatorDefaults.IndeterminateIndicatorPolygons
         )
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .rotate(rotation)
-                .border(
-                    width = 2.5.dp,
-                    brush = sweepBrush,
-                    shape = RoundedCornerShape(percent = morphPercent.toInt())
-                )
-        )
-
-        // Inner breathing core container
-        val innerSize = size * 0.65f
-        Box(
-            modifier = Modifier
-                .size(innerSize)
-                .rotate(-rotation * 0.5f)
-                .clip(RoundedCornerShape(percent = (74 - morphPercent).toInt()))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(innerSize * 0.55f)
-            )
-        }
-
-        // Orbiting satellite dot 1
-        val rad1 = Math.toRadians(orbitAngle.toDouble())
-        val orbitR = (size.value * 0.46f)
-        val satX = (orbitR * cos(rad1)).dp
-        val satY = (orbitR * sin(rad1)).dp
-
-        Box(
-            modifier = Modifier
-                .offset(x = satX, y = satY)
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(tertiaryColor)
-        )
-
-        // Orbiting satellite dot 2 (opposite phase)
-        val rad2 = Math.toRadians((orbitAngle + 180f).toDouble())
-        val satX2 = (orbitR * cos(rad2)).dp
-        val satY2 = (orbitR * sin(rad2)).dp
-
-        Box(
-            modifier = Modifier
-                .offset(x = satX2, y = satY2)
-                .size(4.5.dp)
-                .clip(CircleShape)
-                .background(primaryColor)
+    } else {
+        ContainedLoadingIndicator(
+            progress = { 0.42f },
+            modifier = indicatorModifier,
+            containerColor = containerColor,
+            indicatorColor = primaryColor,
+            polygons = LoadingIndicatorDefaults.DeterminateIndicatorPolygons
         )
     }
 }
 
 /**
- * Material 3 Expressive Linear Wave Loading Indicator.
+ * Material 3 Expressive Linear Wave Loading Indicator backed by official M3 `1.5.0`
+ * [LinearWavyProgressIndicator].
  *
- * Replaces the plain flat bar with an organic, multi-segment gliding wave.
- * Glides smoothly across a rounded capsule track with gradient luminescence.
+ * Routes to a static determinate wave when system animators are disabled to prevent
+ * `waitForIdle()` stalls under reduced motion.
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun M3ExpressiveWaveLoadingIndicator(
     modifier: Modifier = Modifier,
@@ -211,83 +110,62 @@ fun M3ExpressiveWaveLoadingIndicator(
     wavePrimaryColor: Color = MaterialTheme.colorScheme.primary,
     waveTertiaryColor: Color = MaterialTheme.colorScheme.tertiary
 ) {
-    val transition = rememberInfiniteTransition(label = "m3_wave_loader")
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val waveModifier = modifier
+        .fillMaxWidth()
+        .heightIn(min = height)
+        .testTag("m3_expressive_wave_loading_indicator")
 
-    // Phase 1 wave: Main gliding segment
-    val waveOffsetFraction by transition.animateFloat(
-        initialValue = -0.3f,
-        targetValue = 1.3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "waveOffset"
-    )
-
-    // Phase 2 wave: Trailing secondary pulse
-    val wave2OffsetFraction by transition.animateFloat(
-        initialValue = -0.5f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave2Offset"
-    )
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(CircleShape)
-            .background(trackColor)
-            .testTag("m3_expressive_wave_loading_indicator")
-    ) {
-        val fullWidthPx = constraints.maxWidth.toFloat()
-        if (fullWidthPx > 0) {
-            val waveWidth = fullWidthPx * 0.38f
-            val wave2Width = fullWidthPx * 0.24f
-
-            val waveX = (fullWidthPx * waveOffsetFraction)
-            val wave2X = (fullWidthPx * wave2OffsetFraction)
-
-            // Trailing wave
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .offset(x = (wave2X / fullWidthPx * maxWidth.value).dp)
-                    .width((wave2Width / fullWidthPx * maxWidth.value).dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                waveTertiaryColor.copy(alpha = 0.3f),
-                                waveTertiaryColor,
-                                waveTertiaryColor.copy(alpha = 0.5f)
-                            )
-                        )
-                    )
-            )
-
-            // Primary leading wave
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .offset(x = (waveX / fullWidthPx * maxWidth.value).dp)
-                    .width((waveWidth / fullWidthPx * maxWidth.value).dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                wavePrimaryColor.copy(alpha = 0.4f),
-                                wavePrimaryColor,
-                                waveTertiaryColor
-                            )
-                        )
-                    )
-            )
-        }
+    if (animatorsEnabled) {
+        LinearWavyProgressIndicator(
+            modifier = waveModifier,
+            color = wavePrimaryColor,
+            trackColor = trackColor
+        )
+    } else {
+        LinearWavyProgressIndicator(
+            progress = { 0.45f },
+            modifier = waveModifier,
+            color = wavePrimaryColor,
+            trackColor = trackColor
+        )
     }
+}
+
+/**
+ * Determinate Material 3 Expressive [LinearWavyProgressIndicator] wrapper for budget/goal cards.
+ */
+@Composable
+fun M3LinearWavyProgressIndicator(
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest
+) {
+    LinearWavyProgressIndicator(
+        progress = progress,
+        modifier = modifier,
+        color = color,
+        trackColor = trackColor
+    )
+}
+
+/**
+ * Determinate Material 3 Expressive [CircularWavyProgressIndicator] wrapper for ring progress cards.
+ */
+@Composable
+fun M3CircularWavyProgressIndicator(
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest
+) {
+    CircularWavyProgressIndicator(
+        progress = progress,
+        modifier = modifier,
+        color = color,
+        trackColor = trackColor
+    )
 }
 
 /**
@@ -302,17 +180,21 @@ fun M3MiniLoadingIndicator(
     dotSize: Dp = 5.dp,
     dotColor: Color = MaterialTheme.colorScheme.primary
 ) {
-    val transition = rememberInfiniteTransition(label = "m3_mini_dots")
-
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * Math.PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "phase"
-    )
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val phaseState: State<Float> = if (animatorsEnabled) {
+        val transition = rememberInfiniteTransition(label = "m3_mini_dots")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 2f * Math.PI.toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "phase"
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
 
     Row(
         modifier = modifier.testTag("m3_mini_loading_indicator"),
@@ -320,18 +202,20 @@ fun M3MiniLoadingIndicator(
         verticalAlignment = Alignment.CenterVertically
     ) {
         for (i in 0..2) {
-            val dotPhase = phase + i * (Math.PI.toFloat() * 2f / 3f)
-            val verticalOffset = (sin(dotPhase.toDouble()) * 3.0).dp
-            val scale = (0.75f + 0.35f * ((sin(dotPhase.toDouble()) + 1.0) / 2.0)).toFloat()
-            val alpha = (0.5f + 0.5f * ((sin(dotPhase.toDouble()) + 1.0) / 2.0)).toFloat()
-
             Box(
                 modifier = Modifier
-                    .offset(y = verticalOffset)
                     .size(dotSize)
-                    .scale(scale)
+                    .graphicsLayer {
+                        val dotPhase = phaseState.value + i * (Math.PI.toFloat() * 2f / 3f)
+                        val wave = sin(dotPhase.toDouble())
+                        translationY = (wave * 3.dp.toPx()).toFloat()
+                        val dotScale = (0.75f + 0.35f * ((wave + 1.0) / 2.0)).toFloat()
+                        scaleX = dotScale
+                        scaleY = dotScale
+                        alpha = (0.5f + 0.5f * ((wave + 1.0) / 2.0)).toFloat()
+                    }
                     .clip(CircleShape)
-                    .background(dotColor.copy(alpha = alpha))
+                    .background(dotColor)
             )
         }
     }
@@ -347,10 +231,11 @@ fun M3LinearLoadingIndicator(
     visible: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val fadeSpec = ExpressiveMotionTokens.fastEffects<Float>()
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(220)),
+        enter = fadeIn(fadeSpec),
+        exit = fadeOut(fadeSpec),
         modifier = modifier
     ) {
         M3ExpressiveWaveLoadingIndicator(
@@ -384,7 +269,7 @@ fun M3CircularLoadingIndicator(
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.bodyMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
@@ -407,14 +292,10 @@ fun M3LoadingOverlay(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = DialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
-            shadowElevation = 12.dp,
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            )
+            shadowElevation = 12.dp
         ) {
             M3CircularLoadingIndicator(
                 label = label,
@@ -429,8 +310,7 @@ fun M3LoadingOverlay(
  * Material 3 Expressive Loading Overlay.
  *
  * Full modal dialog used for heavy background tasks (bank statement parsing, database importing).
- * Houses the M3ExpressiveMorphLoadingIndicator with orbiting particles, live status title,
- * and the M3ExpressiveWaveLoadingIndicator at the bottom.
+ * Houses [M3ExpressiveMorphLoadingIndicator], live status title, and [M3ExpressiveWaveLoadingIndicator].
  */
 @Composable
 fun M3ExpressiveLoadingOverlay(
@@ -439,10 +319,14 @@ fun M3ExpressiveLoadingOverlay(
     visible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val fadeSpec = ExpressiveMotionTokens.fastEffects<Float>()
+    val scaleEnterSpec = ExpressiveMotionTokens.defaultSpatial<Float>()
+    val scaleExitSpec = ExpressiveMotionTokens.fastEffects<Float>()
+
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.88f, animationSpec = tween(250)),
-        exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.88f, animationSpec = tween(200)),
+        enter = fadeIn(fadeSpec) + scaleIn(initialScale = 0.88f, animationSpec = scaleEnterSpec),
+        exit = fadeOut(fadeSpec) + scaleOut(targetScale = 0.88f, animationSpec = scaleExitSpec),
         modifier = modifier
     ) {
         Box(
@@ -453,14 +337,10 @@ fun M3ExpressiveLoadingOverlay(
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(32.dp),
+                shape = MaterialTheme.shapes.extraLargeIncreased,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 10.dp,
                 shadowElevation = 24.dp,
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                ),
                 modifier = Modifier
                     .padding(horizontal = 32.dp)
                     .widthIn(max = 340.dp)
@@ -476,10 +356,7 @@ fun M3ExpressiveLoadingOverlay(
 
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.3).sp
-                        ),
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center
                     )

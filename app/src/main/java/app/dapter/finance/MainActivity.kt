@@ -6,8 +6,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.graphicsLayer
+import app.dapter.finance.presentation.navigation.LocalNavAnimatedVisibilityScope
+import app.dapter.finance.presentation.navigation.LocalSharedTransitionScope
 import app.dapter.finance.presentation.navigation.M3ExpressiveTransitions
 import app.dapter.finance.presentation.navigation.NavRoutes
+import app.dapter.finance.presentation.navigation.navigationTransitionInputBlocker
+import app.dapter.finance.core.sensor.LocalPrivacyModeEnabled
+import app.dapter.finance.core.sensor.rememberShakePrivacyToggleState
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -15,11 +20,11 @@ import app.dapter.finance.data.security.BiometricAuthManager
 import app.dapter.finance.presentation.components.LockScreenOverlay
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -27,23 +32,26 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -57,9 +65,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import app.dapter.finance.presentation.localization.AppStrings
@@ -70,11 +80,18 @@ import app.dapter.finance.presentation.dialogs.TransactionsFilterFabMenu
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.presentation.components.ExpressiveBottomNav
 import app.dapter.finance.presentation.components.M3ExpressiveLoadingOverlay
+import app.dapter.finance.ui.theme.ActionFabShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.PillShape
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import app.dapter.finance.presentation.dialogs.AddAccountDialog
@@ -92,8 +109,6 @@ import app.dapter.finance.presentation.screens.BudgetsScreen
 import app.dapter.finance.presentation.screens.CategoriesScreen
 import app.dapter.finance.presentation.screens.DashboardScreen
 import app.dapter.finance.presentation.screens.SettingsScreen
-import app.dapter.finance.presentation.screens.SummaryScreen
-import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.presentation.screens.TransactionsScreen
 import app.dapter.finance.presentation.viewmodel.MainViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -140,30 +155,34 @@ class MainActivity : FragmentActivity() {
         handleShortcutIntent(intent)
 
         setContent {
-            val state by viewModel.uiState.collectAsState()
+            val themeConfig by viewModel.themeConfigState.collectAsState()
             val isLocked by authManager.isLocked.collectAsState()
-            val isDark = when (state.userProfile.themeMode) {
+            val isDark = when (themeConfig.themeMode) {
                 "DARK" -> true
                 "LIGHT" -> false
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
-            val appStrings = remember(state.appLanguage) { AppStrings(state.appLanguage) }
-            LaunchedEffect(state.appLanguage) {
+            val appStrings = remember(themeConfig.appLanguage) { AppStrings(themeConfig.appLanguage) }
+            LaunchedEffect(themeConfig.appLanguage) {
                 try {
-                    val targetLocales = androidx.core.os.LocaleListCompat.forLanguageTags(state.appLanguage.code)
+                    val targetLocales = androidx.core.os.LocaleListCompat.forLanguageTags(themeConfig.appLanguage.code)
                     val currentLocales = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales()
-                    if (currentLocales.isEmpty || currentLocales[0]?.language != state.appLanguage.code) {
+                    if (currentLocales.isEmpty || currentLocales[0]?.language != themeConfig.appLanguage.code) {
                         androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(targetLocales)
                     }
                 } catch (_: Throwable) {}
             }
             DapterTheme(
                 darkTheme = isDark,
-                dynamicColor = state.userProfile.useDynamicColor,
-                headerConfig = state.userProfile.headerConfig
+                dynamicColor = themeConfig.useDynamicColor,
+                headerConfig = themeConfig.headerConfig
             ) {
+                val shakePrivacyHidden by rememberShakePrivacyToggleState(persistState = true)
                 Box(modifier = Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalAppStrings provides appStrings) {
+                    CompositionLocalProvider(
+                        LocalAppStrings provides appStrings,
+                        LocalPrivacyModeEnabled provides shakePrivacyHidden
+                    ) {
                         MainAppContent(viewModel = viewModel)
                     }
 
@@ -220,18 +239,32 @@ class MainActivity : FragmentActivity() {
     }
 }
 
+private val SECONDARY_FULL_SCREEN_TABS = setOf(
+    NavTab.SETTINGS,
+    NavTab.CATEGORIES,
+    NavTab.BANKS,
+    NavTab.PARSER_RULES,
+    NavTab.DEBTS,
+    NavTab.RECEIPT_SCANNER,
+    NavTab.ADD_TRANSACTION,
+    NavTab.MONTHLY_RECAP
+)
+
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun MainAppContent(viewModel: MainViewModel) {
-    val state by viewModel.uiState.collectAsState()
+fun MainAppContent(
+    viewModel: MainViewModel
+) {
+    val chrome by viewModel.appChromeState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
-    val isDark = when (state.userProfile.themeMode) {
+    val isDark = when (chrome.themeMode) {
         "DARK" -> true
         "LIGHT" -> false
         else -> androidx.compose.foundation.isSystemInDarkTheme()
     }
 
-    LaunchedEffect(state.userNotificationMessage) {
-        state.userNotificationMessage?.let { msg ->
+    LaunchedEffect(chrome.userNotificationMessage) {
+        chrome.userNotificationMessage?.let { msg ->
             snackbarHostState.showSnackbar(
                 message = msg,
                 duration = SnackbarDuration.Short
@@ -253,290 +286,521 @@ fun MainAppContent(viewModel: MainViewModel) {
         pageCount = { primaryTabs.size }
     )
     val coroutineScope = rememberCoroutineScope()
-    var previousTab by remember { mutableStateOf(NavTab.DASHBOARD) }
-    var isProgrammaticScroll by remember { mutableStateOf(false) }
+    val isProgrammaticScrollState = remember { mutableStateOf(false) }
+    var isSecondaryTransitionRunning by remember { mutableStateOf(false) }
 
-    val isFullScreenSecondary = state.currentTab in listOf(
-        NavTab.SETTINGS, NavTab.CATEGORIES, NavTab.BANKS,
-        NavTab.PARSER_RULES, NavTab.DEBTS, NavTab.RECEIPT_SCANNER,
-        NavTab.ADD_TRANSACTION, NavTab.MONTHLY_RECAP
-    )
+    val activeTab = chrome.currentTab
+    val latestActiveTab by rememberUpdatedState(activeTab)
+    val isFullScreenSecondary = activeTab in SECONDARY_FULL_SCREEN_TABS
 
     // Synchronize pager settledPage back to ViewModel on user swipe completion without feedback loops
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage to isProgrammaticScroll }
+        snapshotFlow { pagerState.settledPage to isProgrammaticScrollState.value }
             .distinctUntilChanged()
             .collect { (settledIndex, programmatic) ->
                 if (!programmatic) {
                     val targetTab = primaryTabs.getOrNull(settledIndex)
-                    if (targetTab != null && state.currentTab in primaryTabs && state.currentTab != targetTab) {
+                    val current = latestActiveTab
+                    if (targetTab != null && current in primaryTabs && current != targetTab) {
                         viewModel.selectTab(targetTab)
                     }
                 }
             }
     }
 
-    // Programmatic navigation to tab with M3 Expressive spring animation
-    LaunchedEffect(state.currentTab) {
-        val targetIndex = primaryTabs.indexOf(state.currentTab)
+    // Programmatic navigation to tab with M3 Expressive spring animation (or instant snap in reduced motion)
+    LaunchedEffect(activeTab) {
+        val targetIndex = primaryTabs.indexOf(activeTab)
         if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
-            isProgrammaticScroll = true
+            isProgrammaticScrollState.value = true
             try {
-                pagerState.animateScrollToPage(
-                    page = targetIndex,
-                    animationSpec = spring(
-                        dampingRatio = 0.82f,
-                        stiffness = Spring.StiffnessMediumLow
+                if (ExpressiveMotionTokens.areSystemAnimatorsEnabled()) {
+                    pagerState.animateScrollToPage(
+                        page = targetIndex,
+                        animationSpec = ExpressiveMotionTokens.spatialSpring()
                     )
-                )
+                } else {
+                    pagerState.scrollToPage(targetIndex)
+                }
             } finally {
-                isProgrammaticScroll = false
+                isProgrammaticScrollState.value = false
             }
         }
     }
 
-    var predictiveBackProgress by remember { mutableStateOf(0f) }
+    var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
 
     // Predictive back handler with real-time gesture scrubbing preview
     PredictiveBackHandler(
-        enabled = state.selectedDetailTransaction != null || state.currentTab != NavTab.DASHBOARD || isFullScreenSecondary
+        enabled = chrome.hasSelectedDetailTransaction || activeTab != NavTab.DASHBOARD || isFullScreenSecondary
     ) { progress ->
         try {
             progress.collect { backEvent ->
                 predictiveBackProgress = backEvent.progress.coerceIn(0f, 1f)
             }
             predictiveBackProgress = 0f
-            when {
-                state.selectedDetailTransaction != null -> {
-                    viewModel.selectDetailTransaction(null)
-                }
-                state.currentTab == NavTab.ADD_TRANSACTION || state.currentTab == NavTab.MONTHLY_RECAP -> {
-                    viewModel.selectTab(previousTab)
-                }
-                state.currentTab == NavTab.SETTINGS -> {
-                    viewModel.selectTab(previousTab)
-                }
-                state.currentTab in listOf(NavTab.CATEGORIES, NavTab.BANKS, NavTab.PARSER_RULES, NavTab.DEBTS, NavTab.RECEIPT_SCANNER) -> {
-                    viewModel.selectTab(NavTab.SETTINGS)
-                }
-                state.currentTab != NavTab.DASHBOARD -> {
-                    viewModel.selectTab(NavTab.DASHBOARD)
-                }
-            }
+            viewModel.navigateBack()
         } catch (_: kotlinx.coroutines.CancellationException) {
             predictiveBackProgress = 0f
         }
     }
 
+    val onActionClick = remember(viewModel) {
+        {
+            if (latestActiveTab == NavTab.TRANSACTIONS) {
+                viewModel.toggleFilterFabMenu()
+            } else {
+                viewModel.openAddTransaction()
+            }
+        }
+    }
+    val onDismissFilterFabMenu = remember(viewModel) { { viewModel.toggleFilterFabMenu(false) } }
+
+    BackHandler(enabled = chrome.showFilterFabMenu && activeTab == NavTab.TRANSACTIONS) {
+        onDismissFilterFabMenu()
+    }
+
+    val pagerProgressProvider = remember(pagerState) {
+        {
+            if (pagerState.isScrollInProgress && !isProgrammaticScrollState.value) {
+                (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    .coerceIn(0f, (primaryTabs.size - 1).toFloat())
+            } else {
+                Float.NaN
+            }
+        }
+    }
+
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val fastEffectsFloat = ExpressiveMotionTokens.fastEffects<Float>()
+    val fastSpatialFloat = ExpressiveMotionTokens.fastSpatial<Float>()
+    val fastSpatialOffset = ExpressiveMotionTokens.fastSpatial<androidx.compose.ui.unit.IntOffset>()
+    val strings = LocalAppStrings.current
+
+    val bottomScrimColor = MaterialTheme.colorScheme.background
+    val bottomScrimBrush = remember(bottomScrimColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                bottomScrimColor.copy(alpha = 0.85f)
+            )
+        )
+    }
+
+    var hasRenderedFirstFrame by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        hasRenderedFirstFrame = true
+    }
+
     Scaffold(
-        snackbarHost = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                SnackbarHost(hostState = snackbarHostState) { data ->
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
-                        shadowElevation = 14.dp,
-                        tonalElevation = 6.dp,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
+                snackbarHost = {
+                    val snackbarBottomPadding = if (!chrome.hasSelectedDetailTransaction && !isFullScreenSecondary) {
+                        152.dp
+                    } else {
+                        24.dp
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 24.dp)
+                            .padding(bottom = snackbarBottomPadding),
+                        contentAlignment = Alignment.BottomCenter
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
+                        SnackbarHost(hostState = snackbarHostState) { data ->
+                            Surface(
+                                shape = PillShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                shadowElevation = 6.dp,
+                                tonalElevation = 0.dp
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Info,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = data.visuals.message,
+                                        style = MaterialTheme.typography.bodyMediumEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            Text(
-                                text = data.visuals.message,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
                         }
                     }
-                }
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxSize()
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding())
-        ) {
-            // Horizontal swipe pager between 4 primary tabs
-            HorizontalPager(
-                state = pagerState,
-                userScrollEnabled = true,
-                beyondViewportPageCount = 1,
+                },
+                containerColor = MaterialTheme.colorScheme.background,
                 modifier = Modifier.fillMaxSize()
-            ) { page ->
-                when (primaryTabs[page]) {
-                    NavTab.DASHBOARD -> DashboardScreen(
-                        state = state,
-                        onAccountSelect = { viewModel.selectAccount(it) },
-                        onAddAccountClick = { viewModel.toggleAddAccountDialog(true) },
-                        onEditAccountClick = { viewModel.toggleEditAccountDialog(true, it) },
-                        onUpdateAccount = { viewModel.updateAccount(it) },
-                        onDismissEditAccount = { viewModel.toggleEditAccountDialog(false) },
-                        onQuickAddClick = {
-                            previousTab = NavTab.DASHBOARD
-                            viewModel.selectTab(NavTab.ADD_TRANSACTION)
-                        },
-                        onNavigateTab = { viewModel.selectTab(it) },
-                        onProfileAvatarClick = {
-                            previousTab = NavTab.DASHBOARD
-                            viewModel.selectTab(NavTab.SETTINGS)
-                        },
-                        onEditProfileClick = {
-                            previousTab = NavTab.DASHBOARD
-                            viewModel.selectTab(NavTab.SETTINGS)
-                        },
-                        onTransactionClick = { tx ->
-                            viewModel.selectTab(NavTab.TRANSACTIONS)
-                            viewModel.selectDetailTransaction(tx)
-                        },
-                        onDeleteAccount = { viewModel.deleteAccount(it) },
-                        onApplySplitRefund = { viewModel.applySplitRefund(it) },
-                        onDismissSplitRefund = { viewModel.dismissSplitRefund(it) },
-                        onOpenInboxZeroSwipe = { viewModel.setInboxZeroSwipeVisible(true) }
-                    )
-
-                    NavTab.TRANSACTIONS -> TransactionsScreen(
-                        state = state,
-                        onSearchChange = { viewModel.setSearchQuery(it) },
-                        onSelectAccount = { viewModel.selectAccount(it) },
-                        onSelectCategory = { viewModel.selectCategory(it) },
-                        onSelectSubcategory = { viewModel.selectSubcategory(it) },
-                        onSelectDateRange = { viewModel.setDateRangeFilter(it) },
-                        onSetCustomDateRange = { start, end -> viewModel.setCustomDateRange(start, end) },
-                        onDeleteTransaction = { viewModel.deleteTransaction(it) },
-                        onRestoreTransaction = { viewModel.restoreTransaction(it) },
-                        onAddTransactionClick = {
-                            previousTab = NavTab.TRANSACTIONS
-                            viewModel.selectTab(NavTab.ADD_TRANSACTION)
-                        },
-                        onSelectTransaction = { viewModel.selectDetailTransaction(it) },
-                        onEditTransaction = { viewModel.toggleEditTransactionDialog(true, it) },
-                        onOpenCategoryCustomizer = { cat -> viewModel.toggleCategoryCustomizerDialog(true, cat) },
-                        onSplitTransaction = { tx, preset -> viewModel.splitTransactionByPreset(tx, preset) },
-                        onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() },
-                        onToggleTransactionSelection = { viewModel.toggleTransactionSelection(it) },
-                        onSetSelectionMode = { viewModel.setSelectionMode(it) },
-                        onSelectAllTransactions = { viewModel.selectAllFilteredTransactions() },
-                        onClearTransactionSelection = { viewModel.clearTransactionSelection() },
-                        onOpenGroupDialog = { viewModel.openGroupDialogForSelected() },
-                        onCloseGroupDialog = { viewModel.closeGroupDialog() },
-                        onOpenAddToGroupSheet = { viewModel.openAddToGroupSheet(it) },
-                        onCloseAddToGroupSheet = { viewModel.closeAddToGroupSheet() },
-                        onGroupTransactions = { parentId, childIds -> viewModel.groupTransactions(parentId, childIds) },
-                        onUngroupTransaction = { viewModel.ungroupTransaction(it) },
-                        onUngroupAllChildren = { viewModel.ungroupAllChildren(it) },
-                        onProfileAvatarClick = {
-                            previousTab = NavTab.TRANSACTIONS
-                            viewModel.selectTab(NavTab.SETTINGS)
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(top = innerPadding.calculateTopPadding())
+                ) {
+                    // Horizontal swipe pager between 4 primary tabs without outer LookaheadScope overhead
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = true,
+                        beyondViewportPageCount = if (hasRenderedFirstFrame) 1 else 0,
+                        key = { primaryTabs[it].name },
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        when (primaryTabs[page]) {
+                            NavTab.DASHBOARD -> DashboardTabHost(viewModel = viewModel)
+                            NavTab.TRANSACTIONS -> TransactionsTabHost(viewModel = viewModel)
+                            NavTab.ANALYTICS -> AnalyticsTabHost(viewModel = viewModel, isDark = isDark)
+                            NavTab.BUDGETS -> BudgetsTabHost(viewModel = viewModel)
+                            else -> Unit
                         }
+                    }
+
+                    SecondaryScreensOverlay(
+                        currentTab = activeTab,
+                        previousTab = chrome.previousTab,
+                        isFullScreenSecondary = isFullScreenSecondary,
+                        isDark = isDark,
+                        viewModel = viewModel,
+                        snackbarHostState = snackbarHostState,
+                        coroutineScope = coroutineScope,
+                        predictiveBackProgressProvider = { predictiveBackProgress },
+                        onTransitionRunningChanged = { isSecondaryTransitionRunning = it }
                     )
 
-                    NavTab.ANALYTICS -> AnalyticsScreen(
-                        state = state,
-                        onMonthSelected = { viewModel.selectAnalyticsMonth(it) },
-                        onCategorySelected = { viewModel.selectAnalyticsCategory(it) },
-                        onToggleDarkMode = { viewModel.toggleDarkMode(isDark) },
-                        onProfileAvatarClick = {
-                            previousTab = NavTab.ANALYTICS
-                            viewModel.selectTab(NavTab.SETTINGS)
-                        },
-                        onOpenMonthlyRecap = {
-                            previousTab = NavTab.ANALYTICS
-                            viewModel.selectTab(NavTab.MONTHLY_RECAP)
-                        }
+                    // Dismiss Scrim when Filter FAB Menu is expanded (pointerInput avoids interactive sibling overlap)
+                    if (chrome.showFilterFabMenu && activeTab == NavTab.TRANSACTIONS) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    detectTapGestures { onDismissFilterFabMenu() }
+                                }
+                        )
+                    }
+
+                    // Subtle non-interactive bottom gradient scrim behind all bottom chrome
+                    if (!chrome.hasSelectedDetailTransaction && !isFullScreenSecondary) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(bottomScrimBrush)
+                                .navigationBarsPadding()
+                                .height(96.dp)
+                        )
+                    }
+
+                    // Floating Filter FAB Menu (pops up above the contextual button on Transactions tab)
+                    FilterFabMenuHost(
+                        visible = chrome.showFilterFabMenu &&
+                            activeTab == NavTab.TRANSACTIONS &&
+                            !chrome.hasSelectedDetailTransaction &&
+                            !isFullScreenSecondary,
+                        viewModel = viewModel,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(bottom = 92.dp, end = 16.dp)
                     )
 
-                    NavTab.BUDGETS -> BudgetsScreen(
-                        state = state,
-                        onAddBudgetClick = { viewModel.toggleAddBudgetDialog(true) },
-                        onDeleteBudget = { viewModel.deleteBudget(it) },
-                        onAddRecurringClick = { viewModel.toggleAddRecurringDialog(true) },
-                        onExecuteRecurring = { viewModel.executeRecurringRule(it) },
-                        onDeleteRecurring = { viewModel.deleteRecurringRule(it) },
-                        onAddGoalClick = { viewModel.toggleAddGoalDialog(true) },
-                        onContributeGoalClick = { viewModel.toggleContributeGoalDialog(true, it) },
-                        onEditGoalClick = { viewModel.toggleAddGoalDialog(true, it) },
-                        onDeleteGoal = { viewModel.deleteGoal(it) },
-                        onAddImpulseClick = { viewModel.setAddImpulseCooldownVisible(true) },
-                        onImpulseSaved = { viewModel.resolveImpulseCooldownSaved(it) },
-                        onImpulsePurchased = { viewModel.resolveImpulseCooldownPurchased(it) },
-                        onProfileAvatarClick = {
-                            previousTab = NavTab.BUDGETS
-                            viewModel.selectTab(NavTab.SETTINGS)
+                    // Floating pill navigation (hides smoothly in full-screen detailed view and secondary screens)
+                    AnimatedVisibility(
+                        visible = !chrome.hasSelectedDetailTransaction && !isFullScreenSecondary,
+                        enter = if (animatorsEnabled) {
+                            fadeIn(fastEffectsFloat) + slideInVertically(
+                                animationSpec = fastSpatialOffset,
+                                initialOffsetY = { it / 2 }
+                            )
+                        } else {
+                            EnterTransition.None
                         },
-                        onScheduleOnDayClick = { day ->
-                            viewModel.toggleAddRecurringDialog(true, day)
+                        exit = if (animatorsEnabled) {
+                            fadeOut(fastEffectsFloat) + slideOutVertically(
+                                animationSpec = ExpressiveMotionTokens.effectsSpring(),
+                                targetOffsetY = { it / 2 }
+                            )
+                        } else {
+                            ExitTransition.None
                         },
-                        onAddDetectedSubscription = { sub ->
-                            viewModel.addDetectedSubscriptionToCalendar(sub)
-                        }
-                    )
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    ) {
+                        ExpressiveBottomNav(
+                            currentTab = activeTab,
+                            onTabSelect = viewModel::selectTab,
+                            isFilterMenuExpanded = chrome.showFilterFabMenu,
+                            showNavLabels = chrome.showNavLabels,
+                            pagerProgress = pagerProgressProvider,
+                            onActionClick = onActionClick
+                        )
+                    }
 
-                    else -> Unit
+                    // Material 3 Expressive Loading Overlay for Statement Parsing & Importing
+                    M3ExpressiveLoadingOverlay(
+                        title = if (chrome.isImportingStatement) "Импорт транзакций..." else "Анализ банковской выписки...",
+                        subtitle = if (chrome.isImportingStatement) "Дедупликация и запись в базу данных" else "Чтение структуры документа и классификация",
+                        visible = chrome.isParsingStatement || chrome.isImportingStatement
+                    )
                 }
             }
 
-            // Overlay for secondary full-screen tabs with M3 Expressive directional transitions
-            AnimatedVisibility(
-                visible = isFullScreenSecondary,
-                enter = M3ExpressiveTransitions.resolveEnterTransition(
-                    fromRoute = NavRoutes.fromNavTab(previousTab).route,
-                    toRoute = NavRoutes.fromNavTab(state.currentTab).route
-                ),
-                exit = M3ExpressiveTransitions.resolveExitTransition(
-                    fromRoute = NavRoutes.fromNavTab(state.currentTab).route,
-                    toRoute = NavRoutes.fromNavTab(previousTab).route
-                ),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val p = predictiveBackProgress
-                        val s = 1f - (0.08f * p)
-                        scaleX = s
-                        scaleY = s
-                        translationX = p * 36.dp.toPx()
-                        alpha = 1f - (0.20f * p)
-                    }
-                    .background(MaterialTheme.colorScheme.background)
-            ) {
-                AnimatedContent(
-                    targetState = state.currentTab,
-                    transitionSpec = {
-                        val fromR = NavRoutes.fromNavTab(initialState).route
-                        val toR = NavRoutes.fromNavTab(targetState).route
-                        M3ExpressiveTransitions.resolveEnterTransition(fromR, toR)
-                            .togetherWith(M3ExpressiveTransitions.resolveExitTransition(fromR, toR))
-                    },
-                    label = "secondary_screen_expressive_transition",
-                    modifier = Modifier.fillMaxSize()
-                ) { targetSecondaryTab ->
+    MainDialogsHost(viewModel = viewModel)
+}
+
+@Composable
+private fun DashboardTabHost(viewModel: MainViewModel) {
+    val state by viewModel.dashboardTabState.collectAsState()
+    DashboardScreen(
+        state = state,
+        onAccountSelect = viewModel::selectAccount,
+        onAddAccountClick = viewModel::openAddAccountDialog,
+        onEditAccountClick = viewModel::openEditAccountDialog,
+        onUpdateAccount = viewModel::updateAccount,
+        onDismissEditAccount = viewModel::dismissEditAccountDialog,
+        onQuickAddClick = viewModel::openAddTransaction,
+        onNavigateTab = viewModel::selectTab,
+        onProfileAvatarClick = viewModel::openSettings,
+        onEditProfileClick = viewModel::openSettings,
+        onTransactionClick = viewModel::openTransactionDetail,
+        onDeleteAccount = viewModel::deleteAccount,
+        onApplySplitRefund = viewModel::applySplitRefund,
+        onDismissSplitRefund = viewModel::dismissSplitRefund,
+        onOpenInboxZeroSwipe = viewModel::openInboxZeroSwipe,
+        onOnlyThisOneCategoryMove = viewModel::onlyThisOneCategoryMove,
+        onUndoLearnedCategoryMove = viewModel::undoLearnedCategoryMove,
+        onDismissLearnedCategoryMove = viewModel::dismissLearnedCategoryMove
+    )
+}
+
+@Composable
+private fun TransactionsTabHost(viewModel: MainViewModel) {
+    val state by viewModel.transactionsTabState.collectAsState()
+    val onGroupTransactions = remember(viewModel) {
+        { parentId: Long, childIds: List<Long> -> viewModel.groupTransactions(parentId, childIds) }
+    }
+    val onUngroupTransaction = remember(viewModel) {
+        { childId: Long -> viewModel.ungroupTransaction(childId) }
+    }
+    val onUngroupAllChildren = remember(viewModel) {
+        { parentId: Long -> viewModel.ungroupAllChildren(parentId) }
+    }
+    TransactionsScreen(
+        state = state,
+        onSearchChange = viewModel::setSearchQuery,
+        onSelectAccount = viewModel::selectAccount,
+        onSelectCategory = viewModel::selectCategory,
+        onSelectSubcategory = viewModel::selectSubcategory,
+        onSelectDateRange = viewModel::setDateRangeFilter,
+        onSetCustomDateRange = viewModel::setCustomDateRange,
+        onDeleteTransaction = viewModel::deleteTransaction,
+        onRestoreTransaction = viewModel::restoreTransaction,
+        onAddTransactionClick = viewModel::openAddTransaction,
+        onSelectTransaction = viewModel::selectDetailTransaction,
+        onEditTransaction = viewModel::openEditTransactionDialog,
+        onOpenCategoryCustomizer = viewModel::openCategoryCustomizer,
+        onSplitTransaction = viewModel::splitTransactionByPreset,
+        onAutoRecategorize = viewModel::autoRecategorizeUnassignedTransactions,
+        onToggleTransactionSelection = viewModel::toggleTransactionSelection,
+        onSetSelectionMode = viewModel::setSelectionMode,
+        onSelectAllTransactions = viewModel::selectAllFilteredTransactions,
+        onClearTransactionSelection = viewModel::clearTransactionSelection,
+        onOpenGroupDialog = viewModel::openGroupDialogForSelected,
+        onCloseGroupDialog = viewModel::closeGroupDialog,
+        onOpenAddToGroupSheet = viewModel::openAddToGroupSheet,
+        onCloseAddToGroupSheet = viewModel::closeAddToGroupSheet,
+        onGroupTransactions = onGroupTransactions,
+        onUngroupTransaction = onUngroupTransaction,
+        onUngroupAllChildren = onUngroupAllChildren,
+        onOnlyThisOneCategoryMove = viewModel::onlyThisOneCategoryMove,
+        onUndoLearnedCategoryMove = viewModel::undoLearnedCategoryMove,
+        onDismissLearnedCategoryMove = viewModel::dismissLearnedCategoryMove,
+        onProfileAvatarClick = viewModel::openSettings
+    )
+}
+
+@Composable
+private fun AnalyticsTabHost(
+    viewModel: MainViewModel,
+    isDark: Boolean
+) {
+    val state by viewModel.analyticsTabState.collectAsState()
+    val latestIsDark by rememberUpdatedState(isDark)
+    val onToggleDarkMode = remember(viewModel) {
+        { viewModel.toggleDarkMode(latestIsDark) }
+    }
+    AnalyticsScreen(
+        state = state,
+        onMonthSelected = viewModel::selectAnalyticsMonth,
+        onCategorySelected = viewModel::selectAnalyticsCategory,
+        onToggleDarkMode = onToggleDarkMode,
+        onProfileAvatarClick = viewModel::openSettings,
+        onOpenMonthlyRecap = viewModel::openMonthlyRecap
+    )
+}
+
+@Composable
+private fun BudgetsTabHost(viewModel: MainViewModel) {
+    val state by viewModel.budgetsTabState.collectAsState()
+    BudgetsScreen(
+        state = state,
+        onAddBudgetClick = viewModel::openAddBudgetDialog,
+        onDeleteBudget = viewModel::deleteBudget,
+        onAddRecurringClick = viewModel::openAddRecurringDialog,
+        onExecuteRecurring = viewModel::executeRecurringRule,
+        onDeleteRecurring = viewModel::deleteRecurringRule,
+        onAddGoalClick = viewModel::openAddGoalDialog,
+        onContributeGoalClick = viewModel::openContributeGoalDialog,
+        onEditGoalClick = viewModel::openEditGoalDialog,
+        onDeleteGoal = viewModel::deleteGoal,
+        onAddImpulseClick = viewModel::openAddImpulseCooldownDialog,
+        onImpulseSaved = viewModel::resolveImpulseCooldownSaved,
+        onImpulsePurchased = viewModel::resolveImpulseCooldownPurchased,
+        onProfileAvatarClick = viewModel::openSettings,
+        onScheduleOnDayClick = viewModel::openAddRecurringDialogForDay,
+        onAddDetectedSubscription = viewModel::addDetectedSubscriptionToCalendar
+    )
+}
+
+@Composable
+private fun FilterFabMenuHost(
+    visible: Boolean,
+    viewModel: MainViewModel,
+    modifier: Modifier = Modifier
+) {
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val fastEffectsFloat = ExpressiveMotionTokens.fastEffects<Float>()
+    val fastSpatialFloat = ExpressiveMotionTokens.fastSpatial<Float>()
+    val fastSpatialOffset = ExpressiveMotionTokens.fastSpatial<androidx.compose.ui.unit.IntOffset>()
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (animatorsEnabled) {
+            fadeIn(fastEffectsFloat) +
+                slideInVertically(animationSpec = fastSpatialOffset, initialOffsetY = { it / 4 }) +
+                scaleIn(initialScale = 0.92f, animationSpec = fastSpatialFloat)
+        } else {
+            EnterTransition.None
+        },
+        exit = if (animatorsEnabled) {
+            fadeOut(fastEffectsFloat) +
+                slideOutVertically(animationSpec = ExpressiveMotionTokens.effectsSpring(), targetOffsetY = { it / 4 }) +
+                scaleOut(targetScale = 0.92f, animationSpec = fastEffectsFloat)
+        } else {
+            ExitTransition.None
+        },
+        modifier = modifier
+    ) {
+        val filterState by viewModel.filterFabMenuState.collectAsState()
+        val onCategoryClick = remember(viewModel) { { viewModel.openQuickFilterSection(QuickFilterSection.CATEGORY) } }
+        val onSearchClick = remember(viewModel) { { viewModel.openQuickFilterSection(QuickFilterSection.SEARCH) } }
+        val onDateClick = remember(viewModel) { { viewModel.openQuickFilterSection(QuickFilterSection.DATE) } }
+        val onAccountClick = remember(viewModel) { { viewModel.openQuickFilterSection(QuickFilterSection.ACCOUNT) } }
+        val onAutoCategorizeClick = remember(viewModel) {
+            {
+                viewModel.toggleFilterFabMenu(false)
+                viewModel.autoRecategorizeUnassignedTransactions()
+            }
+        }
+        TransactionsFilterFabMenu(
+            selectedCategoryName = filterState.selectedCategoryName,
+            searchQuery = filterState.searchQuery,
+            selectedDateRange = filterState.selectedDateRange,
+            selectedAccountName = filterState.selectedAccountName,
+            onCategoryClick = onCategoryClick,
+            onSearchClick = onSearchClick,
+            onDateClick = onDateClick,
+            onAccountClick = onAccountClick,
+            onAutoCategorizeClick = onAutoCategorizeClick
+        )
+    }
+}
+
+@Composable
+private fun SecondaryScreensOverlay(
+    currentTab: NavTab,
+    previousTab: NavTab,
+    isFullScreenSecondary: Boolean,
+    isDark: Boolean,
+    viewModel: MainViewModel,
+    snackbarHostState: SnackbarHostState,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    predictiveBackProgressProvider: () -> Float,
+    onTransitionRunningChanged: (Boolean) -> Unit
+) {
+    var activeSecondaryTab by remember { mutableStateOf(NavTab.SETTINGS) }
+    if (isFullScreenSecondary) {
+        activeSecondaryTab = currentTab
+    }
+
+    val secondaryVisibilityTransition = updateTransition(
+        targetState = isFullScreenSecondary,
+        label = "secondary_visibility_transition"
+    )
+    val secondaryTabTransition = updateTransition(
+        targetState = activeSecondaryTab,
+        label = "secondary_screen_expressive_transition"
+    )
+    val isOverlayActive = secondaryVisibilityTransition.currentState || secondaryVisibilityTransition.targetState
+    val isRunning = secondaryVisibilityTransition.isRunning ||
+        (isOverlayActive && secondaryTabTransition.isRunning)
+
+    LaunchedEffect(isRunning) {
+        onTransitionRunningChanged(isRunning)
+    }
+
+    if (!isOverlayActive) return
+
+    val state by viewModel.uiState.collectAsState()
+
+    secondaryVisibilityTransition.AnimatedVisibility(
+        visible = { it },
+        enter = M3ExpressiveTransitions.resolveEnterTransition(
+            fromRoute = NavRoutes.fromNavTab(previousTab).route,
+            toRoute = NavRoutes.fromNavTab(activeSecondaryTab).route
+        ),
+        exit = M3ExpressiveTransitions.resolveExitTransition(
+            fromRoute = NavRoutes.fromNavTab(activeSecondaryTab).route,
+            toRoute = NavRoutes.fromNavTab(previousTab).route
+        ),
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = predictiveBackProgressProvider()
+                val s = 1f - (0.08f * p)
+                scaleX = s
+                scaleY = s
+                translationX = p * 36.dp.toPx()
+                alpha = 1f - (0.20f * p)
+            }
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        secondaryTabTransition.AnimatedContent(
+            transitionSpec = {
+                val fromR = NavRoutes.fromNavTab(initialState).route
+                val toR = NavRoutes.fromNavTab(targetState).route
+                M3ExpressiveTransitions.resolveEnterTransition(fromR, toR)
+                    .togetherWith(M3ExpressiveTransitions.resolveExitTransition(fromR, toR))
+            },
+            modifier = Modifier.fillMaxSize()
+        ) { targetSecondaryTab ->
+            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
                 when (targetSecondaryTab) {
                     NavTab.SETTINGS -> SettingsScreen(
                         state = state,
@@ -650,52 +914,57 @@ fun MainAppContent(viewModel: MainViewModel) {
                         }
                     )
 
-                    NavTab.ADD_TRANSACTION -> AddTransactionScreen(
-                        accounts = state.accounts,
-                        categories = state.categories,
-                        subcategories = state.subcategories,
-                        recentMerchants = state.transactions.map { it.merchant }.filter { it.isNotBlank() }.distinct().take(20),
-                        initialAccountId = state.selectedAccountId,
-                        userProfile = state.userProfile,
-                        onBackClick = { viewModel.selectTab(previousTab) },
-                        onProfileAvatarClick = {
-                            viewModel.selectTab(NavTab.SETTINGS)
-                        },
-                        onAllCategoriesClick = {
-                            viewModel.selectTab(NavTab.CATEGORIES)
-                        },
-                        onSaveTransaction = { accountId, toAccountId, amount, type, categoryId, subcategoryId, merchant, note, tags, autoCategorizeFuture ->
-                            viewModel.addTransaction(
-                                accountId = accountId,
-                                toAccountId = toAccountId,
-                                amount = amount,
-                                type = type,
-                                categoryId = categoryId,
-                                subcategoryId = subcategoryId,
-                                merchant = merchant,
-                                note = note,
-                                tags = tags,
-                                autoCategorizeFuture = autoCategorizeFuture
-                            )
-                            viewModel.selectTab(previousTab)
-                        },
-                        onSaveTransactionWithTimestamp = { accountId, toAccountId, amount, type, categoryId, subcategoryId, merchant, note, tags, autoCategorizeFuture, timestamp ->
-                            viewModel.addTransaction(
-                                accountId = accountId,
-                                toAccountId = toAccountId,
-                                amount = amount,
-                                type = type,
-                                categoryId = categoryId,
-                                subcategoryId = subcategoryId,
-                                merchant = merchant,
-                                note = note,
-                                tags = tags,
-                                timestamp = timestamp,
-                                autoCategorizeFuture = autoCategorizeFuture
-                            )
-                            viewModel.selectTab(previousTab)
+                    NavTab.ADD_TRANSACTION -> {
+                        val recentMerchants = remember(state.transactions) {
+                            state.transactions.map { it.merchant }.filter { it.isNotBlank() }.distinct().take(20)
                         }
-                    )
+                        AddTransactionScreen(
+                            accounts = state.accounts,
+                            categories = state.categories,
+                            subcategories = state.subcategories,
+                            recentMerchants = recentMerchants,
+                            initialAccountId = state.selectedAccountId,
+                            userProfile = state.userProfile,
+                            onBackClick = { viewModel.selectTab(previousTab) },
+                            onProfileAvatarClick = {
+                                viewModel.selectTab(NavTab.SETTINGS)
+                            },
+                            onAllCategoriesClick = {
+                                viewModel.selectTab(NavTab.CATEGORIES)
+                            },
+                            onSaveTransaction = { accountId, toAccountId, amount, type, categoryId, subcategoryId, merchant, note, tags, autoCategorizeFuture ->
+                                viewModel.addTransaction(
+                                    accountId = accountId,
+                                    toAccountId = toAccountId,
+                                    amount = amount,
+                                    type = type,
+                                    categoryId = categoryId,
+                                    subcategoryId = subcategoryId,
+                                    merchant = merchant,
+                                    note = note,
+                                    tags = tags,
+                                    autoCategorizeFuture = autoCategorizeFuture
+                                )
+                                viewModel.selectTab(previousTab)
+                            },
+                            onSaveTransactionWithTimestamp = { accountId, toAccountId, amount, type, categoryId, subcategoryId, merchant, note, tags, autoCategorizeFuture, timestamp ->
+                                viewModel.addTransaction(
+                                    accountId = accountId,
+                                    toAccountId = toAccountId,
+                                    amount = amount,
+                                    type = type,
+                                    categoryId = categoryId,
+                                    subcategoryId = subcategoryId,
+                                    merchant = merchant,
+                                    note = note,
+                                    tags = tags,
+                                    timestamp = timestamp,
+                                    autoCategorizeFuture = autoCategorizeFuture
+                                )
+                                viewModel.selectTab(previousTab)
+                            }
+                        )
+                    }
 
                     NavTab.MONTHLY_RECAP -> app.dapter.finance.presentation.screens.MonthlyRecapScreen(
                         state = state,
@@ -712,110 +981,19 @@ fun MainAppContent(viewModel: MainViewModel) {
 
                     else -> Unit
                 }
-                }
             }
-
-            val activeTab = state.currentTab
-
-            // Dismiss Scrim when Filter FAB Menu is expanded
-            if (state.showFilterFabMenu && activeTab == NavTab.TRANSACTIONS) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            viewModel.toggleFilterFabMenu(false)
-                        }
-                )
-            }
-
-            // Floating Filter FAB Menu (pops up above the contextual button on Transactions tab)
-            AnimatedVisibility(
-                visible = state.showFilterFabMenu && activeTab == NavTab.TRANSACTIONS && state.selectedDetailTransaction == null && !isFullScreenSecondary,
-                enter = fadeIn(tween(200)) + slideInVertically(initialOffsetY = { it / 4 }) + scaleIn(initialScale = 0.92f),
-                exit = fadeOut(tween(150)) + slideOutVertically(targetOffsetY = { it / 4 }) + scaleOut(targetScale = 0.92f),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(bottom = 78.dp, end = 16.dp)
-            ) {
-                val selectedCatName = remember(state.selectedCategoryId, state.categories) {
-                    state.categories.find { it.id == state.selectedCategoryId }?.name
-                }
-                val selectedAccName = remember(state.selectedAccountId, state.accounts) {
-                    state.accounts.find { it.id == state.selectedAccountId }?.name
-                }
-
-                TransactionsFilterFabMenu(
-                    selectedCategoryName = selectedCatName,
-                    searchQuery = state.searchQuery,
-                    selectedDateRange = state.selectedDateRange,
-                    selectedAccountName = selectedAccName,
-                    onCategoryClick = {
-                        viewModel.openQuickFilterSection(QuickFilterSection.CATEGORY)
-                    },
-                    onSearchClick = {
-                        viewModel.openQuickFilterSection(QuickFilterSection.SEARCH)
-                    },
-                    onDateClick = {
-                        viewModel.openQuickFilterSection(QuickFilterSection.DATE)
-                    },
-                    onAccountClick = {
-                        viewModel.openQuickFilterSection(QuickFilterSection.ACCOUNT)
-                    },
-                    onAutoCategorizeClick = {
-                        viewModel.toggleFilterFabMenu(false)
-                        viewModel.autoRecategorizeUnassignedTransactions()
-                    }
-                )
-            }
-
-            // Floating pill navigation without background (hides smoothly in full-screen detailed view and secondary screens)
-            AnimatedVisibility(
-                visible = state.selectedDetailTransaction == null && !isFullScreenSecondary,
-                enter = fadeIn(tween(220)) + slideInVertically(initialOffsetY = { it / 2 }),
-                exit = fadeOut(tween(180)) + slideOutVertically(targetOffsetY = { it / 2 }),
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                ExpressiveBottomNav(
-                    currentTab = activeTab,
-                    onTabSelect = { tab ->
-                        viewModel.selectTab(tab)
-                    },
-                    isFilterMenuExpanded = state.showFilterFabMenu,
-                    showNavLabels = state.userProfile.showNavLabels,
-                    pagerProgress = {
-                        if (pagerState.isScrollInProgress && !isProgrammaticScroll) {
-                            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                                .coerceIn(0f, (primaryTabs.size - 1).toFloat())
-                        } else {
-                            Float.NaN
-                        }
-                    },
-                    onActionClick = {
-                        if (activeTab == NavTab.TRANSACTIONS) {
-                            viewModel.toggleFilterFabMenu()
-                        } else {
-                            previousTab = activeTab
-                            viewModel.selectTab(NavTab.ADD_TRANSACTION)
-                        }
-                    }
-                )
-            }
-
-            // Material 3 Expressive Loading Overlay for Statement Parsing & Importing
-            M3ExpressiveLoadingOverlay(
-                title = if (state.isImportingStatement) "Импорт транзакций..." else "Анализ банковской выписки...",
-                subtitle = if (state.isImportingStatement) "Дедупликация и запись в базу данных" else "Чтение структуры документа и классификация",
-                visible = state.isParsingStatement || state.isImportingStatement
-            )
         }
     }
+}
 
-    // Dialogs & Sheets
+@Composable
+private fun MainDialogsHost(viewModel: MainViewModel) {
+    val hasActiveDialog by viewModel.hasActiveDialog.collectAsState()
     var showQuickFilterCustomDateDialog by remember { mutableStateOf(false) }
+
+    if (!hasActiveDialog && !showQuickFilterCustomDateDialog) return
+
+    val state by viewModel.uiState.collectAsState()
 
     if (state.showQuickFilterPopup) {
         QuickFilterBottomSheet(
@@ -824,16 +1002,16 @@ fun MainAppContent(viewModel: MainViewModel) {
             selectedAccountId = state.selectedAccountId,
             selectedCategoryId = state.selectedCategoryId,
             selectedDateRange = state.selectedDateRange,
-            onSelectAccount = { viewModel.selectAccount(it) },
-            onSelectCategory = { viewModel.selectCategory(it) },
-            onSelectDateRange = { viewModel.setDateRangeFilter(it) },
+            onSelectAccount = viewModel::selectAccount,
+            onSelectCategory = viewModel::selectCategory,
+            onSelectDateRange = viewModel::setDateRangeFilter,
             onDismiss = { viewModel.toggleQuickFilterPopup(false) },
             searchQuery = state.searchQuery,
-            onSearchChange = { viewModel.setSearchQuery(it) },
+            onSearchChange = viewModel::setSearchQuery,
             focusedSection = state.activeQuickFilterSection,
             subcategories = state.subcategories,
             selectedSubcategoryId = state.selectedSubcategoryId,
-            onSelectSubcategory = { viewModel.selectSubcategory(it) },
+            onSelectSubcategory = viewModel::selectSubcategory,
             onOpenCustomDateRange = {
                 viewModel.toggleQuickFilterPopup(false)
                 showQuickFilterCustomDateDialog = true
@@ -997,8 +1175,15 @@ fun MainAppContent(viewModel: MainViewModel) {
     }
 
     if (state.showInboxZeroSwipeScreen) {
+        val unreviewedTransactions = remember(state.transactions) {
+            state.transactions.filter {
+                !it.isVerifiedFromStatement &&
+                    !it.isExcludedFromAnalytics &&
+                    "reviewed" !in it.tags
+            }.take(50)
+        }
         app.dapter.finance.presentation.screens.InboxZeroSwipeDialog(
-            unreviewedTransactions = state.transactions.filter { !it.isVerifiedFromStatement && !it.isExcludedFromAnalytics }.take(50),
+            unreviewedTransactions = unreviewedTransactions,
             categories = state.categories,
             onConfirmCategory = { tx -> viewModel.triageConfirmCategory(tx) },
             onChangeCategory = { tx, cat -> viewModel.triageChangeCategory(tx, cat) },

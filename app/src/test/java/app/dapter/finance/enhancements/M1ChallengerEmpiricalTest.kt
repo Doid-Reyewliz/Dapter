@@ -1,8 +1,8 @@
 ﻿package app.dapter.finance.enhancements
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import app.dapter.finance.data.local.entity.CategoryEntity
 import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.AccountType
@@ -13,13 +13,14 @@ import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.ui.theme.AdaptiveDynamicDarkColorScheme
 import app.dapter.finance.ui.theme.AdaptiveDynamicLightColorScheme
 import app.dapter.finance.ui.theme.DarkColorScheme
-import app.dapter.finance.ui.theme.DeepPurple
-import app.dapter.finance.ui.theme.DeepPurpleDark
 import app.dapter.finance.ui.theme.KaspiRed
-import app.dapter.finance.ui.theme.LavenderHero
 import app.dapter.finance.ui.theme.LightColorScheme
+import app.dapter.finance.ui.theme.OnPrimaryContainerDark
+import app.dapter.finance.ui.theme.OnPrimaryContainerLight
+import app.dapter.finance.ui.theme.PrimaryAccessibleLight
 import app.dapter.finance.ui.theme.PrimaryContainerDark
 import app.dapter.finance.ui.theme.PrimaryContainerLight
+import app.dapter.finance.ui.theme.PrimaryDark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -28,6 +29,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.math.max
+import kotlin.math.min
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -43,16 +46,13 @@ class M1ChallengerEmpiricalTest {
         assertEquals(15, defaultCategories.size)
 
         for (cat in defaultCategories) {
-            // Verify hex format is valid
             assertTrue("Category ${cat.name} hex must start with #", cat.colorHex.startsWith("#"))
             assertEquals(7, cat.colorHex.length)
 
-            // Verify CategoryVisualRegistry resolves the exact color
             val resolvedColor = CategoryVisualRegistry.getColor(cat.colorHex)
             assertNotEquals("Color for ${cat.name} must not be transparent", Color.Transparent, resolvedColor)
             assertTrue("Alpha must be 1.0", resolvedColor.alpha >= 0.99f)
 
-            // Verify icon resolves to non-null ImageVector
             val resolvedIcon = CategoryVisualRegistry.getIcon(cat.iconName)
             assertNotNull("Icon for ${cat.name} (${cat.iconName}) must resolve", resolvedIcon)
         }
@@ -74,20 +74,18 @@ class M1ChallengerEmpiricalTest {
     @Test
     fun testCategoryColorEdgeCases_malformedAndCorruptHex() {
         val defaultEmerald = Color(0xFF00A887)
-        // Corrupt characters
         assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("not_a_color"))
         assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#GG0000"))
         assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#ZZZZZZ"))
         assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("###"))
 
-        // Length anomalies
         assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#1"))
         assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#12"))
-        assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#123")) // 3-digit CSS hex not supported by parseColor -> falls back safely
+        assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#123"))
         assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#1234"))
         assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#12345"))
-        assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#1234567")) // 7 digits
-        assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#123456789")) // 9 digits
+        assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#1234567"))
+        assertEquals(defaultEmerald, CategoryVisualRegistry.getColor("#123456789"))
     }
 
     @Test
@@ -106,7 +104,6 @@ class M1ChallengerEmpiricalTest {
 
     @Test
     fun testCategoryColorEdgeCases_domainCategoryModelIntegration() {
-        // Test with full Category domain object
         val nullCategory: Category? = null
         val nullColor = CategoryVisualRegistry.getColor(nullCategory?.colorHex)
         assertEquals(Color(0xFF00A887), nullColor)
@@ -124,34 +121,52 @@ class M1ChallengerEmpiricalTest {
     // 3. HERO CONTAINER & ON-CONTAINER RESOLUTION
     // =========================================================================
 
+    private fun contrast(c1: Color, c2: Color): Double {
+        val l1 = c1.luminance().toDouble() + 0.05
+        val l2 = c2.luminance().toDouble() + 0.05
+        return max(l1, l2) / min(l1, l2)
+    }
+
     @Test
     fun testHeroTokens_defaultStaticTheme() {
-        // Default Light Scheme: primaryContainer = LavenderHero, onPrimaryContainer = DeepPurpleDark
-        assertEquals(LavenderHero, LightColorScheme.primaryContainer)
+        assertEquals(PrimaryAccessibleLight, LightColorScheme.primary)
         assertEquals(PrimaryContainerLight, LightColorScheme.primaryContainer)
-        assertEquals(DeepPurpleDark, LightColorScheme.onPrimaryContainer)
+        assertEquals(OnPrimaryContainerLight, LightColorScheme.onPrimaryContainer)
+        assertTrue(
+            "Light hero container pair must achieve >= 4.5:1",
+            contrast(LightColorScheme.onPrimaryContainer, LightColorScheme.primaryContainer) >= 4.5
+        )
 
-        // Default Dark Scheme: primaryContainer = PrimaryContainerDark, onPrimaryContainer = OnPrimaryContainerDark
+        assertEquals(PrimaryDark, DarkColorScheme.primary)
         assertEquals(PrimaryContainerDark, DarkColorScheme.primaryContainer)
-        assertNotEquals(DarkColorScheme.primaryContainer, DarkColorScheme.onPrimaryContainer)
+        assertEquals(OnPrimaryContainerDark, DarkColorScheme.onPrimaryContainer)
+        assertTrue(
+            "Dark hero container pair must achieve >= 4.5:1",
+            contrast(DarkColorScheme.onPrimaryContainer, DarkColorScheme.primaryContainer) >= 4.5
+        )
     }
 
     @Test
     fun testHeroTokens_adaptiveDynamicTheme() {
-        // Dynamic Light Scheme
         assertNotNull(AdaptiveDynamicLightColorScheme.primaryContainer)
         assertNotNull(AdaptiveDynamicLightColorScheme.onPrimaryContainer)
         assertNotEquals(AdaptiveDynamicLightColorScheme.primaryContainer, AdaptiveDynamicLightColorScheme.onPrimaryContainer)
+        assertTrue(
+            "Adaptive dynamic light container pair must achieve >= 4.5:1",
+            contrast(AdaptiveDynamicLightColorScheme.onPrimaryContainer, AdaptiveDynamicLightColorScheme.primaryContainer) >= 4.5
+        )
 
-        // Dynamic Dark Scheme
         assertNotNull(AdaptiveDynamicDarkColorScheme.primaryContainer)
         assertNotNull(AdaptiveDynamicDarkColorScheme.onPrimaryContainer)
         assertNotEquals(AdaptiveDynamicDarkColorScheme.primaryContainer, AdaptiveDynamicDarkColorScheme.onPrimaryContainer)
+        assertTrue(
+            "Adaptive dynamic dark container pair must achieve >= 4.5:1",
+            contrast(AdaptiveDynamicDarkColorScheme.onPrimaryContainer, AdaptiveDynamicDarkColorScheme.primaryContainer) >= 4.5
+        )
 
-        // Fallback AdaptiveDynamic tokens mirror the lavender aesthetic on pre-API 31
-        assertEquals(DeepPurple.toArgb(), AdaptiveDynamicLightColorScheme.primary.toArgb())
-        assertEquals(LavenderHero, AdaptiveDynamicLightColorScheme.primaryContainer)
-        assertEquals(DeepPurpleDark, AdaptiveDynamicLightColorScheme.onPrimaryContainer)
+        assertEquals(PrimaryAccessibleLight.toArgb(), AdaptiveDynamicLightColorScheme.primary.toArgb())
+        assertEquals(PrimaryContainerLight, AdaptiveDynamicLightColorScheme.primaryContainer)
+        assertEquals(OnPrimaryContainerLight, AdaptiveDynamicLightColorScheme.onPrimaryContainer)
     }
 
     // =========================================================================
@@ -160,15 +175,11 @@ class M1ChallengerEmpiricalTest {
 
     @Test
     fun testAudit_bankColorHexDiscrepancy() {
-        // BankBrand.KASPI defaultColorHex is #F14635, while KaspiRed in Color.kt is #F44336
         val kaspiAccount = Account(name = "Kaspi", balance = 1000.0, type = AccountType.DEBIT_CARD, bankBrand = BankBrand.KASPI, colorHex = "")
         val resolvedBankColor = CategoryVisualRegistry.getBankColor(kaspiAccount)
-        
-        // Document the exact discrepancy between BankBrand.defaultColorHex and Color.KaspiRed
+
         val expectedFromBrand = Color(android.graphics.Color.parseColor(BankBrand.KASPI.defaultColorHex))
         assertEquals(expectedFromBrand, resolvedBankColor)
-        
-        // This discrepancy causes R1DynamicColorAndCategoryVisualsTest.testCategoryVisualRegistry_bankColorMapping to fail!
         assertNotEquals(KaspiRed, resolvedBankColor)
     }
 }

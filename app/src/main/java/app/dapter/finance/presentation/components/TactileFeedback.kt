@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 
 /**
- * Provides rich, tactile feedback matching modern Android / Material design principles.
+ * Provides rich, tactile feedback matching modern Android / Material 3 Expressive principles.
  * Seamlessly utilizes Android's hardware [Vibrator] for crisp, nuanced sensations
  * (EFFECT_TICK, EFFECT_CLICK, EFFECT_HEAVY_CLICK, and confirmation waveforms)
  * with graceful fallback to Jetpack Compose [LocalHapticFeedback].
@@ -31,8 +31,15 @@ class TactileFeedback(
                 @Suppress("DEPRECATION")
                 context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
+        }
+    }
+
+    private fun safeComposeHaptic(type: HapticFeedbackType) {
+        try {
+            composeHaptic.performHapticFeedback(type)
+        } catch (_: Throwable) {
         }
     }
 
@@ -48,10 +55,10 @@ class TactileFeedback(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && vibrator?.hasVibrator() == true) {
                 vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
             } else {
-                composeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                safeComposeHaptic(HapticFeedbackType.SegmentTick)
             }
-        } catch (_: Exception) {
-            composeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        } catch (_: Throwable) {
+            safeComposeHaptic(HapticFeedbackType.SegmentTick)
         }
     }
 
@@ -63,10 +70,10 @@ class TactileFeedback(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && vibrator?.hasVibrator() == true) {
                 vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
             } else {
-                composeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                safeComposeHaptic(HapticFeedbackType.ContextClick)
             }
-        } catch (_: Exception) {
-            composeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        } catch (_: Throwable) {
+            safeComposeHaptic(HapticFeedbackType.ContextClick)
         }
     }
 
@@ -78,10 +85,10 @@ class TactileFeedback(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && vibrator?.hasVibrator() == true) {
                 vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK))
             } else {
-                composeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                safeComposeHaptic(HapticFeedbackType.LongPress)
             }
-        } catch (_: Exception) {
-            composeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        } catch (_: Throwable) {
+            safeComposeHaptic(HapticFeedbackType.LongPress)
         }
     }
 
@@ -98,10 +105,10 @@ class TactileFeedback(
                 val amplitudes = intArrayOf(0, 180, 0, 255)
                 vibrator?.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
             } else {
-                composeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                safeComposeHaptic(HapticFeedbackType.Confirm)
             }
-        } catch (_: Exception) {
-            composeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        } catch (_: Throwable) {
+            safeComposeHaptic(HapticFeedbackType.Confirm)
         }
     }
 
@@ -120,10 +127,10 @@ class TactileFeedback(
                 val amplitudes = intArrayOf(0, 240, 0, 190)
                 vibrator?.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
             } else {
-                composeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                safeComposeHaptic(HapticFeedbackType.Reject)
             }
-        } catch (_: Exception) {
-            composeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        } catch (_: Throwable) {
+            safeComposeHaptic(HapticFeedbackType.Reject)
         }
     }
 }

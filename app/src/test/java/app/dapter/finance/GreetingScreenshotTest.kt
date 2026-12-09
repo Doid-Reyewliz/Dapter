@@ -3,6 +3,8 @@ package app.dapter.finance
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import app.dapter.finance.presentation.screens.DashboardScreenDarkPreview
+import app.dapter.finance.presentation.screens.DashboardScreenLightPreview
 import app.dapter.finance.ui.theme.DapterTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -29,5 +31,23 @@ class GreetingScreenshotTest {
     }
 
     composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/greeting.png")
+  }
+
+  @Test
+  fun dashboard_light_screenshot() {
+    composeTestRule.setContent {
+      DashboardScreenLightPreview()
+    }
+
+    composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/dashboard_light.png")
+  }
+
+  @Test
+  fun dashboard_dark_screenshot() {
+    composeTestRule.setContent {
+      DashboardScreenDarkPreview()
+    }
+
+    composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/dashboard_dark.png")
   }
 }

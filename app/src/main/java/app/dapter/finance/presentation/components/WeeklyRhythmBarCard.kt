@@ -1,12 +1,14 @@
 package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -15,12 +17,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
@@ -30,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,17 +42,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,17 +61,21 @@ import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.ui.theme.BentoCardShape
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.tabularMoney
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
 /**
- * Weekly "Rhythm" Bar Chart matching Sleek Home Mockup (Image 3).
+ * Weekly "Rhythm" Bar Chart in Material 3 Expressive style.
  *
  * Features:
  * - 7 vertical daily columns (Monday through Sunday)
- * - Full-height pastel capsule background tracks (LavenderHero)
- * - Purple gradient filled spending bars (#5E35B1 to #4F378B)
+ * - Full-height tonal capsule background tracks
+ * - Theme-adaptive gradient filled spending bars
  * - Peak day and active selection highlights
  * - Horizontal dashed daily average indicator line with floating AVG badge
  * - Interactive bar tap inspection and tooltip callout
@@ -94,32 +102,36 @@ fun WeeklyRhythmBarCard(
     val peakDay = remember(displayDays) { displayDays.maxByOrNull { it.expense } }
 
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
-    val barAnimProgress = remember { Animatable(0f) }
-    LaunchedEffect(displayDays) {
-        barAnimProgress.snapTo(0.15f)
-        barAnimProgress.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow))
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val barAnimProgress = remember { Animatable(if (animatorsEnabled) 0f else 1f) }
+    LaunchedEffect(displayDays, animatorsEnabled) {
+        if (animatorsEnabled) {
+            barAnimProgress.snapTo(0.15f)
+            barAnimProgress.animateTo(1f, ExpressiveMotionTokens.effectsSpring())
+        } else {
+            barAnimProgress.snapTo(1f)
+        }
     }
     var isExpanded by rememberSaveable(key = "home_weekly_rhythm_expanded") { mutableStateOf(true) }
-    val chevronRotation by animateFloatAsState(
+    val chevronRotationState = animateFloatAsState(
         targetValue = if (isExpanded) 0f else -90f,
-        animationSpec = tween(durationMillis = 250),
+        animationSpec = ExpressiveMotionTokens.effectsTween(durationMillis = 250),
         label = "weekly_rhythm_chevron"
     )
 
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
-    val trackBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+    val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val selectedOutlineColor = MaterialTheme.colorScheme.onSurface
 
     BentoCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_weekly_rhythm_card"),
         shape = BentoCardShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        borderColor = outlineVariant.copy(alpha = 0.35f)
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) {
             // Header Row: Label & Week Total with Rhythm Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -134,16 +146,17 @@ fun WeeklyRhythmBarCard(
                             letterSpacing = 1.2.sp,
                             fontSize = 11.sp
                         ),
-                        color = primary
+                        color = primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = formatKzt(totalWeekExpense),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.titleMediumEmphasized.copy(fontSize = 18.sp).tabularMoney(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -153,22 +166,19 @@ fun WeeklyRhythmBarCard(
                 ) {
                     // Dynamic Rhythm Status Pill
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = ChipShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, primary.copy(alpha = 0.2f))
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ) {
                         val peakDayLabel = peakDay?.let {
                             val dayIdx = getDayOfWeekIndex(it.dateString)
                             strings.daysOfWeekShort.getOrElse(dayIdx) { "" }
                         } ?: ""
                         Text(
-                            text = if (peakDay != null && peakDay.expense > 0) "⚡ $peakDayLabel" else "🌿 ~",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            text = if (peakDay != null && peakDay.expense > 0 && peakDayLabel.isNotBlank()) peakDayLabel else "~",
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(fontSize = 10.sp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            maxLines = 1
                         )
                     }
 
@@ -178,22 +188,39 @@ fun WeeklyRhythmBarCard(
                             isExpanded = !isExpanded
                         },
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .testTag("collapse_toggle_home_weekly_rhythm")
                     ) {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isExpanded) "Свернуть" else "Развернуть",
+                            contentDescription = if (isExpanded) strings.hideChart else strings.showChart,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .size(22.dp)
-                                .rotate(chevronRotation)
+                                .graphicsLayer {
+                                    rotationZ = chevronRotationState.value
+                                }
                         )
                     }
                 }
             }
 
-            AnimatedVisibility(visible = isExpanded) {
+            val expandEnter = if (animatorsEnabled) {
+                fadeIn(ExpressiveMotionTokens.fastEffects()) + expandVertically(ExpressiveMotionTokens.defaultSpatial())
+            } else {
+                EnterTransition.None
+            }
+            val expandExit = if (animatorsEnabled) {
+                fadeOut(ExpressiveMotionTokens.fastEffects()) + shrinkVertically(ExpressiveMotionTokens.fastSpatial())
+            } else {
+                ExitTransition.None
+            }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandEnter,
+                exit = expandExit
+            ) {
                 Column {
                     Spacer(modifier = Modifier.height(16.dp))
 
@@ -220,7 +247,7 @@ fun WeeklyRhythmBarCard(
                         val avgY = (chartHeight - (avgExpense.toFloat() / maxExpense.toFloat()) * (chartHeight * 0.88f))
                             .coerceIn(8.dp.toPx(), chartHeight - 4.dp.toPx())
                         drawLine(
-                            color = primary.copy(alpha = 0.35f),
+                            color = primary.copy(alpha = 0.45f),
                             start = Offset(0f, avgY),
                             end = Offset(chartWidth, avgY),
                             strokeWidth = 1.dp.toPx(),
@@ -235,7 +262,7 @@ fun WeeklyRhythmBarCard(
                         val barCenterX = (i * step) + (step / 2f)
                         val leftX = barCenterX - (columnWidth / 2f)
 
-                        // 2a. Pastel Capsule Background Track (Full Height)
+                        // 2a. Tonal Capsule Background Track (Full Height)
                         drawRoundRect(
                             color = trackBg,
                             topLeft = Offset(leftX, 0f),
@@ -271,10 +298,10 @@ fun WeeklyRhythmBarCard(
                                 cornerRadius = cornerRadius
                             )
 
-                            // White outline if selected
+                            // Theme-adaptive outline if selected
                             if (isSelected) {
                                 drawRoundRect(
-                                    color = Color.White.copy(alpha = 0.95f),
+                                    color = selectedOutlineColor,
                                     topLeft = Offset(leftX - 1.dp.toPx(), topY - 1.dp.toPx()),
                                     size = Size(columnWidth + 2.dp.toPx(), barHeight + 2.dp.toPx()),
                                     cornerRadius = cornerRadius,
@@ -288,21 +315,18 @@ fun WeeklyRhythmBarCard(
                 // Reference AVG Badge in top-right
                 if (avgExpense > 0) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = ChipShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        border = androidx.compose.foundation.BorderStroke(0.8.dp, primary.copy(alpha = 0.3f)),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(end = 4.dp, top = 2.dp)
                     ) {
                         Text(
                             text = "${strings.avgLabel}: ${formatKztAbbr(avgExpense)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(fontSize = 9.sp).tabularMoney(),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            maxLines = 1
                         )
                     }
                 }
@@ -312,9 +336,8 @@ fun WeeklyRhythmBarCard(
                     if (idx in displayDays.indices) {
                         val day = displayDays[idx]
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CardShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, primary.copy(alpha = 0.3f)),
                             shadowElevation = 6.dp,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -327,13 +350,15 @@ fun WeeklyRhythmBarCard(
                             ) {
                                 Text(
                                     text = day.dateString,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium).tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                                 Text(
                                     text = formatKzt(day.expense),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (day.expense > avgExpense * 1.25) primary else MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
+                                    color = if (day.expense > avgExpense * 1.25) primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -356,9 +381,11 @@ fun WeeklyRhythmBarCard(
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
+                            .heightIn(min = 48.dp)
+                            .clip(ChipShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = ripple(),
@@ -369,7 +396,7 @@ fun WeeklyRhythmBarCard(
                                     onDayClick?.invoke(day)
                                 }
                             )
-                            .padding(vertical = 2.dp)
+                            .padding(vertical = 4.dp)
                             .testTag("home_weekly_rhythm_bar_$idx")
                     ) {
                         Text(
@@ -378,7 +405,9 @@ fun WeeklyRhythmBarCard(
                                 fontSize = 10.sp,
                                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
                             ),
-                            color = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            softWrap = false,
+                            maxLines = 1
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -386,8 +415,10 @@ fun WeeklyRhythmBarCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal
-                            ),
-                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                            ).tabularMoney(),
+                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            softWrap = false,
+                            maxLines = 1
                         )
                     }
                 }

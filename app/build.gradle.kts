@@ -7,7 +7,7 @@ plugins {
 
 android {
   namespace = "app.dapter.finance"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk { version = release(37) }
 
   defaultConfig {
     applicationId = "app.dapter.finance"
@@ -74,6 +74,12 @@ ksp {
   arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+  compilerOptions {
+    freeCompilerArgs.add("-Xskip-metadata-version-check")
+  }
+}
+
 val syncKotlinClasses = tasks.register<Copy>("syncKotlinClasses") {
   dependsOn("compileDebugKotlin")
   from(layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes"))
@@ -91,7 +97,16 @@ val syncUnitTestKotlinClasses = tasks.register<Copy>("syncUnitTestKotlinClasses"
 
 tasks.withType<Test>().configureEach {
   doNotTrackState("Google Drive file sync lock")
-  jvmArgs("-Dfile.encoding=UTF-8", "-Dsun.jnu.encoding=UTF-8")
+  maxHeapSize = "2048m"
+  jvmArgs(
+    "-Dfile.encoding=UTF-8",
+    "-Dsun.jnu.encoding=UTF-8",
+    "-XX:MaxMetaspaceSize=1024m",
+    "-XX:+UseG1GC"
+  )
+  setForkEvery(50L)
+  maxParallelForks = 1
+
   dependsOn(syncUnitTestKotlinClasses)
   val unitTestDir = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes")
   val mainClassesDir = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
@@ -99,6 +114,7 @@ tasks.withType<Test>().configureEach {
   classpath = classpath + files(unitTestDir, mainClassesDir)
   val localTmpDir = file("${System.getProperty("java.io.tmpdir")}/dapter-test-results/${name}")
   doFirst {
+    localTmpDir.deleteRecursively()
     File(localTmpDir, "binary").mkdirs()
     File(localTmpDir, "xml").mkdirs()
     File(localTmpDir, "html").mkdirs()
@@ -206,6 +222,8 @@ dependencies {
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.graphics.shapes)
+  implementation(libs.haze)
   implementation(libs.androidx.compose.ui.text.google.fonts)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)

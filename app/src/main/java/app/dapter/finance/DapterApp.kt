@@ -61,18 +61,25 @@ class DapterApp : Application() {
             FinFlowForegroundService.start(this)
         }
 
-        // Initialize offline PDF parser resource loader
-        try {
-            com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
-        } catch (_: Throwable) {
-            // Ignored if running in non-Android environment
-        }
+        // Offload heavy cold-start initialization (PDFBox assets + WorkManager scheduling) off the main thread
+        applicationScope.launch(Dispatchers.IO) {
+            try {
+                com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+            } catch (_: Throwable) {
+                // Ignored if running in non-Android environment
+            }
 
-        // Schedule periodic auto-execution of recurring rules
-        try {
-            app.dapter.finance.data.worker.RecurringPaymentWorker.schedulePeriodicWork(this)
-        } catch (e: Throwable) {
-            Log.e("DapterApp", "Failed to schedule RecurringPaymentWorker", e)
+            try {
+                app.dapter.finance.data.worker.RecurringPaymentWorker.schedulePeriodicWork(this@DapterApp)
+            } catch (e: Throwable) {
+                Log.e("DapterApp", "Failed to schedule RecurringPaymentWorker", e)
+            }
+
+            try {
+                app.dapter.finance.data.worker.EncryptedBackupWorker.schedulePeriodicWork(this@DapterApp)
+            } catch (e: Throwable) {
+                Log.e("DapterApp", "Failed to schedule EncryptedBackupWorker", e)
+            }
         }
 
         // Auto-reconcile existing transactions whose bank tag doesn't match their assigned account
@@ -227,7 +234,7 @@ class DapterApp : Application() {
                                 merchant = "Снятие наличных в банкомате",
                                 timestamp = notification.timestamp,
                                 note = "Авто-перевод в буфер наличных",
-                                tags = listOf("cash_buffer", "atm", notification.bankBrand.name.lowercase(), "auto_captured"),
+                                tags = listOf("cash_buffer", "atm", "auto_captured"),
                                 isAutoCaptured = true,
                                 rawNotificationText = notification.rawText
                             )
@@ -287,7 +294,7 @@ class DapterApp : Application() {
                             merchant = finalMerchant,
                             timestamp = notification.timestamp,
                             note = "Auto-captured from ${notification.bankBrand.displayName}",
-                            tags = listOf(notification.bankBrand.name.lowercase(), "auto_captured"),
+                            tags = listOf("auto_captured"),
                             isAutoCaptured = true,
                             rawNotificationText = notification.rawText
                         )

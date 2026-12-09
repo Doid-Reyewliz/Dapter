@@ -1,21 +1,28 @@
 package app.dapter.finance.presentation.dialogs
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashOn
@@ -36,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -43,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,21 +61,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.MiniBankDot
+import app.dapter.finance.presentation.components.SETTLED_CHECK_HOLD_MS
 import app.dapter.finance.presentation.components.formatKzt
 import app.dapter.finance.presentation.components.rememberTactileFeedback
-import app.dapter.finance.ui.theme.expenseColor
+import app.dapter.finance.ui.theme.BottomSheetShape
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.PillShape
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.expressiveBounce
 import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.mintBadgeColor
+import app.dapter.finance.ui.theme.onMintBadgeColor
+import app.dapter.finance.ui.theme.tabularMoney
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +112,16 @@ fun RapidTransactionBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val tactile = rememberTactileFeedback()
+    val view = LocalView.current
+    val performConfirmHaptic = {
+        tactile.onSuccess()
+        val hapticConstant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.KEYBOARD_TAP
+        }
+        view.performHapticFeedback(hapticConstant)
+    }
 
     var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
     var amountText by remember { mutableStateOf("") }
@@ -138,22 +173,16 @@ fun RapidTransactionBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Surface(
-                modifier = Modifier
-                    .padding(vertical = 10.dp)
-                    .size(width = 36.dp, height = 4.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            ) {}
-        }
+        shape = BottomSheetShape,
+        dragHandle = { DapterSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
@@ -166,18 +195,19 @@ fun RapidTransactionBottomSheet(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                        modifier = Modifier.size(36.dp)
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.FlashOn,
                                 contentDescription = "Quick Add",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -186,16 +216,17 @@ fun RapidTransactionBottomSheet(
                     Column {
                         Text(
                             text = "Quick Add",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Rapid entry without full form",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -206,7 +237,10 @@ fun RapidTransactionBottomSheet(
                             tactile.onClick()
                             onOpenFullDetails()
                         },
-                        modifier = Modifier.testTag("rapid_open_full_details_btn")
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("rapid_open_full_details_btn")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -214,7 +248,7 @@ fun RapidTransactionBottomSheet(
                         ) {
                             Text(
                                 text = "Full Form",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                style = MaterialTheme.typography.labelMediumEmphasized
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -229,7 +263,7 @@ fun RapidTransactionBottomSheet(
                             tactile.onClick()
                             onDismiss()
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -246,12 +280,11 @@ fun RapidTransactionBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(CardShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Expense Tab
                 val isExpense = selectedType == TransactionType.EXPENSE
                 Surface(
                     onClick = {
@@ -260,13 +293,15 @@ fun RapidTransactionBottomSheet(
                             selectedType = TransactionType.EXPENSE
                         }
                     },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isExpense) MaterialTheme.expenseColor.copy(alpha = 0.15f) else Color.Transparent,
-                    contentColor = if (isExpense) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurfaceVariant
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    shape = SubCardShape,
+                    color = if (isExpense) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = if (isExpense) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -278,14 +313,13 @@ fun RapidTransactionBottomSheet(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Expense (-)",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (isExpense) FontWeight.Bold else FontWeight.Medium
-                            )
+                            style = if (isExpense) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // Income Tab
                 val isIncome = selectedType == TransactionType.INCOME
                 Surface(
                     onClick = {
@@ -294,13 +328,15 @@ fun RapidTransactionBottomSheet(
                             selectedType = TransactionType.INCOME
                         }
                     },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isIncome) MaterialTheme.incomeColor.copy(alpha = 0.15f) else Color.Transparent,
-                    contentColor = if (isIncome) MaterialTheme.incomeColor else MaterialTheme.colorScheme.onSurfaceVariant
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    shape = SubCardShape,
+                    color = if (isIncome) MaterialTheme.mintBadgeColor else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = if (isIncome) MaterialTheme.onMintBadgeColor else MaterialTheme.colorScheme.onSurfaceVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -312,9 +348,9 @@ fun RapidTransactionBottomSheet(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Income (+)",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (isIncome) FontWeight.Bold else FontWeight.Medium
-                            )
+                            style = if (isIncome) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -346,25 +382,23 @@ fun RapidTransactionBottomSheet(
                                     tactile.onClick()
                                     amountText = ""
                                 },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Clear,
                                     contentDescription = "Clear amount",
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(4.dp))
                         }
                         Text(
                             text = "₸",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                 },
-                textStyle = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                textStyle = MaterialTheme.typography.headlineMediumEmphasized.tabularMoney().copy(
                     color = if (selectedType == TransactionType.EXPENSE) MaterialTheme.colorScheme.onSurface else MaterialTheme.incomeColor
                 ),
                 singleLine = true,
@@ -375,7 +409,7 @@ fun RapidTransactionBottomSheet(
                 keyboardActions = KeyboardActions(
                     onDone = {
                         if (currentAmount > 0) {
-                            tactile.onSuccess()
+                            performConfirmHaptic()
                             onConfirm(
                                 selectedAccountId,
                                 currentAmount,
@@ -387,16 +421,16 @@ fun RapidTransactionBottomSheet(
                         }
                     }
                 ),
-                shape = RoundedCornerShape(18.dp),
+                shape = CardShape,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 )
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Rapid Amount Increment Chips (+500, +1000, +2000, +5000, +10000)
+            // Rapid Amount Increment Chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -413,23 +447,25 @@ fun RapidTransactionBottomSheet(
                             val updated = now + increment
                             amountText = if (updated % 1.0 == 0.0) updated.toInt().toString() else updated.toString()
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        shape = SubCardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = null,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "${formatKzt(increment.toDouble())}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                                text = formatKzt(increment.toDouble()),
+                                style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                maxLines = 1
                             )
                         }
                     }
@@ -441,15 +477,21 @@ fun RapidTransactionBottomSheet(
                             tactile.onClick()
                             amountText = ""
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        shape = SubCardShape,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Text(
-                            text = "Reset",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "Reset",
+                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -459,7 +501,7 @@ fun RapidTransactionBottomSheet(
             // Account Selector
             Text(
                 text = "Account",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -488,17 +530,24 @@ fun RapidTransactionBottomSheet(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 MiniBankDot(color = bankColor)
-                                Text(acc.name, style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = acc.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 200.dp)
+                                )
                             }
                         },
-                        shape = RoundedCornerShape(14.dp)
+                        shape = ChipShape,
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Category Selector (Single-Tap)
+            // Category Selector (2-row horizontal scroll)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -506,14 +555,16 @@ fun RapidTransactionBottomSheet(
             ) {
                 Text(
                     text = "Category",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 val selCatName = filteredCategories.firstOrNull { it.id == selectedCategoryId }?.name ?: ""
                 Text(
                     text = selCatName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.labelSmallEmphasized,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -540,16 +591,18 @@ fun RapidTransactionBottomSheet(
                             label = {
                                 Text(
                                     text = cat.name,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.Normal
-                                    )
+                                    style = if (isCatSelected) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 200.dp)
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = if (isCatSelected) PillShape else ChipShape,
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
@@ -569,16 +622,18 @@ fun RapidTransactionBottomSheet(
                                 label = {
                                     Text(
                                         text = cat.name,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
+                                        style = if (isCatSelected) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 200.dp)
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = if (isCatSelected) PillShape else ChipShape,
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -594,15 +649,17 @@ fun RapidTransactionBottomSheet(
                 ) {
                     Text(
                         text = "Subcategory",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     val selSubName = relevantSubcategories.firstOrNull { it.id == selectedSubcategoryId }?.name
                     if (selSubName != null) {
                         Text(
                             text = selSubName,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -629,7 +686,8 @@ fun RapidTransactionBottomSheet(
                                         selectedSubcategoryId = null
                                     },
                                     label = { Text("None", style = MaterialTheme.typography.labelSmall) },
-                                    shape = RoundedCornerShape(14.dp)
+                                    shape = ChipShape,
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 )
                             } else {
                                 val isSubSelected = selectedSubcategoryId == sub.id
@@ -642,16 +700,18 @@ fun RapidTransactionBottomSheet(
                                     label = {
                                         Text(
                                             text = sub.name,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isSubSelected) FontWeight.Bold else FontWeight.Normal
-                                            )
+                                            style = if (isSubSelected) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 200.dp)
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                         selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                                     ),
-                                    shape = RoundedCornerShape(14.dp)
+                                    shape = ChipShape,
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 )
                             }
                         }
@@ -670,7 +730,8 @@ fun RapidTransactionBottomSheet(
                                             selectedSubcategoryId = null
                                         },
                                         label = { Text("None", style = MaterialTheme.typography.labelSmall) },
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = ChipShape,
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     )
                                 } else {
                                     val isSubSelected = selectedSubcategoryId == sub.id
@@ -683,16 +744,18 @@ fun RapidTransactionBottomSheet(
                                         label = {
                                             Text(
                                                 text = sub.name,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = if (isSubSelected) FontWeight.Bold else FontWeight.Normal
-                                                )
+                                                style = if (isSubSelected) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 200.dp)
                                             )
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                                         ),
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = ChipShape,
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     )
                                 }
                             }
@@ -706,7 +769,7 @@ fun RapidTransactionBottomSheet(
             // Optional Quick Merchant / Note
             Text(
                 text = "Merchant / Note (Optional)",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -718,13 +781,13 @@ fun RapidTransactionBottomSheet(
                     .testTag("rapid_merchant_input"),
                 placeholder = {
                     val defaultPlaceholder = filteredCategories.firstOrNull { it.id == selectedCategoryId }?.name ?: "Expense"
-                    Text("Defaults to '$defaultPlaceholder' if blank", fontSize = 13.sp)
+                    Text("Defaults to '$defaultPlaceholder' if blank", style = MaterialTheme.typography.bodySmall)
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = CardShape,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 )
             )
 
@@ -742,15 +805,21 @@ fun RapidTransactionBottomSheet(
                                 tactile.onToggle()
                                 merchantText = preset
                             },
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            shape = ChipShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
-                            Text(
-                                text = preset,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = preset,
+                                    style = MaterialTheme.typography.labelSmallEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -758,55 +827,153 @@ fun RapidTransactionBottomSheet(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Quick Save Button
-            Button(
-                onClick = {
-                    if (currentAmount > 0) {
-                        tactile.onSuccess()
-                        onConfirm(
-                            selectedAccountId,
-                            currentAmount,
-                            selectedType,
-                            selectedCategoryId,
-                            selectedSubcategoryId,
-                            merchantText.trim()
+            // Quick Save Button with Settled Check Badge (CircleShape + spring reveal)
+            var showSettledCheck by remember { mutableStateOf(false) }
+            val saveButtonInteractionSource = remember { MutableInteractionSource() }
+
+            LaunchedEffect(showSettledCheck) {
+                if (showSettledCheck) {
+                    if (ExpressiveMotionTokens.areSystemAnimatorsEnabled()) {
+                        delay(SETTLED_CHECK_HOLD_MS)
+                    }
+                    onConfirm(
+                        selectedAccountId,
+                        currentAmount,
+                        selectedType,
+                        selectedCategoryId,
+                        selectedSubcategoryId,
+                        merchantText.trim()
+                    )
+                    showSettledCheck = false
+                }
+            }
+
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                val saveContainerColor = if (selectedType == TransactionType.EXPENSE) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.mintBadgeColor
+                }
+                val saveContentColor = if (selectedType == TransactionType.EXPENSE) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.onMintBadgeColor
+                }
+                Button(
+                    onClick = {
+                        if (currentAmount > 0 && !showSettledCheck) {
+                            performConfirmHaptic()
+                            showSettledCheck = true
+                        }
+                    },
+                    enabled = currentAmount > 0 && !showSettledCheck,
+                    interactionSource = saveButtonInteractionSource,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
+                        .expressiveBounce(interactionSource = saveButtonInteractionSource)
+                        .testTag("rapid_save_btn"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = saveContainerColor,
+                        contentColor = saveContentColor
+                    )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (showSettledCheck) {
+                            RapidSettledCheckMorphBadge(
+                                size = 24.dp,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.FlashOn,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Text(
+                            text = when {
+                                showSettledCheck -> "Сохранено"
+                                currentAmount > 0 -> "Quick Save ${formatKzt(currentAmount)}"
+                                else -> "Enter Amount to Save"
+                            },
+                            style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                },
-                enabled = currentAmount > 0,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("rapid_save_btn"),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (selectedType == TransactionType.EXPENSE) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.incomeColor
-                    },
-                    contentColor = Color.White
-                )
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FlashOn,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = if (currentAmount > 0) {
-                            "Quick Save ${formatKzt(currentAmount)}"
-                        } else {
-                            "Enter Amount to Save"
-                        },
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RapidSettledCheckMorphBadge(
+    size: Dp = 24.dp,
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    iconTint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    modifier: Modifier = Modifier
+) {
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val scale = remember { Animatable(if (animatorsEnabled) 0.65f else 1f) }
+    val checkScale = remember { Animatable(if (animatorsEnabled) 0.4f else 1f) }
+    val spatialSpec = ExpressiveMotionTokens.fastSpatial<Float>()
+
+    LaunchedEffect(animatorsEnabled) {
+        if (animatorsEnabled) {
+            scale.snapTo(0.65f)
+            checkScale.snapTo(0.4f)
+            coroutineScope {
+                launch {
+                    scale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spatialSpec
+                    )
+                }
+                launch {
+                    checkScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spatialSpec
+                    )
+                }
+            }
+        } else {
+            scale.snapTo(1f)
+            checkScale.snapTo(1f)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+            .clip(CircleShape)
+            .background(containerColor)
+            .testTag("settled_check_badge"),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier
+                .size(size * 0.58f)
+                .graphicsLayer {
+                    scaleX = checkScale.value
+                    scaleY = checkScale.value
+                }
+        )
     }
 }

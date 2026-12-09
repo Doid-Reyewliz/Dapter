@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,24 +12,25 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -51,11 +52,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.data.local.UserProfile
+import app.dapter.finance.presentation.components.ExpressiveDialog
+import app.dapter.finance.presentation.components.rememberTactileFeedback
+import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import app.dapter.finance.data.local.UserProfile
-import app.dapter.finance.presentation.localization.LocalStrings
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditProfileDialog(
     currentProfile: UserProfile,
@@ -65,7 +71,9 @@ fun EditProfileDialog(
     onSelectAvatarPreset: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val strings = LocalStrings.current
+    val strings = LocalAppStrings.current
+    val tactile = rememberTactileFeedback()
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
     var nameText by remember { mutableStateOf(currentProfile.name) }
     var currentPhotoUri by remember { mutableStateOf(currentProfile.photoUri) }
     var selectedPreset by remember { mutableStateOf(currentProfile.avatarPreset) }
@@ -99,19 +107,27 @@ fun EditProfileDialog(
         "shield" to "🛡️"
     )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
+    ExpressiveDialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .padding(24.dp)
+        ) {
             Text(
                 text = strings.editProfileTitle,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLargeEmphasized,
+                color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        text = {
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             Column(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Profile Avatar Preview
@@ -127,7 +143,7 @@ fun EditProfileDialog(
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current)
                                 .data(currentPhotoUri)
-                                .crossfade(true)
+                                .crossfade(animatorsEnabled)
                                 .build(),
                             contentDescription = "User Avatar",
                             contentScale = ContentScale.Crop,
@@ -148,7 +164,7 @@ fun EditProfileDialog(
                         Text(
                             text = initials,
                             style = if (initials.length <= 2 && initials.all { it.isLetter() }) {
-                                MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+                                MaterialTheme.typography.headlineMediumEmphasized
                             } else {
                                 TextStyle(fontSize = 38.sp)
                             },
@@ -160,18 +176,22 @@ fun EditProfileDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Photo action buttons
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = {
+                            tactile.onClick()
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.testTag("pick_avatar_photo_btn")
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("pick_avatar_photo_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.PhotoLibrary,
@@ -185,6 +205,7 @@ fun EditProfileDialog(
                     if (currentPhotoUri != null) {
                         OutlinedButton(
                             onClick = {
+                                tactile.onDelete()
                                 val avatarFile = java.io.File(context.filesDir, "user_avatar.jpg")
                                 if (avatarFile.exists()) {
                                     avatarFile.delete()
@@ -192,11 +213,13 @@ fun EditProfileDialog(
                                 currentPhotoUri = null
                                 selectedPreset = "kz_monogram"
                             },
-                            shape = RoundedCornerShape(16.dp)
+                            shapes = ButtonDefaults.shapes(),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = null,
+                                contentDescription = "Delete photo",
                                 modifier = Modifier.size(18.dp),
                                 tint = MaterialTheme.colorScheme.error
                             )
@@ -225,12 +248,12 @@ fun EditProfileDialog(
                         val isSelected = currentPhotoUri == null && selectedPreset == presetKey
                         Surface(
                             shape = CircleShape,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                            border = if (isSelected) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .clickable {
+                                    tactile.onToggle()
                                     val avatarFile = java.io.File(context.filesDir, "user_avatar.jpg")
                                     if (avatarFile.exists()) {
                                         avatarFile.delete()
@@ -258,39 +281,53 @@ fun EditProfileDialog(
                     onValueChange = { nameText = it },
                     label = { Text(strings.displayNameLabel) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CardShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("user_name_input")
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSaveName(nameText.trim().ifEmpty { "User" })
-                    if (currentPhotoUri != null) {
-                        onSavePhotoUri(currentPhotoUri)
-                    } else {
-                        onSavePhotoUri(null)
-                        onSelectAvatarPreset(selectedPreset)
-                    }
-                    onDismiss()
-                },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.testTag("save_profile_btn")
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Sticky Actions
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(strings.btnSave)
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(strings.btnCancel, style = MaterialTheme.typography.labelLarge)
+                }
+
+                Button(
+                    onClick = {
+                        tactile.onSuccess()
+                        onSaveName(nameText.trim().ifEmpty { "User" })
+                        if (currentPhotoUri != null) {
+                            onSavePhotoUri(currentPhotoUri)
+                        } else {
+                            onSavePhotoUri(null)
+                            onSelectAvatarPreset(selectedPreset)
+                        }
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("save_profile_btn")
+                ) {
+                    Text(strings.btnSave, style = MaterialTheme.typography.labelLargeEmphasized)
+                }
             }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text(strings.btnCancel)
-            }
-        },
-        shape = RoundedCornerShape(28.dp)
-    )
+        }
+    }
 }

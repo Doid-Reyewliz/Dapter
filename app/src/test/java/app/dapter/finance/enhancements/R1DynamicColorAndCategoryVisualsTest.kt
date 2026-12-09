@@ -13,13 +13,12 @@ import app.dapter.finance.ui.theme.AdaptiveDynamicDarkColorScheme
 import app.dapter.finance.ui.theme.AdaptiveDynamicLightColorScheme
 import app.dapter.finance.ui.theme.CashIndigo
 import app.dapter.finance.ui.theme.DarkColorScheme
-import app.dapter.finance.ui.theme.DeepPurple
-import app.dapter.finance.ui.theme.DeepPurpleDark
 import app.dapter.finance.ui.theme.ForteMaroon
 import app.dapter.finance.ui.theme.FreedomTeal
 import app.dapter.finance.ui.theme.KaspiRed
-import app.dapter.finance.ui.theme.LavenderHero
 import app.dapter.finance.ui.theme.LightColorScheme
+import app.dapter.finance.ui.theme.OnPrimaryContainerLight
+import app.dapter.finance.ui.theme.PrimaryAccessibleLight
 import app.dapter.finance.ui.theme.PrimaryContainerLight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -58,7 +57,6 @@ class R1DynamicColorAndCategoryVisualsTest {
 
     @Test
     fun testDynamicColorSchemeContrast_wcagCompliance() {
-        // Calculate contrast ratio between primaryContainer and onPrimaryContainer
         fun contrastRatio(c1: Color, c2: Color): Double {
             val l1 = c1.luminance().toDouble() + 0.05
             val l2 = c2.luminance().toDouble() + 0.05
@@ -66,15 +64,14 @@ class R1DynamicColorAndCategoryVisualsTest {
         }
 
         val lightContrast = contrastRatio(AdaptiveDynamicLightColorScheme.primaryContainer, AdaptiveDynamicLightColorScheme.onPrimaryContainer)
-        assertTrue("Light dynamic theme container-to-text contrast must be >= 3.0:1 (was $lightContrast)", lightContrast >= 3.0)
+        assertTrue("Light dynamic theme container-to-text contrast must be >= 4.5:1 (was $lightContrast)", lightContrast >= 4.5)
 
         val darkContrast = contrastRatio(AdaptiveDynamicDarkColorScheme.primaryContainer, AdaptiveDynamicDarkColorScheme.onPrimaryContainer)
-        assertTrue("Dark dynamic theme container-to-text contrast must be >= 3.0:1 (was $darkContrast)", darkContrast >= 3.0)
+        assertTrue("Dark dynamic theme container-to-text contrast must be >= 4.5:1 (was $darkContrast)", darkContrast >= 4.5)
     }
 
     @Test
     fun testMintAndPeachAccents_semanticContainerMapping() {
-        // Positive flow uses tertiaryContainer; negative flow uses errorContainer
         val lightTertiary = AdaptiveDynamicLightColorScheme.tertiaryContainer
         val lightOnTertiary = AdaptiveDynamicLightColorScheme.onTertiaryContainer
         assertNotNull(lightTertiary)
@@ -89,11 +86,11 @@ class R1DynamicColorAndCategoryVisualsTest {
     }
 
     @Test
-    fun testDefaultLavenderTokensPreservedWhenDynamicDisabled() {
-        // When dynamic color is off, Static LightColorScheme uses the lavender aesthetic
-        assertEquals(LavenderHero, PrimaryContainerLight)
-        assertEquals(DeepPurpleDark, LightColorScheme.onPrimaryContainer)
-        assertEquals(DeepPurple, LightColorScheme.primary)
+    fun testDefaultExpressiveTokensPreservedWhenDynamicDisabled() {
+        // When dynamic color is off, Static LightColorScheme uses Dapter's accessible M3 Expressive cobalt/ice-blue tokens
+        assertEquals(PrimaryContainerLight, LightColorScheme.primaryContainer)
+        assertEquals(OnPrimaryContainerLight, LightColorScheme.onPrimaryContainer)
+        assertEquals(PrimaryAccessibleLight, LightColorScheme.primary)
     }
 
     // =========================================================================
@@ -110,7 +107,6 @@ class R1DynamicColorAndCategoryVisualsTest {
         assertEquals(0.0f, transparent.alpha, 0.001f)
         assertEquals(0.5f, translucent.alpha, 0.01f)
         assertEquals(1.0f, opaque.alpha, 0.001f)
-        // Red, Green, Blue channels must remain unchanged
         assertEquals(baseColor.red, translucent.red, 0.001f)
         assertEquals(baseColor.green, translucent.green, 0.001f)
         assertEquals(baseColor.blue, translucent.blue, 0.001f)
@@ -127,7 +123,6 @@ class R1DynamicColorAndCategoryVisualsTest {
 
     @Test
     fun testFallbackSchemeWhenApiBelow31() {
-        // When running on API < 31, AdaptiveDynamic schemes act as dynamic stand-ins
         assertNotNull(AdaptiveDynamicLightColorScheme)
         assertNotNull(AdaptiveDynamicDarkColorScheme)
         assertTrue(AdaptiveDynamicLightColorScheme.primary.toArgb() != 0)
@@ -143,7 +138,6 @@ class R1DynamicColorAndCategoryVisualsTest {
 
     @Test
     fun testSurfaceColorHierarchy_tonalElevationOrder() {
-        // In Material 3, surfaceContainer levels step up in elevation
         val lowest = AdaptiveDynamicLightColorScheme.surfaceContainerLowest
         val standard = AdaptiveDynamicLightColorScheme.surfaceContainer
         val highest = AdaptiveDynamicLightColorScheme.surfaceContainerHighest
@@ -151,7 +145,6 @@ class R1DynamicColorAndCategoryVisualsTest {
         assertNotNull(lowest)
         assertNotNull(standard)
         assertNotNull(highest)
-        // Highest surface should have different luminance or tonal value than lowest
         assertNotEquals(lowest, highest)
     }
 
@@ -161,23 +154,18 @@ class R1DynamicColorAndCategoryVisualsTest {
 
     @Test
     fun testCategoryVisualRegistry_standardColorHexParsing() {
-        // Emerald
         val emerald = CategoryVisualRegistry.getColor("#00A887")
         assertEquals(Color(0xFF00A887), emerald)
 
-        // Crimson
         val crimson = CategoryVisualRegistry.getColor("#D32F2F")
         assertEquals(Color(0xFFD32F2F), crimson)
 
-        // Cobalt
         val cobalt = CategoryVisualRegistry.getColor("#1976D2")
         assertEquals(Color(0xFF1976D2), cobalt)
 
-        // Royal Purple
         val royalPurple = CategoryVisualRegistry.getColor("#7B1FA2")
         assertEquals(Color(0xFF7B1FA2), royalPurple)
 
-        // Deep Orange
         val deepOrange = CategoryVisualRegistry.getColor("#E64A19")
         assertEquals(Color(0xFFE64A19), deepOrange)
     }
@@ -202,7 +190,6 @@ class R1DynamicColorAndCategoryVisualsTest {
 
     @Test
     fun testCategoryVisualRegistry_bankColorMapping() {
-        // Accounts with blank colorHex fall back to BankBrand.defaultColorHex
         val kaspiAccount = Account(name = "Kaspi", balance = 1000.0, type = AccountType.DEBIT_CARD, bankBrand = BankBrand.KASPI, colorHex = "")
         assertEquals(CategoryVisualRegistry.getColor(BankBrand.KASPI.defaultColorHex), CategoryVisualRegistry.getBankColor(kaspiAccount))
 
@@ -227,11 +214,9 @@ class R1DynamicColorAndCategoryVisualsTest {
         val cashAccount = Account(name = "Cash Wallet", balance = 1000.0, type = AccountType.CASH, bankBrand = BankBrand.CASH, colorHex = "")
         assertEquals(CashIndigo, CategoryVisualRegistry.getBankColor(cashAccount))
 
-        // Custom account colorHex override takes precedence over brand default
         val customKaspiAccount = Account(name = "Kaspi Custom", balance = 1000.0, type = AccountType.DEBIT_CARD, bankBrand = BankBrand.KASPI, colorHex = "#F44336")
         assertEquals(KaspiRed, CategoryVisualRegistry.getBankColor(customKaspiAccount))
 
-        // Null account fallback
         assertEquals(Color(0xFF78909C), CategoryVisualRegistry.getBankColor(null))
     }
 
@@ -241,7 +226,6 @@ class R1DynamicColorAndCategoryVisualsTest {
         val categoryColor = CategoryVisualRegistry.getColor(categoryGroceries.colorHex)
         assertEquals(Color(0xFF00A887), categoryColor)
 
-        // Pill border and background alphas
         val pillBg = categoryColor.copy(alpha = 0.12f)
         val pillBorder = categoryColor.copy(alpha = 0.28f)
         assertEquals(0.12f, pillBg.alpha, 0.01f)
@@ -279,7 +263,6 @@ class R1DynamicColorAndCategoryVisualsTest {
 
     @Test
     fun testCategoryVisualRegistry_hexWithoutHashPrefix() {
-        // "00A887" without leading '#' should parse cleanly
         val color = CategoryVisualRegistry.getColor("00A887")
         assertEquals(Color(0xFF00A887), color)
 
@@ -289,7 +272,6 @@ class R1DynamicColorAndCategoryVisualsTest {
 
     @Test
     fun testCategoryVisualRegistry_argb8CharHexParsing() {
-        // "#80FF0000" is 50% translucent red
         val argbColor = CategoryVisualRegistry.getColor("#80FF0000")
         assertEquals(0.5019f, argbColor.alpha, 0.01f)
         assertEquals(1.0f, argbColor.red, 0.01f)

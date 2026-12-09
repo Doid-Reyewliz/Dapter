@@ -1,11 +1,7 @@
 package app.dapter.finance.presentation.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -14,45 +10,38 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.ui.unit.IntOffset
-import androidx.navigation.NavBackStackEntry
-import app.dapter.finance.presentation.components.MaterialMotionTokens
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MotionScheme
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 
 /**
  * Material 3 Expressive screen transition specifications for Dapter navigation.
  *
  * Implements:
  * - Direction-aware lateral peer tab transitions (Home ↔ Activity ↔ Analytics ↔ Budgets)
- *   using bouncy M3 Expressive spring physics (`dampingRatio = 0.78f`, `stiffness = 380f`).
+ *   backed by Material 3 [MotionScheme.expressive] spatial & effects springs.
  * - Hierarchical forward/backward drill-down transitions (Settings, Categories, Banks, Debts, etc.).
- * - Full-screen modal sheet transitions (AddTransaction).
- * - Seamless Predictive Back compatibility with Jetpack Compose Navigation 2.8+ `SeekableTransitionState`.
+ * - Full-screen modal sheet transitions (AddTransaction, MonthlyRecap).
+ * - Dynamic reduced-motion determinism via [ExpressiveMotionTokens.areSystemAnimatorsEnabled].
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 object M3ExpressiveTransitions {
 
-    private val spatialSpringIntOffset = spring<IntOffset>(
-        dampingRatio = 0.80f,
-        stiffness = 380f,
-        visibilityThreshold = IntOffset(1, 1)
-    )
-
-    private val spatialSpringFloat = spring<Float>(
-        dampingRatio = 0.78f,
-        stiffness = 400f
-    )
+    private val expressiveMotionScheme = MotionScheme.expressive()
 
     /**
      * Lateral peer tab enter transition (`direction` = +1 when moving right, -1 when moving left).
      */
     fun peerTabEnter(direction: Int): EnterTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return EnterTransition.None
         val sign = if (direction >= 0) 1 else -1
         return slideInHorizontally(
-            animationSpec = spatialSpringIntOffset,
+            animationSpec = expressiveMotionScheme.defaultSpatialSpec(),
             initialOffsetX = { fullWidth -> (fullWidth * 0.22f * sign).toInt() }
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 220, easing = MaterialMotionTokens.M3EmphasizedDecelerateEasing)
+            animationSpec = expressiveMotionScheme.defaultEffectsSpec()
         ) + scaleIn(
-            animationSpec = spatialSpringFloat,
+            animationSpec = expressiveMotionScheme.fastSpatialSpec(),
             initialScale = 0.96f
         )
     }
@@ -61,14 +50,15 @@ object M3ExpressiveTransitions {
      * Lateral peer tab exit transition (`direction` = +1 when moving right, -1 when moving left).
      */
     fun peerTabExit(direction: Int): ExitTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return ExitTransition.None
         val sign = if (direction >= 0) 1 else -1
         return slideOutHorizontally(
-            animationSpec = spatialSpringIntOffset,
+            animationSpec = expressiveMotionScheme.defaultSpatialSpec(),
             targetOffsetX = { fullWidth -> (-fullWidth * 0.22f * sign).toInt() }
         ) + fadeOut(
-            animationSpec = tween(durationMillis = 160, easing = MaterialMotionTokens.M3EmphasizedAccelerateEasing)
+            animationSpec = expressiveMotionScheme.fastEffectsSpec()
         ) + scaleOut(
-            animationSpec = spatialSpringFloat,
+            animationSpec = expressiveMotionScheme.fastSpatialSpec(),
             targetScale = 0.96f
         )
     }
@@ -77,13 +67,14 @@ object M3ExpressiveTransitions {
      * Hierarchical forward drill-down enter transition (e.g., Dashboard -> Settings -> Categories).
      */
     fun hierarchicalEnter(): EnterTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return EnterTransition.None
         return slideInHorizontally(
-            animationSpec = spatialSpringIntOffset,
+            animationSpec = expressiveMotionScheme.defaultSpatialSpec(),
             initialOffsetX = { fullWidth -> (fullWidth * 0.35f).toInt() }
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 240, easing = MaterialMotionTokens.M3EmphasizedDecelerateEasing)
+            animationSpec = expressiveMotionScheme.defaultEffectsSpec()
         ) + scaleIn(
-            animationSpec = spatialSpringFloat,
+            animationSpec = expressiveMotionScheme.fastSpatialSpec(),
             initialScale = 0.94f
         )
     }
@@ -92,13 +83,14 @@ object M3ExpressiveTransitions {
      * Hierarchical forward drill-down exit transition for the backgrounded parent screen.
      */
     fun hierarchicalExit(): ExitTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return ExitTransition.None
         return slideOutHorizontally(
-            animationSpec = spatialSpringIntOffset,
+            animationSpec = expressiveMotionScheme.defaultSpatialSpec(),
             targetOffsetX = { fullWidth -> (-fullWidth * 0.15f).toInt() }
         ) + fadeOut(
-            animationSpec = tween(durationMillis = 180, easing = MaterialMotionTokens.M3EmphasizedAccelerateEasing)
+            animationSpec = expressiveMotionScheme.fastEffectsSpec()
         ) + scaleOut(
-            animationSpec = spatialSpringFloat,
+            animationSpec = expressiveMotionScheme.fastSpatialSpec(),
             targetScale = 0.95f
         )
     }
@@ -107,13 +99,14 @@ object M3ExpressiveTransitions {
      * Hierarchical pop/back enter transition (restoring parent screen during Predictive Back or back press).
      */
     fun hierarchicalPopEnter(): EnterTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return EnterTransition.None
         return slideInHorizontally(
-            animationSpec = spatialSpringIntOffset,
+            animationSpec = expressiveMotionScheme.defaultSpatialSpec(),
             initialOffsetX = { fullWidth -> (-fullWidth * 0.15f).toInt() }
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 220, easing = MaterialMotionTokens.M3EmphasizedDecelerateEasing)
+            animationSpec = expressiveMotionScheme.defaultEffectsSpec()
         ) + scaleIn(
-            animationSpec = spatialSpringFloat,
+            animationSpec = expressiveMotionScheme.fastSpatialSpec(),
             initialScale = 0.95f
         )
     }
@@ -122,13 +115,14 @@ object M3ExpressiveTransitions {
      * Hierarchical pop/back exit transition (dismissing child screen during Predictive Back or back press).
      */
     fun hierarchicalPopExit(): ExitTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return ExitTransition.None
         return slideOutHorizontally(
-            animationSpec = spatialSpringIntOffset,
+            animationSpec = expressiveMotionScheme.defaultSpatialSpec(),
             targetOffsetX = { fullWidth -> (fullWidth * 0.35f).toInt() }
         ) + fadeOut(
-            animationSpec = tween(durationMillis = 190, easing = MaterialMotionTokens.M3EmphasizedAccelerateEasing)
+            animationSpec = expressiveMotionScheme.fastEffectsSpec()
         ) + scaleOut(
-            animationSpec = spatialSpringFloat,
+            animationSpec = expressiveMotionScheme.fastSpatialSpec(),
             targetScale = 0.92f
         )
     }
@@ -137,17 +131,14 @@ object M3ExpressiveTransitions {
      * Full-screen modal enter transition (e.g., AddTransaction).
      */
     fun modalEnter(): EnterTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return EnterTransition.None
         return slideInVertically(
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-                visibilityThreshold = IntOffset(1, 1)
-            ),
+            animationSpec = expressiveMotionScheme.defaultSpatialSpec(),
             initialOffsetY = { fullHeight -> (fullHeight * 0.28f).toInt() }
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 220, easing = MaterialMotionTokens.M3EmphasizedDecelerateEasing)
+            animationSpec = expressiveMotionScheme.defaultEffectsSpec()
         ) + scaleIn(
-            animationSpec = spatialSpringFloat,
+            animationSpec = expressiveMotionScheme.fastSpatialSpec(),
             initialScale = 0.93f
         )
     }
@@ -156,13 +147,14 @@ object M3ExpressiveTransitions {
      * Full-screen modal exit transition.
      */
     fun modalExit(): ExitTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return ExitTransition.None
         return slideOutVertically(
-            animationSpec = spatialSpringIntOffset,
+            animationSpec = expressiveMotionScheme.defaultSpatialSpec(),
             targetOffsetY = { fullHeight -> (fullHeight * 0.28f).toInt() }
         ) + fadeOut(
-            animationSpec = tween(durationMillis = 180, easing = MaterialMotionTokens.M3EmphasizedAccelerateEasing)
+            animationSpec = expressiveMotionScheme.fastEffectsSpec()
         ) + scaleOut(
-            animationSpec = spatialSpringFloat,
+            animationSpec = expressiveMotionScheme.fastSpatialSpec(),
             targetScale = 0.93f
         )
     }
@@ -171,6 +163,7 @@ object M3ExpressiveTransitions {
      * Resolves the appropriate [EnterTransition] between two routes in a `NavHost` or `AnimatedContent`.
      */
     fun resolveEnterTransition(fromRoute: String?, toRoute: String?): EnterTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return EnterTransition.None
         return when {
             NavRoutes.isModal(toRoute) -> modalEnter()
             NavRoutes.isPeerTab(fromRoute) && NavRoutes.isPeerTab(toRoute) -> {
@@ -187,6 +180,7 @@ object M3ExpressiveTransitions {
      * Resolves the appropriate [ExitTransition] between two routes in a `NavHost` or `AnimatedContent`.
      */
     fun resolveExitTransition(fromRoute: String?, toRoute: String?): ExitTransition {
+        if (!ExpressiveMotionTokens.areSystemAnimatorsEnabled()) return ExitTransition.None
         return when {
             NavRoutes.isModal(fromRoute) -> modalExit()
             NavRoutes.isPeerTab(fromRoute) && NavRoutes.isPeerTab(toRoute) -> {

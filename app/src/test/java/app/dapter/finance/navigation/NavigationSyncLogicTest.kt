@@ -4,6 +4,7 @@ import app.dapter.finance.presentation.components.NavigationSyncMath
 import app.dapter.finance.presentation.navigation.NavRoutes
 import app.dapter.finance.presentation.viewmodel.NavTab
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,6 +35,8 @@ class NavigationSyncLogicTest {
         assertEquals(3, NavigationSyncMath.computeSelectedTabIndex(2.51f))
         assertEquals(3, NavigationSyncMath.computeSelectedTabIndex(10.0f))
         assertEquals(0, NavigationSyncMath.computeSelectedTabIndex(Float.NaN))
+        assertEquals(0f, NavigationSyncMath.computeTabActiveWeight(Float.NaN, 0), 0.0001f)
+        assertEquals(0f, NavigationSyncMath.computeTabActiveWeight(Float.NaN, 2), 0.0001f)
     }
 
     @Test
@@ -69,6 +72,46 @@ class NavigationSyncLogicTest {
         assertEquals(
             0,
             NavigationSyncMath.computeReleaseTargetIndex(2, 1.9f, -2500f, vMin, vStrong)
+        )
+    }
+
+    @Test
+    fun `computeDampedProgress and computeReleaseTargetIndex handle Float NaN safely`() {
+        val dampedNaN = NavigationSyncMath.computeDampedProgress(Float.NaN)
+        assertFalse("computeDampedProgress(NaN) must not return NaN", dampedNaN.isNaN())
+        assertEquals(0f, dampedNaN, 0.0001f)
+
+        assertEquals(
+            1,
+            NavigationSyncMath.computeReleaseTargetIndex(
+                startIdx = 1,
+                pDamped = Float.NaN,
+                effectiveVelocityPxPerSec = 0f,
+                vMin = 600f,
+                vStrong = 2000f
+            )
+        )
+        assertEquals(
+            3,
+            NavigationSyncMath.computeReleaseTargetIndex(
+                startIdx = 9,
+                pDamped = Float.NaN,
+                effectiveVelocityPxPerSec = 2500f,
+                vMin = 600f,
+                vStrong = 2000f,
+                maxIndex = 3
+            )
+        )
+        assertEquals(
+            0,
+            NavigationSyncMath.computeReleaseTargetIndex(
+                startIdx = -2,
+                pDamped = Float.NaN,
+                effectiveVelocityPxPerSec = 0f,
+                vMin = 600f,
+                vStrong = 2000f,
+                maxIndex = 3
+            )
         )
     }
 

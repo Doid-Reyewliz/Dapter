@@ -9,21 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import app.dapter.finance.domain.model.Account
-import app.dapter.finance.domain.model.BankBrand
-import app.dapter.finance.domain.model.Category
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Bolt
@@ -55,10 +42,25 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import app.dapter.finance.domain.model.Account
+import app.dapter.finance.domain.model.BankBrand
+import app.dapter.finance.domain.model.Category
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.isDapterDarkTheme
 
 data class CategoryIconOption(
     val key: String,
@@ -143,6 +145,15 @@ object CategoryVisualRegistry {
         }
     }
 
+    /**
+     * Unified tonal container color derived from a category's own [catColor] blended onto
+     * [baseSurface], ensuring every category keeps its exact identity color across all screens
+     * while preserving WCAG AA text contrast on both Light and Dark themes.
+     */
+    fun getContainerColor(catColor: Color, baseSurface: Color, isDark: Boolean): Color {
+        return lerp(baseSurface, catColor, if (isDark) 0.24f else 0.14f)
+    }
+
     fun getBankColor(account: Account?): Color {
         if (account == null) return Color(0xFF78909C)
         return try {
@@ -167,13 +178,15 @@ object CategoryVisualRegistry {
         }
     }
 
-    fun getCategoryShape(key: String?): androidx.compose.ui.graphics.Shape {
-        return RoundedCornerShape(12.dp)
+    @Suppress("UNUSED_PARAMETER")
+    fun getCategoryShape(key: String?): Shape {
+        return CircleShape
     }
 }
 
 /**
- * Category indicator pill with color-coded dot and category label.
+ * Category indicator pill with color-coded dot and high-contrast tonal label (`onSurface` over
+ * `surfaceContainerLow`), guaranteeing WCAG AA/AAA readability regardless of category hue.
  */
 @Composable
 fun CategoryPill(
@@ -182,9 +195,8 @@ fun CategoryPill(
 ) {
     val catColor = CategoryVisualRegistry.getColor(category?.colorHex)
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = catColor.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, catColor.copy(alpha = 0.28f)),
+        shape = ChipShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
     ) {
         Row(
@@ -200,8 +212,8 @@ fun CategoryPill(
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = category?.name ?: "General",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = catColor,
+                style = MaterialTheme.typography.labelSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
         }
@@ -209,8 +221,8 @@ fun CategoryPill(
 }
 
 /**
- * Bank account pill (e.g. Kaspi Gold, Halyk Bonus) colored in the bank's brand color.
- * Displays inside a clean pill shape with a mini bank dot.
+ * Bank account pill (e.g. Kaspi Gold, Halyk Bonus) displaying a brand-colored dot and
+ * WCAG AA-verified [getAccessibleBankBrandTextColor] label on a solid tonal surface.
  */
 @Composable
 fun BankPill(
@@ -218,32 +230,33 @@ fun BankPill(
     modifier: Modifier = Modifier
 ) {
     if (account == null || account.name.isBlank()) return
+    val isDark = isDapterDarkTheme()
     val bankColor = remember(account) { CategoryVisualRegistry.getBankColor(account) }
+    val bankTextColor = remember(account.bankBrand, isDark) {
+        getAccessibleBankBrandTextColor(account.bankBrand, isDark)
+    }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = bankColor.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, bankColor.copy(alpha = 0.32f)),
+        shape = ChipShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, bankColor.copy(alpha = 0.45f)),
         modifier = modifier
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(bankColor)
+            BankBrandLogo(
+                bankBrand = account.bankBrand,
+                size = 14.dp
             )
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = account.name,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = bankColor,
+                style = MaterialTheme.typography.labelSmallEmphasized,
+                color = bankTextColor,
                 maxLines = 1
             )
         }
     }
 }
-

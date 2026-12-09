@@ -1,7 +1,6 @@
 ﻿package app.dapter.finance.presentation.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Shield
@@ -30,15 +29,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.LocalAppStrings
-import app.dapter.finance.ui.theme.ExpenseRose
+import app.dapter.finance.ui.theme.BentoCardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.SubCardShape
+import app.dapter.finance.ui.theme.brandBlue
+import app.dapter.finance.ui.theme.brandCyan
 import app.dapter.finance.ui.theme.expenseColor
-import app.dapter.finance.ui.theme.IncomeEmerald
 import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.mintBadgeColor
+import app.dapter.finance.ui.theme.onMintBadgeColor
+import app.dapter.finance.ui.theme.onPeachBadgeColor
+import app.dapter.finance.ui.theme.peachBadgeColor
+import app.dapter.finance.ui.theme.tabularMoney
+
+private data class HealthTierUi(
+    val arcColor: Color,
+    val badgeBg: Color,
+    val badgeFg: Color,
+    val label: String,
+    val recommendation: String
+)
 
 @Composable
 fun FinancialHealthCard(
@@ -74,54 +90,62 @@ fun FinancialHealthCard(
     val currentIncomeColor = MaterialTheme.incomeColor
     val currentExpenseColor = MaterialTheme.expenseColor
 
-    val (tierColor, tierLabel, recommendation) = when {
-        score >= 80 -> Triple(
-            currentIncomeColor,
-            when (strings.language) {
+    val tierUi = when {
+        score >= 80 -> HealthTierUi(
+            arcColor = currentIncomeColor,
+            badgeBg = MaterialTheme.mintBadgeColor,
+            badgeFg = MaterialTheme.onMintBadgeColor,
+            label = when (strings.language) {
                 AppLanguage.KAZAKH -> "Керемет"
                 AppLanguage.RUSSIAN -> "Отлично"
                 AppLanguage.ENGLISH -> "Excellent"
             },
-            when (strings.language) {
+            recommendation = when (strings.language) {
                 AppLanguage.KAZAKH -> "Қаржылық тұрақтылық жоғары деңгейде!"
                 AppLanguage.RUSSIAN -> "Отличная финансовая подушка и баланс!"
                 AppLanguage.ENGLISH -> "High financial stability & solid cushion!"
             }
         )
-        score >= 65 -> Triple(
-            Color(0xFF0288D1),
-            when (strings.language) {
+        score >= 65 -> HealthTierUi(
+            arcColor = MaterialTheme.brandBlue,
+            badgeBg = MaterialTheme.colorScheme.primaryContainer,
+            badgeFg = MaterialTheme.colorScheme.onPrimaryContainer,
+            label = when (strings.language) {
                 AppLanguage.KAZAKH -> "Жақсы"
                 AppLanguage.RUSSIAN -> "Хорошо"
                 AppLanguage.ENGLISH -> "Good"
             },
-            when (strings.language) {
+            recommendation = when (strings.language) {
                 AppLanguage.KAZAKH -> "Шығындар бақылауда, қор қалыптасуда"
                 AppLanguage.RUSSIAN -> "Расходы под контролем, баланс растет"
                 AppLanguage.ENGLISH -> "Spending is steady, positive trajectory"
             }
         )
-        score >= 45 -> Triple(
-            Color(0xFFF59E0B),
-            when (strings.language) {
+        score >= 45 -> HealthTierUi(
+            arcColor = MaterialTheme.brandCyan,
+            badgeBg = MaterialTheme.colorScheme.tertiaryContainer,
+            badgeFg = MaterialTheme.colorScheme.onTertiaryContainer,
+            label = when (strings.language) {
                 AppLanguage.KAZAKH -> "Орташа"
                 AppLanguage.RUSSIAN -> "Удовлетворительно"
                 AppLanguage.ENGLISH -> "Fair"
             },
-            when (strings.language) {
+            recommendation = when (strings.language) {
                 AppLanguage.KAZAKH -> "Шығындарды оңтайландыру ұсынылады"
                 AppLanguage.RUSSIAN -> "Рекомендуется оптимизировать расходы"
                 AppLanguage.ENGLISH -> "Consider trimming unnecessary expenses"
             }
         )
-        else -> Triple(
-            currentExpenseColor,
-            when (strings.language) {
+        else -> HealthTierUi(
+            arcColor = currentExpenseColor,
+            badgeBg = MaterialTheme.peachBadgeColor,
+            badgeFg = MaterialTheme.onPeachBadgeColor,
+            label = when (strings.language) {
                 AppLanguage.KAZAKH -> "Назар аударыңыз"
                 AppLanguage.RUSSIAN -> "Требует внимания"
                 AppLanguage.ENGLISH -> "Needs Attention"
             },
-            when (strings.language) {
+            recommendation = when (strings.language) {
                 AppLanguage.KAZAKH -> "Шығындар кірістен асып кетуі мүмкін"
                 AppLanguage.RUSSIAN -> "Расходы превышают плановые доходы"
                 AppLanguage.ENGLISH -> "Expenses currently outweigh income"
@@ -129,17 +153,23 @@ fun FinancialHealthCard(
         )
     }
 
-    val animatedProgress = remember { Animatable(0f) }
-    LaunchedEffect(score) {
-        animatedProgress.animateTo(
-            targetValue = score / 100f,
-            animationSpec = tween(durationMillis = 900)
-        )
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val targetProgress = score / 100f
+    val animatedProgress = remember { Animatable(if (animatorsEnabled) 0f else targetProgress) }
+    LaunchedEffect(score, animatorsEnabled) {
+        if (!animatorsEnabled) {
+            animatedProgress.snapTo(targetProgress)
+        } else {
+            animatedProgress.animateTo(
+                targetValue = targetProgress,
+                animationSpec = ExpressiveMotionTokens.effectsTween(durationMillis = 900)
+            )
+        }
     }
 
     BentoCard(
         modifier = modifier.fillMaxWidth(),
-        cornerSize = 18.dp,
+        shape = BentoCardShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
@@ -153,18 +183,23 @@ fun FinancialHealthCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(tierColor.copy(alpha = 0.16f)),
+                            .clip(CircleShape)
+                            .background(tierUi.badgeBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Favorite,
                             contentDescription = null,
-                            tint = tierColor,
+                            tint = tierUi.badgeFg,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -175,27 +210,27 @@ fun FinancialHealthCard(
                             AppLanguage.RUSSIAN -> "ФИНАНСОВОЕ ЗДОРОВЬЕ"
                             AppLanguage.ENGLISH -> "FINANCIAL HEALTH"
                         },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 1.2.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 // Tier Pill
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(tierColor.copy(alpha = 0.18f))
+                        .clip(ChipShape)
+                        .background(tierUi.badgeBg)
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = tierLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = tierColor
+                        text = tierUi.label,
+                        style = MaterialTheme.typography.labelSmallEmphasized,
+                        color = tierUi.badgeFg,
+                        maxLines = 1
                     )
                 }
             }
@@ -225,7 +260,7 @@ fun FinancialHealthCard(
                         )
                         // Active Arc
                         drawArc(
-                            color = tierColor,
+                            color = tierUi.arcColor,
                             startAngle = 140f,
                             sweepAngle = 260f * animatedProgress.value,
                             useCenter = false,
@@ -236,17 +271,15 @@ fun FinancialHealthCard(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "${(animatedProgress.value * 100).toInt()}",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.headlineSmallEmphasized.tabularMoney(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
                         )
                         Text(
                             text = "/ 100",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp
+                            maxLines = 1
                         )
                     }
                 }
@@ -262,9 +295,9 @@ fun FinancialHealthCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .clip(SubCardShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -275,12 +308,18 @@ fun FinancialHealthCard(
                                 AppLanguage.ENGLISH -> "Savings Rate"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         )
                         Text(
                             text = "${if (savingsRate >= 0) "+" else ""}${savingsRate.toInt()}%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (savingsRate >= 0) currentIncomeColor else currentExpenseColor
+                            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                            color = if (savingsRate >= 0) currentIncomeColor else currentExpenseColor,
+                            maxLines = 1
                         )
                     }
 
@@ -288,9 +327,9 @@ fun FinancialHealthCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .clip(SubCardShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -301,12 +340,18 @@ fun FinancialHealthCard(
                                 AppLanguage.ENGLISH -> "Safety Cushion"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         )
                         Text(
                             text = String.format(java.util.Locale.US, "%.1fx", expenseRunway.coerceAtMost(12.0)),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
                         )
                     }
                 }
@@ -318,25 +363,23 @@ fun FinancialHealthCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(SubCardShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Shield,
                     contentDescription = null,
-                    tint = tierColor,
+                    tint = tierUi.arcColor,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = recommendation,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = tierUi.recommendation,
+                    style = MaterialTheme.typography.bodySmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }

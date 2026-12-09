@@ -1,13 +1,13 @@
 package app.dapter.finance.presentation.components
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,12 +28,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,16 +50,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dapter.finance.data.security.BiometricAuthManager
 import app.dapter.finance.ui.theme.DapterTheme
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.expressiveBounce
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -108,6 +109,7 @@ fun LockScreenOverlay(
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LockScreenOverlay(
     isLocked: Boolean,
@@ -120,10 +122,13 @@ fun LockScreenOverlay(
     subtitle: String = "Введите PIN-код для входа",
     pinLength: Int = 4
 ) {
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    BackHandler(enabled = isLocked) {}
+
     AnimatedVisibility(
         visible = isLocked,
-        enter = fadeIn(tween(250)),
-        exit = fadeOut(tween(200)),
+        enter = if (animatorsEnabled) fadeIn(ExpressiveMotionTokens.fastEffects()) else EnterTransition.None,
+        exit = if (animatorsEnabled) fadeOut(ExpressiveMotionTokens.fastEffects()) else ExitTransition.None,
         modifier = modifier
     ) {
         var enteredPin by remember { mutableStateOf("") }
@@ -131,6 +136,8 @@ fun LockScreenOverlay(
         val shakeOffset = remember { Animatable(0f) }
         val scope = rememberCoroutineScope()
         val tactile = rememberTactileFeedback()
+        val dotScaleSpec = ExpressiveMotionTokens.fastSpatial<Float>()
+        val dotColorSpec = ExpressiveMotionTokens.fastEffects<androidx.compose.ui.graphics.Color>()
 
         Box(
             modifier = Modifier
@@ -173,9 +180,7 @@ fun LockScreenOverlay(
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
@@ -198,35 +203,36 @@ fun LockScreenOverlay(
                 ) {
                     for (index in 0 until pinLength) {
                         val isFilled = index < enteredPin.length
-                        val dotScale by animateFloatAsState(
+                        val dotScaleState = animateFloatAsState(
                             targetValue = if (isFilled) 1.25f else 1.0f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            ),
+                            animationSpec = dotScaleSpec,
                             label = "dotScale"
                         )
                         val dotColor by animateColorAsState(
                             targetValue = when {
                                 isError -> MaterialTheme.colorScheme.error
                                 isFilled -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                else -> MaterialTheme.colorScheme.surfaceContainerHighest
                             },
-                            animationSpec = tween(150),
+                            animationSpec = dotColorSpec,
                             label = "dotColor"
                         )
 
                         Box(
                             modifier = Modifier
                                 .size(18.dp)
-                                .scale(dotScale)
+                                .graphicsLayer {
+                                    val scale = dotScaleState.value
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
                                 .clip(CircleShape)
                                 .then(
                                     if (isFilled || isError) {
                                         Modifier.background(dotColor)
                                     } else {
                                         Modifier
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                             .border(
                                                 width = 1.5.dp,
                                                 color = MaterialTheme.colorScheme.outlineVariant,
@@ -245,13 +251,13 @@ fun LockScreenOverlay(
                             tactile.onClick()
                             onBiometricClick()
                         },
-                        shape = RoundedCornerShape(20.dp),
+                        shapes = ButtonDefaults.shapes(),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         ),
                         modifier = Modifier
-                            .height(44.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .padding(horizontal = 8.dp)
                     ) {
                         Icon(
@@ -263,7 +269,7 @@ fun LockScreenOverlay(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Разблокировать по отпечатку",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.labelLargeEmphasized
                         )
                     }
                 } else {
@@ -347,12 +353,17 @@ fun LockScreenOverlay(
                                                             tactile.onDelete()
                                                             scope.launch {
                                                                 isError = true
-                                                                shakeOffset.animateTo(-24f, tween(45))
-                                                                shakeOffset.animateTo(22f, tween(45))
-                                                                shakeOffset.animateTo(-16f, tween(45))
-                                                                shakeOffset.animateTo(12f, tween(45))
-                                                                shakeOffset.animateTo(-6f, tween(45))
-                                                                shakeOffset.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow))
+                                                                if (ExpressiveMotionTokens.areSystemAnimatorsEnabled()) {
+                                                                    val shakeTween = ExpressiveMotionTokens.effectsTween<Float>(45)
+                                                                    shakeOffset.animateTo(-24f, shakeTween)
+                                                                    shakeOffset.animateTo(22f, shakeTween)
+                                                                    shakeOffset.animateTo(-16f, shakeTween)
+                                                                    shakeOffset.animateTo(12f, shakeTween)
+                                                                    shakeOffset.animateTo(-6f, shakeTween)
+                                                                    shakeOffset.animateTo(0f, ExpressiveMotionTokens.spatialSpring())
+                                                                } else {
+                                                                    shakeOffset.snapTo(0f)
+                                                                }
                                                                 delay(250)
                                                                 enteredPin = ""
                                                                 isError = false
@@ -373,16 +384,21 @@ fun LockScreenOverlay(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun KeypadDigitButton(
     digit: String,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.size(72.dp)
+        modifier = Modifier
+            .size(72.dp)
+            .expressiveBounce(scaleDown = 0.92f, interactionSource = interactionSource)
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -390,10 +406,7 @@ private fun KeypadDigitButton(
         ) {
             Text(
                 text = digit,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 28.sp
-                ),
+                style = MaterialTheme.typography.headlineMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -405,11 +418,15 @@ private fun KeypadIconButton(
     icon: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-        modifier = Modifier.size(72.dp)
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .size(72.dp)
+            .expressiveBounce(scaleDown = 0.92f, interactionSource = interactionSource)
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),

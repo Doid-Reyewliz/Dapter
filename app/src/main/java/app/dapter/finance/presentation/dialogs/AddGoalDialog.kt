@@ -1,5 +1,6 @@
 ﻿package app.dapter.finance.presentation.dialogs
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,17 +8,20 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -28,8 +32,8 @@ import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,14 +49,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.Goal
+import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.rememberTactileFeedback
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.OnPrimaryLight
+import app.dapter.finance.ui.theme.OnSurfaceLight
 import java.util.Calendar
 
 private val GOAL_ICONS = listOf(
@@ -76,6 +84,7 @@ private val GOAL_COLORS = listOf(
     "#FBC02D"  // Gold
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddGoalDialog(
     initialGoal: Goal? = null,
@@ -93,18 +102,26 @@ fun AddGoalDialog(
 
     val quickTitles = listOf("Подушка безопасности", "Отпуск", "iPhone", "Автомобиль", "Ремонт", "Инвестиции")
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
+    ExpressiveDialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .padding(24.dp)
+        ) {
             Text(
                 text = if (initialGoal == null) "Новая цель / Копилка" else "Редактировать цель",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLargeEmphasized,
+                color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        text = {
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             Column(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -115,7 +132,7 @@ fun AddGoalDialog(
                     label = { Text("Название цели") },
                     placeholder = { Text("Например, Отпуск в Анталье") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CardShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("goal_dialog_title_field")
@@ -143,8 +160,16 @@ fun AddGoalDialog(
                                     "Инвестиции" -> { selectedIcon = "paid"; selectedColor = "#2E7D32" }
                                 }
                             },
-                            label = { Text(qTitle, style = MaterialTheme.typography.labelSmall) },
-                            shape = RoundedCornerShape(12.dp)
+                            label = {
+                                Text(
+                                    text = qTitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            shape = ChipShape,
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
@@ -161,7 +186,7 @@ fun AddGoalDialog(
                     placeholder = { Text("500000") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CardShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("goal_dialog_target_field")
@@ -171,7 +196,7 @@ fun AddGoalDialog(
                 Column {
                     Text(
                         text = "Срок накопления:",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmallEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -188,8 +213,16 @@ fun AddGoalDialog(
                                     tactile.onClick()
                                     selectedMonthsDuration = if (selectedMonthsDuration == months) null else months
                                 },
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                shape = RoundedCornerShape(12.dp)
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                shape = ChipShape,
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -199,7 +232,7 @@ fun AddGoalDialog(
                 Column {
                     Text(
                         text = "Иконка:",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmallEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -213,16 +246,22 @@ fun AddGoalDialog(
                             val isSelected = selectedIcon == iconKey
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(48.dp)
+                                    .clip(CircleShape)
                                     .background(
                                         if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else MaterialTheme.colorScheme.surfaceContainerLow
                                     )
-                                    .border(
-                                        width = if (isSelected) 2.dp else 0.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        shape = RoundedCornerShape(12.dp)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                width = 2.dp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                shape = CircleShape
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
                                     )
                                     .clickable {
                                         tactile.onClick()
@@ -246,7 +285,7 @@ fun AddGoalDialog(
                 Column {
                     Text(
                         text = "Цвет:",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmallEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -254,7 +293,7 @@ fun AddGoalDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         GOAL_COLORS.forEach { hex ->
                             val parsedColor = try {
@@ -263,74 +302,102 @@ fun AddGoalDialog(
                                 Color(0xFF00A887)
                             }
                             val isSelected = selectedColor.equals(hex, ignoreCase = true)
+                            val checkTint = if (parsedColor.luminance() > 0.4f) OnSurfaceLight else OnPrimaryLight
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(parsedColor)
                                     .clickable {
                                         tactile.onClick()
                                         selectedColor = hex
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(parsedColor)
+                                        .border(
+                                            width = if (isSelected) 3.dp else 1.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = checkTint,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
+
+            Spacer(modifier = Modifier.height(18.dp))
+
             val amount = targetAmountText.toDoubleOrNull() ?: 0.0
             val isValid = title.isNotBlank() && amount > 0.0
 
-            Button(
-                onClick = {
-                    if (isValid) {
-                        tactile.onSuccess()
-                        val deadline = selectedMonthsDuration?.let { months ->
-                            val cal = Calendar.getInstance()
-                            cal.add(Calendar.MONTH, months)
-                            cal.timeInMillis
-                        } ?: initialGoal?.deadlineMillis
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        tactile.onClick()
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text("Отмена", style = MaterialTheme.typography.labelLarge)
+                }
 
-                        val goal = (initialGoal ?: Goal(
-                            title = title.trim(),
-                            targetAmount = amount,
-                            currency = "KZT"
-                        )).copy(
-                            title = title.trim(),
-                            targetAmount = amount,
-                            deadlineMillis = deadline,
-                            colorHex = selectedColor,
-                            iconName = selectedIcon
-                        )
-                        onConfirm(goal)
-                    }
-                },
-                enabled = isValid,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("goal_dialog_save_btn")
-            ) {
-                Text(if (initialGoal == null) "Создать цель" else "Сохранить")
+                Button(
+                    onClick = {
+                        if (isValid) {
+                            tactile.onSuccess()
+                            val deadline = selectedMonthsDuration?.let { months ->
+                                val cal = Calendar.getInstance()
+                                cal.add(Calendar.MONTH, months)
+                                cal.timeInMillis
+                            } ?: initialGoal?.deadlineMillis
+
+                            val goal = (initialGoal ?: Goal(
+                                title = title.trim(),
+                                targetAmount = amount,
+                                currency = "KZT"
+                            )).copy(
+                                title = title.trim(),
+                                targetAmount = amount,
+                                deadlineMillis = deadline,
+                                colorHex = selectedColor,
+                                iconName = selectedIcon
+                            )
+                            onConfirm(goal)
+                        }
+                    },
+                    enabled = isValid,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("goal_dialog_save_btn")
+                ) {
+                    Text(
+                        text = if (initialGoal == null) "Создать цель" else "Сохранить",
+                        style = MaterialTheme.typography.labelLargeEmphasized
+                    )
+                }
             }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Отмена")
-            }
-        },
-        shape = RoundedCornerShape(28.dp)
-    )
+        }
+    }
 }

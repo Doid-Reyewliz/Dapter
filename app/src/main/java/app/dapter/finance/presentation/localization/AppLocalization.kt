@@ -43,6 +43,31 @@ class AppStrings(val language: AppLanguage) {
         AppLanguage.ENGLISH -> "Budgets & Goals"
     }
 
+    // Concise bottom-navigation bar labels (prevent ellipsis truncation on 360dp–412dp viewports)
+    val navBarOverview: String = when (language) {
+        AppLanguage.KAZAKH -> "Басты"
+        AppLanguage.RUSSIAN -> "Обзор"
+        AppLanguage.ENGLISH -> "Overview"
+    }
+
+    val navBarTransactions: String = when (language) {
+        AppLanguage.KAZAKH -> "Төлемдер"
+        AppLanguage.RUSSIAN -> "Операции"
+        AppLanguage.ENGLISH -> "Activity"
+    }
+
+    val navBarAnalytics: String = when (language) {
+        AppLanguage.KAZAKH -> "Талдау"
+        AppLanguage.RUSSIAN -> "Аналитика"
+        AppLanguage.ENGLISH -> "Analytics"
+    }
+
+    val navBarBudgets: String = when (language) {
+        AppLanguage.KAZAKH -> "Бюджет"
+        AppLanguage.RUSSIAN -> "Бюджет"
+        AppLanguage.ENGLISH -> "Budgets"
+    }
+
     val navSettings: String = when (language) {
         AppLanguage.KAZAKH -> "Баптаулар"
         AppLanguage.RUSSIAN -> "Настройки"
@@ -384,7 +409,7 @@ class AppStrings(val language: AppLanguage) {
 
     // Goals & Budgets
     val tabGoals: String = when (language) {
-        AppLanguage.KAZAKH -> "Копилка және Мақсаттар"
+        AppLanguage.KAZAKH -> "Қоржын және Мақсаттар"
         AppLanguage.RUSSIAN -> "Копилка и Цели"
         AppLanguage.ENGLISH -> "Piggy Bank & Goals"
     }

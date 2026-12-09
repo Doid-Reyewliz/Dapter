@@ -2,148 +2,127 @@ package app.dapter.finance.presentation.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterAlt
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import app.dapter.finance.R
-import app.dapter.finance.presentation.localization.AppLanguage
-import app.dapter.finance.presentation.localization.LocalAppStrings
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.dapter.finance.core.ui.modifiers.parabolicOverscroll
+import app.dapter.finance.domain.heuristics.InternalTransferPair
 import app.dapter.finance.domain.model.Category
-import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.Transaction
-import app.dapter.finance.domain.model.TransactionGroup
-import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.ActivityTransactionCard
-import app.dapter.finance.presentation.components.BankPill
-import app.dapter.finance.presentation.components.BentoCard
+import app.dapter.finance.presentation.components.AnimatedCounterBadge
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.DateGroupHeader
+import app.dapter.finance.presentation.components.ExpressiveDialog
+import app.dapter.finance.presentation.components.InternalTransferSuggestionBanner
+import app.dapter.finance.presentation.components.LearnedCategoryBanner
 import app.dapter.finance.presentation.components.M3ExpressiveCalendarStrip
 import app.dapter.finance.presentation.components.M3LinearLoadingIndicator
 import app.dapter.finance.presentation.components.M3MiniLoadingIndicator
-import app.dapter.finance.presentation.components.MaterialMotionTokens
-import app.dapter.finance.domain.heuristics.InternalTransferPair
-import app.dapter.finance.presentation.components.InternalTransferSuggestionBanner
 import app.dapter.finance.presentation.components.NormalizationActionBanner
 import app.dapter.finance.presentation.components.ProfileAvatarButton
-import app.dapter.finance.presentation.components.formatCurrencyAmount
-import app.dapter.finance.presentation.components.formatKzt
 import app.dapter.finance.presentation.components.formatRelativeDateTitle
-import app.dapter.finance.presentation.components.materialItemMotion
 import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.dialogs.AddToGroupBottomSheet
 import app.dapter.finance.presentation.dialogs.CustomDateRangeDialog
 import app.dapter.finance.presentation.dialogs.GroupTransactionsBottomSheet
+import app.dapter.finance.presentation.localization.AppLanguage
+import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.presentation.navigation.LocalNavAnimatedVisibilityScope
+import app.dapter.finance.presentation.navigation.LocalSharedTransitionScope
+import app.dapter.finance.presentation.navigation.navigationTransitionInputBlocker
 import app.dapter.finance.presentation.viewmodel.DateRangeFilter
 import app.dapter.finance.presentation.viewmodel.MainUiState
 import app.dapter.finance.presentation.viewmodel.MainViewModel
-import app.dapter.finance.ui.theme.GoogleSansFlexFontFamily
+import app.dapter.finance.presentation.viewmodel.TransactionsTabState
+import app.dapter.finance.presentation.viewmodel.toTransactionsTabState
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.PillShape
+import app.dapter.finance.ui.theme.listItemPositionShape
+import app.dapter.finance.ui.theme.resolveListItemPosition
+import app.dapter.finance.ui.theme.tabularMoney
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -159,7 +138,8 @@ private data class DayTransactionGroup(
 @OptIn(
     ExperimentalMaterial3Api::class,
     androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
-    androidx.compose.foundation.ExperimentalFoundationApi::class
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    ExperimentalSharedTransitionApi::class
 )
 @Composable
 fun TransactionsScreen(
@@ -193,14 +173,103 @@ fun TransactionsScreen(
     onConfirmInternalTransfer: ((InternalTransferPair) -> Unit)? = null,
     onDismissInternalTransfer: ((InternalTransferPair) -> Unit)? = null,
     onMergeInternalTransfer: ((InternalTransferPair) -> Unit)? = null,
+    onOnlyThisOneCategoryMove: () -> Unit = {},
+    onUndoLearnedCategoryMove: () -> Unit = {},
+    onDismissLearnedCategoryMove: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val tabState = remember(state) { state.toTransactionsTabState() }
+    TransactionsScreen(
+        state = tabState,
+        onSearchChange = onSearchChange,
+        onSelectAccount = onSelectAccount,
+        onSelectCategory = onSelectCategory,
+        onSelectSubcategory = onSelectSubcategory,
+        onSelectDateRange = onSelectDateRange,
+        onSetCustomDateRange = onSetCustomDateRange,
+        onDeleteTransaction = onDeleteTransaction,
+        onRestoreTransaction = onRestoreTransaction,
+        onAddTransactionClick = onAddTransactionClick,
+        onSelectTransaction = onSelectTransaction,
+        onEditTransaction = onEditTransaction,
+        onOpenCategoryCustomizer = onOpenCategoryCustomizer,
+        onSplitTransaction = onSplitTransaction,
+        onAutoRecategorize = onAutoRecategorize,
+        onToggleTransactionSelection = onToggleTransactionSelection,
+        onSetSelectionMode = onSetSelectionMode,
+        onSelectAllTransactions = onSelectAllTransactions,
+        onClearTransactionSelection = onClearTransactionSelection,
+        onOpenGroupDialog = onOpenGroupDialog,
+        onCloseGroupDialog = onCloseGroupDialog,
+        onOpenAddToGroupSheet = onOpenAddToGroupSheet,
+        onCloseAddToGroupSheet = onCloseAddToGroupSheet,
+        onGroupTransactions = onGroupTransactions,
+        onUngroupTransaction = onUngroupTransaction,
+        onUngroupAllChildren = onUngroupAllChildren,
+        onProfileAvatarClick = onProfileAvatarClick,
+        onConfirmInternalTransfer = onConfirmInternalTransfer,
+        onDismissInternalTransfer = onDismissInternalTransfer,
+        onMergeInternalTransfer = onMergeInternalTransfer,
+        onOnlyThisOneCategoryMove = onOnlyThisOneCategoryMove,
+        onUndoLearnedCategoryMove = onUndoLearnedCategoryMove,
+        onDismissLearnedCategoryMove = onDismissLearnedCategoryMove,
+        modifier = modifier
+    )
+}
+
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    ExperimentalSharedTransitionApi::class
+)
+@Composable
+fun TransactionsScreen(
+    state: TransactionsTabState,
+    onSearchChange: (String) -> Unit,
+    onSelectAccount: (Long?) -> Unit,
+    onSelectCategory: (Long?) -> Unit,
+    onSelectSubcategory: (Long?) -> Unit = {},
+    onSelectDateRange: (DateRangeFilter) -> Unit,
+    onSetCustomDateRange: (startMs: Long, endMs: Long) -> Unit,
+    onDeleteTransaction: (Transaction) -> Unit,
+    onRestoreTransaction: (Transaction) -> Unit = {},
+    onAddTransactionClick: () -> Unit,
+    onSelectTransaction: (Transaction?) -> Unit = {},
+    onEditTransaction: (Transaction) -> Unit = {},
+    onOpenCategoryCustomizer: (Category?) -> Unit = {},
+    onSplitTransaction: (Transaction, app.dapter.finance.domain.heuristics.SplitPreset) -> Unit = { _, _ -> },
+    onAutoRecategorize: () -> Unit = {},
+    onToggleTransactionSelection: (Long) -> Unit = {},
+    onSetSelectionMode: (Boolean) -> Unit = {},
+    onSelectAllTransactions: () -> Unit = {},
+    onClearTransactionSelection: () -> Unit = {},
+    onOpenGroupDialog: () -> Unit = {},
+    onCloseGroupDialog: () -> Unit = {},
+    onOpenAddToGroupSheet: (Transaction) -> Unit = {},
+    onCloseAddToGroupSheet: () -> Unit = {},
+    onGroupTransactions: (Long, List<Long>) -> Unit = { _, _ -> },
+    onUngroupTransaction: (Long) -> Unit = {},
+    onUngroupAllChildren: (Long) -> Unit = {},
+    onProfileAvatarClick: () -> Unit = {},
+    onConfirmInternalTransfer: ((InternalTransferPair) -> Unit)? = null,
+    onDismissInternalTransfer: ((InternalTransferPair) -> Unit)? = null,
+    onMergeInternalTransfer: ((InternalTransferPair) -> Unit)? = null,
+    onOnlyThisOneCategoryMove: () -> Unit = {},
+    onUndoLearnedCategoryMove: () -> Unit = {},
+    onDismissLearnedCategoryMove: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val dateFormat = remember { SimpleDateFormat("dd MMMM, HH:mm", Locale.getDefault()) }
-    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val tactile = rememberTactileFeedback()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("dapter_ui_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var isNormalizationBannerDismissed by remember(uiPrefs) {
+        mutableStateOf(uiPrefs.getBoolean("normalization_banner_dismissed", false))
+    }
     var isCalendarExpanded by remember { mutableStateOf(false) }
     var isSearchExpanded by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
     var isFiltersExpanded by remember { mutableStateOf(false) }
@@ -208,38 +277,18 @@ fun TransactionsScreen(
     var showRecategorizeDialog by remember { mutableStateOf(false) }
     var expandedGroupIds by remember { mutableStateOf(setOf<Long>()) }
 
-    val otherCatIds = remember(state.categories) {
-        state.categories.filter {
-            it.name.contains("Другое", ignoreCase = true) ||
-            it.name.contains("Other", ignoreCase = true) ||
-            it.name.contains("Басқа", ignoreCase = true) ||
-            it.name.contains("Прочее", ignoreCase = true) ||
-            it.id == 15L
-        }.map { it.id }.toSet()
-    }
-
-    val unassignedTransactionsCount = remember(state.transactions, otherCatIds) {
-        state.transactions.count { tx ->
-            tx.subcategoryId == null || tx.categoryId in otherCatIds
-        }
-    }
+    val unassignedTransactionsCount = state.unassignedTransactionsCount
 
     val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
+    val subcategoryMap = remember(state.subcategories) { state.subcategories.associateBy { it.id } }
     val accountMap = remember(state.accounts) { state.accounts.associateBy { it.id } }
+    val timeCostLensProfile = remember(state.userProfile) {
+        if (state.userProfile.enableTimeCostLens) state.userProfile else null
+    }
 
-    val handleDeleteWithUndo = remember(onDeleteTransaction, onRestoreTransaction, strings) {
+    val handleDeleteWithUndo = remember(onDeleteTransaction) {
         { tx: Transaction ->
             onDeleteTransaction(tx)
-            coroutineScope.launch {
-                val result = snackbarHostState.showSnackbar(
-                    message = strings.transactionDeleted,
-                    actionLabel = strings.undo,
-                    duration = SnackbarDuration.Short
-                )
-                if (result == SnackbarResult.ActionPerformed) {
-                    onRestoreTransaction(tx)
-                }
-            }
         }
     }
 
@@ -247,7 +296,8 @@ fun TransactionsScreen(
             state.selectedAccountId != null ||
             state.selectedCategoryId != null ||
             state.selectedSubcategoryId != null ||
-            state.selectedDateRange != DateRangeFilter.THIS_MONTH
+            (state.selectedDateRange != DateRangeFilter.ALL_TIME &&
+                state.selectedDateRange != DateRangeFilter.THIS_MONTH)
 
     if (showCustomRangeDialog) {
         CustomDateRangeDialog(
@@ -289,167 +339,210 @@ fun TransactionsScreen(
     }
 
     if (showRecategorizeDialog) {
-        AlertDialog(
+        ExpressiveDialog(
             onDismissRequest = {
                 if (!state.isRecategorizing) showRecategorizeDialog = false
-            },
-            icon = {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(52.dp)
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .align(Alignment.CenterHorizontally),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.AutoFixHigh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.AutoFixHigh,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
-            },
-            title = {
+
                 Text(
                     text = strings.recategorizeDialogTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Category,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = strings.recategorizeCandidatesFound,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "$unassignedTransactionsCount",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
 
-                    if (state.isRecategorizing) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            M3MiniLoadingIndicator(
-                                dotSize = 5.dp,
-                                modifier = Modifier.padding(horizontal = 4.dp)
+                Surface(
+                    shape = CardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Category,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.recategorizeCandidatesFound,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Идет перекатегоризация...",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "$unassignedTransactionsCount",
+                                style = MaterialTheme.typography.titleLargeEmphasized.tabularMoney(),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
                 }
-            },
-            confirmButton = {
-                if (unassignedTransactionsCount > 0) {
-                    Button(
-                        onClick = {
-                            tactile.onClick()
-                            onAutoRecategorize()
-                            showRecategorizeDialog = false
-                        },
-                        enabled = !state.isRecategorizing,
-                        shape = RoundedCornerShape(12.dp)
+
+                if (state.isRecategorizing) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(strings.recategorizeButton)
-                    }
-                } else {
-                    Button(
-                        onClick = { showRecategorizeDialog = false },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("OK")
+                        M3MiniLoadingIndicator(
+                            dotSize = 5.dp,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Санаттау орындалуда..."
+                                AppLanguage.RUSSIAN -> "Идет перекатегоризация..."
+                                AppLanguage.ENGLISH -> "Recategorizing transactions..."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
-            },
-            dismissButton = {
-                if (unassignedTransactionsCount > 0) {
-                    TextButton(
-                        onClick = { showRecategorizeDialog = false },
-                        enabled = !state.isRecategorizing
-                    ) {
-                        Text(strings.cancel)
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (unassignedTransactionsCount > 0) {
+                        OutlinedButton(
+                            onClick = { showRecategorizeDialog = false },
+                            enabled = !state.isRecategorizing,
+                            shapes = ButtonDefaults.shapes(),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text(
+                                text = strings.cancel,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                tactile.onClick()
+                                onAutoRecategorize()
+                                showRecategorizeDialog = false
+                            },
+                            enabled = !state.isRecategorizing,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text(
+                                text = strings.recategorizeButton,
+                                style = MaterialTheme.typography.labelLargeEmphasized
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = { showRecategorizeDialog = false },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text(
+                                text = "OK",
+                                style = MaterialTheme.typography.labelLargeEmphasized
+                            )
+                        }
                     }
                 }
             }
-        )
+        }
     }
 
-    AnimatedContent(
+    val detailTransition = updateTransition(
         targetState = state.selectedDetailTransaction,
-        transitionSpec = {
-            (fadeIn(animationSpec = tween(durationMillis = 240, easing = MaterialMotionTokens.M3EmphasizedDecelerateEasing)) +
-                    scaleIn(initialScale = 0.95f, animationSpec = tween(durationMillis = 240, easing = MaterialMotionTokens.M3EmphasizedDecelerateEasing)))
-                .togetherWith(
-                    fadeOut(animationSpec = tween(durationMillis = 180, easing = MaterialMotionTokens.M3EmphasizedAccelerateEasing)) +
-                            scaleOut(targetScale = 0.95f, animationSpec = tween(durationMillis = 180, easing = MaterialMotionTokens.M3EmphasizedAccelerateEasing))
+        label = "transaction_detail_transition"
+    )
+    val detailFadeSpec = ExpressiveMotionTokens.fastEffects<Float>()
+    val detailScaleSpec = ExpressiveMotionTokens.defaultSpatial<Float>()
+    SharedTransitionLayout(modifier = modifier.fillMaxSize()) {
+        val screenScope = this
+        detailTransition.AnimatedContent(
+            transitionSpec = {
+                if (!animatorsEnabled) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    (fadeIn(animationSpec = detailFadeSpec) +
+                            scaleIn(initialScale = 0.95f, animationSpec = detailScaleSpec))
+                        .togetherWith(
+                            fadeOut(animationSpec = detailFadeSpec) +
+                                    scaleOut(targetScale = 0.95f, animationSpec = detailFadeSpec)
+                        )
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationTransitionInputBlocker(isTransitionRunning = detailTransition.isRunning)
+        ) { currentDetailTx ->
+            CompositionLocalProvider(
+                LocalSharedTransitionScope provides screenScope,
+                LocalNavAnimatedVisibilityScope provides this
+            ) {
+            if (currentDetailTx != null) {
+                val txCategory = categoryMap[currentDetailTx.categoryId]
+                val txAccount = accountMap[currentDetailTx.accountId]
+                val txToAccount = currentDetailTx.toAccountId?.let { accountMap[it] }
+                val txChildren = state.groupedChildrenMap[currentDetailTx.id] ?: emptyList()
+                val txParent = remember(currentDetailTx.splitParentId, state.transactions) {
+                    currentDetailTx.splitParentId?.let { parentId -> state.transactions.firstOrNull { it.id == parentId } }
+                }
+                val onDetailBack = remember(onSelectTransaction) { { onSelectTransaction(null) } }
+                val onDetailDelete = remember(handleDeleteWithUndo, onSelectTransaction) {
+                    { tx: Transaction ->
+                        handleDeleteWithUndo(tx)
+                        onSelectTransaction(null)
+                    }
+                }
+                val onDetailUngroupChild = remember(onUngroupTransaction) { { child: Transaction -> onUngroupTransaction(child.id) } }
+                val onDetailUngroupAll = remember(onUngroupAllChildren) { { parent: Transaction -> onUngroupAllChildren(parent.id) } }
+                TransactionDetailView(
+                    transaction = currentDetailTx,
+                    category = txCategory,
+                    account = txAccount,
+                    toAccount = txToAccount,
+                    subcategories = state.subcategories,
+                    exchangeRates = state.exchangeRates,
+                    groupedChildren = txChildren,
+                    parentTransaction = txParent,
+                    onBack = onDetailBack,
+                    onDelete = onDetailDelete,
+                    onEdit = onEditTransaction,
+                    onSplit = onSplitTransaction,
+                    onOpenTransaction = onSelectTransaction,
+                    onUngroupChild = onDetailUngroupChild,
+                    onUngroupAll = onDetailUngroupAll,
+                    onOpenAddToGroup = onOpenAddToGroupSheet,
+                    sharedBoundsKey = "tx_card_${currentDetailTx.id}"
                 )
-        },
-        label = "transaction_detail_transition",
-        modifier = modifier.fillMaxSize()
-    ) { currentDetailTx ->
-        if (currentDetailTx != null) {
-            val txCategory = state.categories.firstOrNull { it.id == currentDetailTx.categoryId }
-            val txAccount = state.accounts.firstOrNull { it.id == currentDetailTx.accountId }
-            val txToAccount = state.accounts.firstOrNull { it.id == currentDetailTx.toAccountId }
-            val txChildren = state.groupedChildrenMap[currentDetailTx.id] ?: emptyList()
-            val txParent = currentDetailTx.splitParentId?.let { parentId -> state.transactions.firstOrNull { it.id == parentId } }
-            TransactionDetailView(
-                transaction = currentDetailTx,
-                category = txCategory,
-                account = txAccount,
-                toAccount = txToAccount,
-                subcategories = state.subcategories,
-                exchangeRates = state.exchangeRates,
-                groupedChildren = txChildren,
-                parentTransaction = txParent,
-                onBack = { onSelectTransaction(null) },
-                onDelete = {
-                    handleDeleteWithUndo(it)
-                    onSelectTransaction(null)
-                },
-                onEdit = { onEditTransaction(it) },
-                onSplit = { tx, preset -> onSplitTransaction(tx, preset) },
-                onOpenTransaction = { onSelectTransaction(it) },
-                onUngroupChild = { onUngroupTransaction(it.id) },
-                onUngroupAll = { onUngroupAllChildren(it.id) },
-                onOpenAddToGroup = { onOpenAddToGroupSheet(it) }
-            )
-        } else {
+            } else {
             val (periodStartMs, periodEndMs) = remember(state.selectedDateRange, state.customDateRangeStart, state.customDateRangeEnd) {
                 when (state.selectedDateRange) {
                     DateRangeFilter.ALL_TIME -> Pair(0L, Long.MAX_VALUE)
@@ -523,7 +616,6 @@ fun TransactionsScreen(
             val activeCat = remember(state.selectedCategoryId, state.categories) {
                 state.categories.find { it.id == state.selectedCategoryId }
             }
-            val activeCatColor = CategoryVisualRegistry.getColor(activeCat?.colorHex)
 
             val isDateFilterActive = state.selectedDateRange != DateRangeFilter.ALL_TIME &&
                     state.selectedDateRange != DateRangeFilter.THIS_MONTH
@@ -532,15 +624,10 @@ fun TransactionsScreen(
                     (if (state.selectedSubcategoryId != null) 1 else 0) +
                     (if (state.selectedAccountId != null) 1 else 0)
 
+            val panelExpandSpec = ExpressiveMotionTokens.defaultSpatial<androidx.compose.ui.unit.IntSize>()
+            val panelFadeSpec = ExpressiveMotionTokens.fastEffects<Float>()
+
             Scaffold(
-                snackbarHost = {
-                    SnackbarHost(
-                        hostState = snackbarHostState,
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(bottom = 76.dp)
-                    )
-                },
                 topBar = {
                     Column(
                         modifier = Modifier
@@ -548,12 +635,13 @@ fun TransactionsScreen(
                             .background(MaterialTheme.colorScheme.background)
                     ) {
                         if (state.isSelectionMode) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -566,7 +654,7 @@ fun TransactionsScreen(
                                             onClearTransactionSelection()
                                         },
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                     ) {
@@ -579,13 +667,17 @@ fun TransactionsScreen(
                                     Column {
                                         Text(
                                             text = "${strings.selectedCount}: ${state.selectedTransactionIdsForGrouping.size}",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = strings.groupTransactionsTitle,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -594,8 +686,10 @@ fun TransactionsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    val allSelected = state.filteredTransactions.isNotEmpty() &&
+                                    val allSelected = remember(state.filteredTransactions, state.selectedTransactionIdsForGrouping) {
+                                        state.filteredTransactions.isNotEmpty() &&
                                             state.filteredTransactions.all { it.id in state.selectedTransactionIdsForGrouping }
+                                    }
                                     TextButton(
                                         onClick = {
                                             tactile.onToggle()
@@ -604,11 +698,15 @@ fun TransactionsScreen(
                                             } else {
                                                 onSelectAllTransactions()
                                             }
-                                        }
+                                        },
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
                                         Text(
                                             text = if (allSelected) strings.deselectAll else strings.selectAll,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                            style = MaterialTheme.typography.labelMediumEmphasized,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
@@ -618,8 +716,9 @@ fun TransactionsScreen(
                                                 tactile.onClick()
                                                 onOpenGroupDialog()
                                             },
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                            shapes = ButtonDefaults.shapes(),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Layers,
@@ -629,14 +728,16 @@ fun TransactionsScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
                                                 text = strings.groupTransactions,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
                                 }
                             }
                         } else {
-                            // Activity Top Header matching Image 2 mockup
+                            // Activity Top Header
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -651,30 +752,22 @@ fun TransactionsScreen(
                                 ) {
                                     Text(
                                         text = strings.navTransactions,
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontFamily = GoogleSansFlexFontFamily,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 24.sp
-                                        ),
+                                        style = MaterialTheme.typography.headlineSmallEmphasized,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = DapterShapes.medium,
                                         color = MaterialTheme.colorScheme.primaryContainer,
                                         modifier = Modifier
                                             .semantics(mergeDescendants = true) {}
                                             .testTag("transactions_count_badge")
                                     ) {
-                                        app.dapter.finance.presentation.components.AnimatedCounterBadge(
+                                        AnimatedCounterBadge(
                                             count = state.filteredTransactions.size,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = GoogleSansFlexFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp
-                                            ),
+                                            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                             modifier = Modifier
                                                 .testTag("transactions_count_badge_text")
@@ -685,7 +778,7 @@ fun TransactionsScreen(
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     IconButton(
                                         onClick = {
@@ -693,7 +786,7 @@ fun TransactionsScreen(
                                             isSearchExpanded = !isSearchExpanded
                                         },
                                         modifier = Modifier
-                                            .size(38.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
                                             .background(
                                                 if (isSearchExpanded || state.searchQuery.isNotEmpty())
@@ -725,47 +818,74 @@ fun TransactionsScreen(
                         }
 
                         // 1. Expandable Search Bar in Header
-                        AnimatedVisibility(visible = isSearchExpanded) {
+                        AnimatedVisibility(
+                            visible = isSearchExpanded,
+                            enter = if (animatorsEnabled) fadeIn(panelFadeSpec) + expandVertically(panelExpandSpec) else EnterTransition.None,
+                            exit = if (animatorsEnabled) fadeOut(panelFadeSpec) + shrinkVertically(panelExpandSpec) else ExitTransition.None
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 4.dp)
                             ) {
-                                OutlinedTextField(
-                                    value = state.searchQuery,
-                                    onValueChange = onSearchChange,
-                                    placeholder = { Text(strings.searchPlaceholder, style = MaterialTheme.typography.bodyMedium) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Search,
-                                            contentDescription = "Search",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        if (state.searchQuery.isNotEmpty()) {
-                                            IconButton(onClick = { onSearchChange("") }) {
-                                                Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear")
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    SearchBarDefaults.InputField(
+                                        query = state.searchQuery,
+                                        onQueryChange = onSearchChange,
+                                        onSearch = {},
+                                        expanded = false,
+                                        onExpandedChange = {},
+                                        placeholder = {
+                                            Text(
+                                                text = strings.searchPlaceholder,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Search,
+                                                contentDescription = "Search",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (state.searchQuery.isNotEmpty()) {
+                                                IconButton(
+                                                    onClick = { onSearchChange("") },
+                                                    modifier = Modifier.size(48.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Clear,
+                                                        contentDescription = "Clear",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
-                                        }
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("transaction_search_input")
-                                )
+                                        },
+                                        colors = SearchBarDefaults.inputFieldColors(
+                                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("transaction_search_input")
+                                    )
+                                }
                             }
                         }
 
                         // 2. Expandable Calendar Strip in Header
-                        AnimatedVisibility(visible = isCalendarExpanded) {
+                        AnimatedVisibility(
+                            visible = isCalendarExpanded,
+                            enter = if (animatorsEnabled) fadeIn(panelFadeSpec) + expandVertically(panelExpandSpec) else EnterTransition.None,
+                            exit = if (animatorsEnabled) fadeOut(panelFadeSpec) + shrinkVertically(panelExpandSpec) else ExitTransition.None
+                        ) {
                             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                                 M3ExpressiveCalendarStrip(
                                     transactions = state.transactions,
@@ -785,16 +905,15 @@ fun TransactionsScreen(
                         // 3. Expandable Modern Filter Menu in Header
                         AnimatedVisibility(
                             visible = isFiltersExpanded,
-                            enter = fadeIn(animationSpec = tween(200)) + expandVertically(animationSpec = tween(250)),
-                            exit = fadeOut(animationSpec = tween(150)) + shrinkVertically(animationSpec = tween(200))
+                            enter = if (animatorsEnabled) fadeIn(panelFadeSpec) + expandVertically(panelExpandSpec) else EnterTransition.None,
+                            exit = if (animatorsEnabled) fadeOut(panelFadeSpec) + shrinkVertically(panelExpandSpec) else ExitTransition.None
                         ) {
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                shape = DapterShapes.largeIncreased,
+                                color = MaterialTheme.colorScheme.surfaceContainer
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -809,6 +928,7 @@ fun TransactionsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Row(
+                                            modifier = Modifier.weight(1f, fill = false),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
@@ -820,8 +940,10 @@ fun TransactionsScreen(
                                             )
                                             Text(
                                                 text = strings.filterTitle,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface
+                                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             if (activeFilterCount > 0) {
                                                 Surface(
@@ -830,10 +952,7 @@ fun TransactionsScreen(
                                                 ) {
                                                     Text(
                                                         text = "$activeFilterCount",
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontSize = 11.sp,
-                                                            fontWeight = FontWeight.Bold
-                                                        ),
+                                                        style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
                                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
                                                     )
@@ -853,12 +972,13 @@ fun TransactionsScreen(
                                                         onSelectSubcategory(null)
                                                         onSelectAccount(null)
                                                     },
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                    modifier = Modifier.height(32.dp)
+                                                    shapes = ButtonDefaults.shapes(),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                 ) {
                                                     Text(
                                                         text = strings.btnResetFilters,
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        style = MaterialTheme.typography.labelSmallEmphasized,
                                                         color = MaterialTheme.colorScheme.primary
                                                     )
                                                 }
@@ -868,7 +988,7 @@ fun TransactionsScreen(
                                                     tactile.onClick()
                                                     isFiltersExpanded = false
                                                 },
-                                                modifier = Modifier.size(32.dp)
+                                                modifier = Modifier.size(48.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Close,
@@ -885,7 +1005,7 @@ fun TransactionsScreen(
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
                                                 text = strings.accountsFilterTitle,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                style = MaterialTheme.typography.labelSmallEmphasized,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Row(
@@ -911,7 +1031,8 @@ fun TransactionsScreen(
                                                             style = MaterialTheme.typography.labelSmall
                                                         )
                                                     },
-                                                    shape = RoundedCornerShape(12.dp)
+                                                    shape = DapterShapes.medium,
+                                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                 )
                                                 state.accounts.forEach { acc ->
                                                     val isAccSelected = state.selectedAccountId == acc.id
@@ -931,7 +1052,8 @@ fun TransactionsScreen(
                                                             )
                                                         },
                                                         label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
-                                                        shape = RoundedCornerShape(12.dp)
+                                                        shape = DapterShapes.medium,
+                                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                     )
                                                 }
                                             }
@@ -942,7 +1064,7 @@ fun TransactionsScreen(
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
                                             text = strings.categoriesFilterTitle,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            style = MaterialTheme.typography.labelSmallEmphasized,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Row(
@@ -959,14 +1081,21 @@ fun TransactionsScreen(
                                                     onSelectCategory(null)
                                                 },
                                                 label = { Text(strings.allCategories, style = MaterialTheme.typography.labelSmall) },
-                                                shape = RoundedCornerShape(12.dp),
-                                                modifier = Modifier.testTag("cat_filter_all")
+                                                shape = DapterShapes.medium,
+                                                modifier = Modifier
+                                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                    .testTag("cat_filter_all")
                                             )
 
                                             dynamicCategories.forEach { cat ->
                                                 val isSelected = state.selectedCategoryId == cat.id
                                                 val catColor = CategoryVisualRegistry.getColor(cat.colorHex)
                                                 val catIcon = CategoryVisualRegistry.getIcon(cat.iconName)
+                                                val selectedChipBg = CategoryVisualRegistry.getContainerColor(
+                                                    catColor = catColor,
+                                                    baseSurface = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    isDark = app.dapter.finance.ui.theme.isDapterDarkTheme()
+                                                )
 
                                                 FilterChip(
                                                     selected = isSelected,
@@ -978,13 +1107,20 @@ fun TransactionsScreen(
                                                         Icon(
                                                             imageVector = catIcon,
                                                             contentDescription = cat.name,
-                                                            tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else catColor,
+                                                            tint = catColor,
                                                             modifier = Modifier.size(15.dp)
                                                         )
                                                     },
                                                     label = { Text(strings.localizeCategory(cat.name), style = MaterialTheme.typography.labelSmall) },
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    modifier = Modifier.testTag("cat_filter_${cat.id}")
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = selectedChipBg,
+                                                        selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                                        selectedLeadingIconColor = catColor
+                                                    ),
+                                                    shape = DapterShapes.medium,
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                        .testTag("cat_filter_${cat.id}")
                                                 )
                                             }
                                         }
@@ -995,7 +1131,7 @@ fun TransactionsScreen(
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
                                                 text = strings.subcategoriesFilterTitle,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                style = MaterialTheme.typography.labelSmallEmphasized,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Row(
@@ -1013,10 +1149,11 @@ fun TransactionsScreen(
                                                     },
                                                     label = { Text(strings.allWord, style = MaterialTheme.typography.labelSmall) },
                                                     colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = activeCatColor.copy(alpha = 0.2f),
-                                                        selectedLabelColor = activeCatColor
+                                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                                                     ),
-                                                    shape = RoundedCornerShape(12.dp)
+                                                    shape = DapterShapes.medium,
+                                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                 )
                                                 activeCategorySubs.forEach { sub ->
                                                     val isSubSelected = state.selectedSubcategoryId == sub.id
@@ -1028,10 +1165,11 @@ fun TransactionsScreen(
                                                         },
                                                         label = { Text(sub.name, style = MaterialTheme.typography.labelSmall) },
                                                         colors = FilterChipDefaults.filterChipColors(
-                                                            selectedContainerColor = activeCatColor.copy(alpha = 0.2f),
-                                                            selectedLabelColor = activeCatColor
+                                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                                                         ),
-                                                        shape = RoundedCornerShape(12.dp)
+                                                        shape = DapterShapes.medium,
+                                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                     )
                                                 }
                                             }
@@ -1053,27 +1191,28 @@ fun TransactionsScreen(
                             ) {
                                 activeCat?.let { cat ->
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = ChipShape,
                                         color = MaterialTheme.colorScheme.primaryContainer,
                                         onClick = {
                                             tactile.onToggle()
                                             onSelectCategory(null)
-                                        }
+                                        },
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
                                                 text = strings.localizeCategory(cat.name),
-                                                style = MaterialTheme.typography.labelSmall,
+                                                style = MaterialTheme.typography.labelSmallEmphasized,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                                             )
                                             Icon(
                                                 imageVector = Icons.Default.Close,
                                                 contentDescription = "Clear",
-                                                modifier = Modifier.size(12.dp),
+                                                modifier = Modifier.size(14.dp),
                                                 tint = MaterialTheme.colorScheme.onPrimaryContainer
                                             )
                                         }
@@ -1081,29 +1220,30 @@ fun TransactionsScreen(
                                 }
 
                                 state.selectedSubcategoryId?.let { subId ->
-                                    state.subcategories.find { it.id == subId }?.let { sub ->
+                                    subcategoryMap[subId]?.let { sub ->
                                         Surface(
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = ChipShape,
                                             color = MaterialTheme.colorScheme.secondaryContainer,
                                             onClick = {
                                                 tactile.onToggle()
                                                 onSelectSubcategory(null)
-                                            }
+                                            },
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Text(
                                                     text = sub.name,
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    style = MaterialTheme.typography.labelSmallEmphasized,
                                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                                 )
                                                 Icon(
                                                     imageVector = Icons.Default.Close,
                                                     contentDescription = "Clear",
-                                                    modifier = Modifier.size(12.dp),
+                                                    modifier = Modifier.size(14.dp),
                                                     tint = MaterialTheme.colorScheme.onSecondaryContainer
                                                 )
                                             }
@@ -1120,55 +1260,58 @@ fun TransactionsScreen(
                                         else -> ""
                                     }
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = ChipShape,
                                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                         onClick = {
                                             tactile.onToggle()
                                             onSelectDateRange(DateRangeFilter.THIS_MONTH)
-                                        }
+                                        },
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
                                                 text = filterLabel,
-                                                style = MaterialTheme.typography.labelSmall,
+                                                style = MaterialTheme.typography.labelSmallEmphasized,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Icon(
                                                 imageVector = Icons.Default.Close,
                                                 contentDescription = "Clear",
-                                                modifier = Modifier.size(12.dp),
+                                                modifier = Modifier.size(14.dp),
                                                 tint = MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                     }
                                 }
 
-                                Text(
-                                    text = strings.resetFilters,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    modifier = Modifier
-                                        .clickable {
-                                            tactile.onToggle()
-                                            onSearchChange("")
-                                            onSelectAccount(null)
-                                            onSelectCategory(null)
-                                            onSelectSubcategory(null)
-                                            onSelectDateRange(DateRangeFilter.THIS_MONTH)
-                                        }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                                )
+                                TextButton(
+                                    onClick = {
+                                        tactile.onToggle()
+                                        onSearchChange("")
+                                        onSelectAccount(null)
+                                        onSelectCategory(null)
+                                        onSelectSubcategory(null)
+                                        onSelectDateRange(DateRangeFilter.THIS_MONTH)
+                                    },
+                                    shapes = ButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                ) {
+                                    Text(
+                                        text = strings.resetFilters,
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
                 },
-                containerColor = Color.Transparent,
+                containerColor = MaterialTheme.colorScheme.background,
                 modifier = Modifier.fillMaxSize()
             ) { innerPadding ->
                 Column(
@@ -1180,42 +1323,68 @@ fun TransactionsScreen(
                     M3LinearLoadingIndicator(visible = state.isLoading)
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Normalization Action Banner matching Image 2 mockup
-                    NormalizationActionBanner(
-                        unassignedCount = unassignedTransactionsCount,
-                        isRecategorizing = state.isRecategorizing,
-                        onAutoRecategorize = onAutoRecategorize,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
+                    state.lastLearnedCategoryMove?.let { learnedMove ->
+                        app.dapter.finance.presentation.components.LearnedCategoryBanner(
+                            move = learnedMove,
+                            onOnlyThisOne = onOnlyThisOneCategoryMove,
+                            onUndoAll = onUndoLearnedCategoryMove,
+                            onDismiss = onDismissLearnedCategoryMove,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
 
-                    // Internal Transfer Suggestion Banners
-                    state.internalTransferCandidates.forEach { pair ->
-                        InternalTransferSuggestionBanner(
-                            pair = pair,
-                            accounts = state.accounts,
-                            onMerge = { targetPair ->
-                                onConfirmInternalTransfer?.invoke(targetPair)
-                                    ?: onMergeInternalTransfer?.invoke(targetPair)
-                                    ?: run {
-                                        try {
-                                            org.koin.core.context.GlobalContext.getOrNull()
-                                                ?.get<MainViewModel>()
-                                                ?.confirmInternalTransfer(targetPair)
-                                        } catch (_: Throwable) {}
-                                    }
-                            },
-                            onDismiss = { targetPair ->
-                                onDismissInternalTransfer?.invoke(targetPair)
-                                    ?: run {
-                                        try {
-                                            org.koin.core.context.GlobalContext.getOrNull()
-                                                ?.get<MainViewModel>()
-                                                ?.dismissInternalTransfer(targetPair)
-                                        } catch (_: Throwable) {}
-                                    }
+                    // Normalization Action Banner matching Image 2 mockup (dismissible)
+                    if (!isNormalizationBannerDismissed || state.isRecategorizing) {
+                        NormalizationActionBanner(
+                            unassignedCount = unassignedTransactionsCount,
+                            isRecategorizing = state.isRecategorizing,
+                            onAutoRecategorize = onAutoRecategorize,
+                            onDismiss = {
+                                isNormalizationBannerDismissed = true
+                                uiPrefs.edit().putBoolean("normalization_banner_dismissed", true).apply()
                             },
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
+                    }
+
+                    // Internal Transfer Suggestion Banners
+                    state.internalTransferCandidates.forEach { pair ->
+                        key(pair.expenseTransaction.id, pair.incomeTransaction.id) {
+                            val onMergePair = remember(onConfirmInternalTransfer, onMergeInternalTransfer) {
+                                { targetPair: InternalTransferPair ->
+                                    onConfirmInternalTransfer?.invoke(targetPair)
+                                        ?: onMergeInternalTransfer?.invoke(targetPair)
+                                        ?: run {
+                                            try {
+                                                org.koin.core.context.GlobalContext.getOrNull()
+                                                    ?.get<MainViewModel>()
+                                                    ?.confirmInternalTransfer(targetPair)
+                                            } catch (_: Throwable) {}
+                                        }
+                                    Unit
+                                }
+                            }
+                            val onDismissPair = remember(onDismissInternalTransfer) {
+                                { targetPair: InternalTransferPair ->
+                                    onDismissInternalTransfer?.invoke(targetPair)
+                                        ?: run {
+                                            try {
+                                                org.koin.core.context.GlobalContext.getOrNull()
+                                                    ?.get<MainViewModel>()
+                                                    ?.dismissInternalTransfer(targetPair)
+                                            } catch (_: Throwable) {}
+                                        }
+                                    Unit
+                                }
+                            }
+                            InternalTransferSuggestionBanner(
+                                pair = pair,
+                                accounts = state.accounts,
+                                onMerge = onMergePair,
+                                onDismiss = onDismissPair,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
                     }
 
                     // 5. Filtered Transaction List
@@ -1225,27 +1394,52 @@ fun TransactionsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = 100.dp),
+                        .padding(bottom = 104.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.outline,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(56.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = strings.noTransactionsFound,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = strings.tapToAddTx,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.outline
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = {
+                                tactile.onClick()
+                                onAddTransactionClick()
+                            },
+                            shape = PillShape,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Default.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Операция қосу"
+                                    AppLanguage.RUSSIAN -> "Добавить операцию"
+                                    AppLanguage.ENGLISH -> "Add Transaction"
+                                },
+                                style = MaterialTheme.typography.labelLargeEmphasized
+                            )
+                        }
                     }
                 }
             } else {
@@ -1256,46 +1450,57 @@ fun TransactionsScreen(
                     dayKeyFormat.format(cal.time)
                 }
 
-                val dayGroups = remember(transactions, strings.language) {
-                    transactions
-                        .sortedByDescending { it.timestamp }
-                        .groupBy { tx -> dayKeyFormat.format(Date(tx.timestamp)) }
-                        .map { (dayKey, dayTxs) ->
-                            val firstDate = Date(dayTxs.first().timestamp)
-                            val dateTitle = formatRelativeDateTitle(
-                                firstDate = firstDate,
-                                dayKey = dayKey,
-                                todayKey = todayKey,
-                                yesterdayKey = yesterdayKey,
-                                strings = strings
-                            )
-                            val netTotal = dayTxs.sumOf { tx ->
-                                val amt = state.effectiveTxAmountInKzt(tx)
-                                when (tx.type) {
-                                    TransactionType.INCOME -> amt
-                                    TransactionType.EXPENSE -> -amt
-                                    TransactionType.TRANSFER -> 0.0
-                                }
-                            }
-                            DayTransactionGroup(
-                                dayKey = dayKey,
-                                dateTitle = dateTitle,
-                                netTotal = netTotal,
-                                transactions = dayTxs
-                            )
-                        }
+                val dayGroups = remember(state.dayBuckets, strings.language) {
+                    state.dayBuckets.map { bucket ->
+                        val firstDate = Date(bucket.dayTimestampMs)
+                        val dateTitle = formatRelativeDateTitle(
+                            firstDate = firstDate,
+                            dayKey = bucket.dayKey,
+                            todayKey = todayKey,
+                            yesterdayKey = yesterdayKey,
+                            strings = strings
+                        )
+                        DayTransactionGroup(
+                            dayKey = bucket.dayKey,
+                            dateTitle = dateTitle,
+                            netTotal = bucket.netTotalKzt,
+                            transactions = bucket.transactions
+                        )
+                    }
                 }
 
-                Box(modifier = Modifier.fillMaxSize()) {
+                val itemFadeSpec = ExpressiveMotionTokens.fastEffects<Float>()
+                val itemPlacementSpec = ExpressiveMotionTokens.defaultSpatial<androidx.compose.ui.unit.IntOffset>()
+
+                val listState = rememberLazyListState()
+                val topTxId = dayGroups.firstOrNull()?.transactions?.firstOrNull()?.id
+                var prevTopTxId by remember { mutableStateOf(topTxId) }
+                var wasAtTop by remember { mutableStateOf(true) }
+                SideEffect {
+                    if (topTxId == prevTopTxId) {
+                        wasAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                    }
+                }
+                LaunchedEffect(topTxId) {
+                    if (topTxId != null && topTxId != prevTopTxId && wasAtTop) {
+                        listState.scrollToItem(0)
+                    }
+                    prevTopTxId = topTxId
+                }
+
+                Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 100.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .parabolicOverscroll(),
+                        contentPadding = PaddingValues(bottom = 104.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
 
                     // 2. Day Groups with Daily Headers and Transaction Items
                     dayGroups.forEach { group ->
-                        item(key = "day_header_${group.dayKey}") {
+                        item(key = "day_header_${group.dayKey}", contentType = "day_header") {
                             DateGroupHeader(
                                 dateTitle = group.dateTitle,
                                 netBalance = group.netTotal,
@@ -1311,6 +1516,12 @@ fun TransactionsScreen(
                         ) { index, tx ->
                             val isNewlyAdded = remember(tx.timestamp) {
                                 (System.currentTimeMillis() - tx.timestamp) < 30_000L
+                            }
+                            val itemPosition = remember(index, group.transactions.size) {
+                                resolveListItemPosition(index, group.transactions.size)
+                            }
+                            val dismissShape = remember(itemPosition) {
+                                listItemPositionShape(itemPosition, outerRadius = 24.dp, innerRadius = 6.dp)
                             }
 
                             val dismissState = rememberSwipeToDismissBoxState(
@@ -1328,7 +1539,11 @@ fun TransactionsScreen(
                                 state = dismissState,
                                 enableDismissFromStartToEnd = false,
                                 enableDismissFromEndToStart = true,
-                                modifier = Modifier.animateItem(),
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = itemFadeSpec,
+                                    placementSpec = itemPlacementSpec,
+                                    fadeOutSpec = itemFadeSpec
+                                ),
                                 backgroundContent = {
                                     val isDismissing = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
                                             dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
@@ -1336,7 +1551,7 @@ fun TransactionsScreen(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .clip(RoundedCornerShape(18.dp))
+                                                .clip(dismissShape)
                                                 .background(MaterialTheme.colorScheme.error)
                                                 .padding(horizontal = 20.dp),
                                             contentAlignment = Alignment.CenterEnd
@@ -1355,6 +1570,56 @@ fun TransactionsScreen(
                                 val children = state.groupedChildrenMap[tx.id] ?: emptyList()
                                 val isSelected = tx.id in state.selectedTransactionIdsForGrouping
                                 val isExpanded = tx.id in expandedGroupIds
+                                val kztEquivalent = remember(tx.id, tx.amount, tx.currency, state.exchangeRates) {
+                                    state.txAmountInKzt(tx)
+                                }
+                                val onItemClick = remember(tx, state.isSelectionMode, onToggleTransactionSelection, onSelectTransaction, tactile) {
+                                    {
+                                        tactile.onClick()
+                                        if (state.isSelectionMode) {
+                                            onToggleTransactionSelection(tx.id)
+                                        } else {
+                                            onSelectTransaction(tx)
+                                        }
+                                    }
+                                }
+                                val onItemLongClick = remember(tx.id, state.isSelectionMode, onSetSelectionMode, onToggleTransactionSelection, tactile) {
+                                    {
+                                        tactile.onToggle()
+                                        if (!state.isSelectionMode) {
+                                            onSetSelectionMode(true)
+                                        }
+                                        onToggleTransactionSelection(tx.id)
+                                    }
+                                }
+                                val onItemToggleSelection = remember(tx.id, onToggleTransactionSelection, tactile) {
+                                    {
+                                        tactile.onClick()
+                                        onToggleTransactionSelection(tx.id)
+                                    }
+                                }
+                                val onItemToggleExpand = remember(tx.id, tactile) {
+                                    {
+                                        tactile.onToggle()
+                                        expandedGroupIds = if (tx.id in expandedGroupIds) {
+                                            expandedGroupIds - tx.id
+                                        } else {
+                                            expandedGroupIds + tx.id
+                                        }
+                                    }
+                                }
+                                val onItemSelectChild = remember(onSelectTransaction, tactile) {
+                                    { child: Transaction ->
+                                        tactile.onClick()
+                                        onSelectTransaction(child)
+                                    }
+                                }
+                                val onItemUngroupChild = remember(onUngroupTransaction, tactile) {
+                                    { child: Transaction ->
+                                        tactile.onClick()
+                                        onUngroupTransaction(child.id)
+                                    }
+                                }
 
                                 ActivityTransactionCard(
                                     tx = tx,
@@ -1362,43 +1627,20 @@ fun TransactionsScreen(
                                     account = account,
                                     subcategories = state.subcategories,
                                     children = children,
-                                    kztEquivalent = state.txAmountInKzt(tx),
+                                    kztEquivalent = kztEquivalent,
                                     isNewlyAdded = isNewlyAdded,
                                     isSelected = isSelected,
                                     isSelectionMode = state.isSelectionMode,
                                     isExpanded = isExpanded,
-                                    timeCostLensProfile = if (state.userProfile.enableTimeCostLens) state.userProfile else null,
-                                    onClick = {
-                                        tactile.onClick()
-                                        if (state.isSelectionMode) {
-                                            onToggleTransactionSelection(tx.id)
-                                        } else {
-                                            onSelectTransaction(tx)
-                                        }
-                                    },
-                                    onLongClick = {
-                                        tactile.onToggle()
-                                        if (!state.isSelectionMode) {
-                                            onSetSelectionMode(true)
-                                        }
-                                        onToggleTransactionSelection(tx.id)
-                                    },
-                                    onToggleSelection = {
-                                        tactile.onClick()
-                                        onToggleTransactionSelection(tx.id)
-                                    },
-                                    onToggleExpand = {
-                                        tactile.onToggle()
-                                        expandedGroupIds = if (isExpanded) expandedGroupIds - tx.id else expandedGroupIds + tx.id
-                                    },
-                                    onSelectChild = { child ->
-                                        tactile.onClick()
-                                        onSelectTransaction(child)
-                                    },
-                                    onUngroupChild = { child ->
-                                        tactile.onClick()
-                                        onUngroupTransaction(child.id)
-                                    }
+                                    timeCostLensProfile = timeCostLensProfile,
+                                    itemPosition = itemPosition,
+                                    sharedBoundsKey = "tx_card_${tx.id}",
+                                    onClick = onItemClick,
+                                    onLongClick = onItemLongClick,
+                                    onToggleSelection = onItemToggleSelection,
+                                    onToggleExpand = onItemToggleExpand,
+                                    onSelectChild = onItemSelectChild,
+                                    onUngroupChild = onItemUngroupChild
                                 )
                             }
                         }
@@ -1408,16 +1650,18 @@ fun TransactionsScreen(
                 // Floating Action Pill when 2+ transactions selected
                 if (state.isSelectionMode && state.selectedTransactionIdsForGrouping.size >= 2) {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
+                        onClick = {
+                            tactile.onClick()
+                            onOpenGroupDialog()
+                        },
+                        shape = PillShape,
                         color = MaterialTheme.colorScheme.primary,
-                        shadowElevation = 8.dp,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shadowElevation = 6.dp,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 16.dp)
-                            .clickable {
-                                tactile.onClick()
-                                onOpenGroupDialog()
-                            }
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
@@ -1432,14 +1676,18 @@ fun TransactionsScreen(
                             )
                             Text(
                                 text = "${strings.groupTransactions} (${state.selectedTransactionIdsForGrouping.size})",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimary
+                                style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
             }
+            }
+        }
         }
     }
 }

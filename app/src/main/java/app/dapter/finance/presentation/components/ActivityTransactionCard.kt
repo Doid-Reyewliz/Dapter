@@ -1,16 +1,13 @@
 package app.dapter.finance.presentation.components
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -51,14 +45,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.dapter.finance.data.notification.BankNotificationExtractor
 import app.dapter.finance.domain.model.Account
+import app.dapter.finance.domain.model.AccountType
 import app.dapter.finance.domain.model.BankBrand
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Subcategory
@@ -66,20 +65,26 @@ import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionGroup
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.localization.LocalAppStrings
+import app.dapter.finance.presentation.navigation.LocalNavAnimatedVisibilityScope
+import app.dapter.finance.presentation.navigation.LocalSharedTransitionScope
 import app.dapter.finance.ui.theme.BerekeGreen
+import app.dapter.finance.ui.theme.CardShape
 import app.dapter.finance.ui.theme.CashIndigo
+import app.dapter.finance.ui.theme.DapterTheme
 import app.dapter.finance.ui.theme.EurasianBlue
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 import app.dapter.finance.ui.theme.ForteMaroon
 import app.dapter.finance.ui.theme.FreedomTeal
-import app.dapter.finance.ui.theme.GoogleSansFlexFontFamily
 import app.dapter.finance.ui.theme.HalykGreen
 import app.dapter.finance.ui.theme.JusanOrange
-import android.content.res.Configuration
-import androidx.compose.ui.tooling.preview.Preview
-import app.dapter.finance.domain.model.AccountType
-import app.dapter.finance.ui.theme.DapterTheme
-import app.dapter.finance.ui.theme.incomeColor
 import app.dapter.finance.ui.theme.KaspiRed
+import app.dapter.finance.ui.theme.ListItemPosition
+import app.dapter.finance.ui.theme.incomeColor
+import app.dapter.finance.ui.theme.isDapterDarkTheme
+import app.dapter.finance.ui.theme.listItemPositionShape
+import app.dapter.finance.ui.theme.mintBadgeColor
+import app.dapter.finance.ui.theme.onMintBadgeColor
+import app.dapter.finance.ui.theme.tabularMoney
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -105,21 +110,23 @@ fun getBankBrandColor(brand: BankBrand?): Color {
 }
 
 /**
- * Provides 100% WCAG 2.1 AA/AAA compliant text colors for bank account labels.
+ * Provides WCAG 2.1 AA (>= 4.5:1) compliant text colors for bank account labels across all
+ * light (`FrostSurfaceContainer*` / `PrimaryContainerLight`) and dark (`ObsidianSurfaceContainer*`
+ * / `PrimaryContainerDark`) tonal surfaces.
  */
 fun getAccessibleBankBrandTextColor(brand: BankBrand?, isDark: Boolean): Color {
     return when (brand) {
-        BankBrand.KASPI -> if (isDark) Color(0xFFFF6B6B) else Color(0xFFB91C1C)
-        BankBrand.HALYK -> if (isDark) Color(0xFF34D399) else Color(0xFF047857)
-        BankBrand.FREEDOM -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
-        BankBrand.FORTE -> if (isDark) Color(0xFFFB7185) else Color(0xFF881337)
+        BankBrand.KASPI -> if (isDark) Color(0xFFFF7A7A) else Color(0xFFB91C1C)
+        BankBrand.HALYK -> if (isDark) Color(0xFF34D399) else Color(0xFF03694B)
+        BankBrand.FREEDOM -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0B635C)
+        BankBrand.FORTE -> if (isDark) Color(0xFFFB7B8E) else Color(0xFF881337)
         BankBrand.BEREKE -> if (isDark) Color(0xFF4ADE80) else Color(0xFF166534)
         BankBrand.JUSAN -> if (isDark) Color(0xFFFB923C) else Color(0xFF9A3412)
         BankBrand.EUBANK -> if (isDark) Color(0xFF60A5FA) else Color(0xFF1E40AF)
-        BankBrand.CASH -> if (isDark) Color(0xFF818CF8) else Color(0xFF3730A3)
-        BankBrand.BCC -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
-        BankBrand.HCB -> if (isDark) Color(0xFFFF6B6B) else Color(0xFFB91C1C)
-        BankBrand.SIMPLY -> if (isDark) Color(0xFFFB923C) else Color(0xFFC2410C)
+        BankBrand.CASH -> if (isDark) Color(0xFF939DFB) else Color(0xFF3730A3)
+        BankBrand.BCC -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0B635C)
+        BankBrand.HCB -> if (isDark) Color(0xFFFF7A7A) else Color(0xFFB91C1C)
+        BankBrand.SIMPLY -> if (isDark) Color(0xFFFB923C) else Color(0xFF9C340A)
         BankBrand.OTHER, null -> if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
     }
 }
@@ -128,27 +135,27 @@ fun detectCashbackAmount(tx: Transaction, children: List<Transaction> = emptyLis
     fun hasCashbackKeywords(s: String?): Boolean {
         if (s.isNullOrBlank()) return false
         return s.contains("кэшбэк", ignoreCase = true) ||
-               s.contains("кешбэк", ignoreCase = true) ||
-               s.contains("кэшбек", ignoreCase = true) ||
-               s.contains("кешбек", ignoreCase = true) ||
-               s.contains("cashback", ignoreCase = true) ||
-               s.contains("бонус", ignoreCase = true) ||
-               s.contains("bonus", ignoreCase = true)
+            s.contains("кешбэк", ignoreCase = true) ||
+            s.contains("кэшбек", ignoreCase = true) ||
+            s.contains("кешбек", ignoreCase = true) ||
+            s.contains("cashback", ignoreCase = true) ||
+            s.contains("бонус", ignoreCase = true) ||
+            s.contains("bonus", ignoreCase = true)
     }
 
     val parentHasCashback = hasCashbackKeywords(tx.merchant) ||
-                            hasCashbackKeywords(tx.note) ||
-                            hasCashbackKeywords(tx.rawNotificationText) ||
-                            tx.tags.any { hasCashbackKeywords(it) }
+        hasCashbackKeywords(tx.note) ||
+        hasCashbackKeywords(tx.rawNotificationText) ||
+        tx.tags.any { hasCashbackKeywords(it) }
 
     val cashbackChild = children.firstOrNull { child ->
         child.type == TransactionType.INCOME &&
             (child.subcategoryId == 33L ||
-             hasCashbackKeywords(child.merchant) ||
-             hasCashbackKeywords(child.note) ||
-             hasCashbackKeywords(child.rawNotificationText) ||
-             child.tags.any { hasCashbackKeywords(it) } ||
-             parentHasCashback)
+                hasCashbackKeywords(child.merchant) ||
+                hasCashbackKeywords(child.note) ||
+                hasCashbackKeywords(child.rawNotificationText) ||
+                child.tags.any { hasCashbackKeywords(it) } ||
+                parentHasCashback)
     }
     if (cashbackChild != null) {
         return cashbackChild.amount
@@ -179,16 +186,16 @@ fun detectCashbackAmount(tx: Transaction, children: List<Transaction> = emptyLis
 }
 
 /**
- * Frosted Glass Activity Transaction Card.
+ * Material 3 Expressive Tonal Activity Transaction Card.
  *
- * Upgrades:
- * - Frosted glass surface gradient with 1.dp specular rim border
- * - Interactive blue-violet selection glow
- * - Tactile spring press feedback (0.97f scale)
- * - 42.dp category icon squircle container
- * - 100% WCAG AA/AAA typography for amounts, merchant, and bank tags
+ * Features:
+ * - Solid tonal `surfaceContainer` / `primaryContainer` elevation
+ * - Tactile `MotionScheme` spatial press feedback (0.97f scale)
+ * - 42.dp expressive category icon container
+ * - WCAG 2.1 AA/AAA typography for tabular amounts, merchant, and bank tags
+ * - >= 48.dp touch targets on all interactive controls
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun ActivityTransactionCard(
     tx: Transaction,
@@ -208,10 +215,14 @@ fun ActivityTransactionCard(
     onToggleExpand: () -> Unit = {},
     onSelectChild: (Transaction) -> Unit = {},
     onUngroupChild: (Transaction) -> Unit = {},
-    modifier: Modifier = Modifier
+    itemPosition: ListItemPosition = ListItemPosition.SINGLE,
+    modifier: Modifier = Modifier,
+    sharedBoundsKey: String = "tx_card_${tx.id}"
 ) {
+    val sharedTransitionScope = LocalSharedTransitionScope.current
+    val animatedVisibilityScope = LocalNavAnimatedVisibilityScope.current
     val strings = LocalAppStrings.current
-    val isDark = app.dapter.finance.ui.theme.isDapterDarkTheme()
+    val isDark = isDapterDarkTheme()
     val tactile = rememberTactileFeedback()
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
@@ -224,43 +235,109 @@ fun ActivityTransactionCard(
     val categoryColor = remember(category) { CategoryVisualRegistry.getColor(category?.colorHex) }
     val catShape = remember(category) { CategoryVisualRegistry.getCategoryShape(category?.iconName) }
     val cashbackAmount = remember(tx, children) { detectCashbackAmount(tx, children) }
+    val hasNote = remember(tx.note) { tx.note.isNotBlank() }
 
-    val cardBorder = when {
-        isSelected -> MaterialTheme.colorScheme.primary
-        isNewlyAdded -> {
-            val highlightPulse by animateFloatAsState(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
-                label = "activity_card_border_pulse"
-            )
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.6f * highlightPulse)
-        }
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val cardShape = remember(itemPosition) {
+        listItemPositionShape(itemPosition)
     }
 
+    val selectedBorderColor = MaterialTheme.colorScheme.primary
+    val highlightPulseState = animateFloatAsState(
+        targetValue = if (isNewlyAdded) 1f else 0f,
+        animationSpec = ExpressiveMotionTokens.effectsTween(durationMillis = 1000),
+        label = "activity_card_border_pulse"
+    )
+
     val cardBg = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+        MaterialTheme.colorScheme.primaryContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainer
+    }
+    val cardPrimaryTextColor = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val cardSecondaryTextColor = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     val txInteractionSource = remember { MutableInteractionSource() }
     val isTxPressed by txInteractionSource.collectIsPressedAsState()
-    val txPressScale by animateFloatAsState(
+    val txPressScaleState = animateFloatAsState(
         targetValue = if (isTxPressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        animationSpec = ExpressiveMotionTokens.fastSpatial(),
         label = "tx_card_press_scale"
     )
 
+    val sharedSurfaceModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = sharedBoundsKey),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = MaterialMotionTokens.ContainerBoundsTransform
+            )
+        }
+    } else {
+        Modifier
+    }
+    val sharedMerchantModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedElement(
+                sharedContentState = rememberSharedContentState(key = "${sharedBoundsKey}_merchant"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
+            )
+        }
+    } else {
+        Modifier
+    }
+    val sharedAmountModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "${sharedBoundsKey}_amount"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = MaterialMotionTokens.SharedElementBoundsTransform
+            )
+        }
+    } else {
+        Modifier
+    }
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = cardShape,
         color = cardBg,
-        border = BorderStroke(1.dp, cardBorder),
         modifier = modifier
+            .then(sharedSurfaceModifier)
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = txPressScale
-                scaleY = txPressScale
+                val scale = txPressScaleState.value
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(cardShape)
+            .drawWithCache {
+                val outline = cardShape.createOutline(size, layoutDirection, this)
+                val strokePx = 1.dp.toPx() * 2f
+                onDrawWithContent {
+                    drawContent()
+                    if (isSelected || (isNewlyAdded && highlightPulseState.value > 0.01f)) {
+                        val borderColor = if (isSelected) {
+                            selectedBorderColor
+                        } else {
+                            selectedBorderColor.copy(
+                                alpha = 0.6f * highlightPulseState.value.coerceIn(0f, 1f)
+                            )
+                        }
+                        drawOutline(
+                            outline = outline,
+                            color = borderColor,
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                }
             }
             .testTag("transaction_item_${tx.id}")
             .combinedClickable(
@@ -291,21 +368,26 @@ fun ActivityTransactionCard(
                 if (isSelectionMode) {
                     Checkbox(
                         checked = isSelected,
-                        onCheckedChange = { onToggleSelection() },
+                        onCheckedChange = null,
                         colors = CheckboxDefaults.colors(
-                            checkedColor = if (isDark) Color(0xFF8FA3F9) else Color(0xFF3B76EF)
+                            checkedColor = MaterialTheme.colorScheme.primary,
+                            checkmarkColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         modifier = Modifier.padding(end = 6.dp)
                     )
                 }
 
-                // 42.dp Category Icon Container with Translucent Frosted Glass Styling
+                // 42.dp Category Icon Container with unified category tonal surface
+                val catIconBg = CategoryVisualRegistry.getContainerColor(
+                    catColor = categoryColor,
+                    baseSurface = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    isDark = isDark
+                )
                 Box(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(catShape)
-                        .background(categoryColor.copy(alpha = if (isDark) 0.18f else 0.12f))
-                        .border(1.dp, categoryColor.copy(alpha = if (isDark) 0.45f else 0.35f), catShape),
+                        .background(catIconBg),
                     contentAlignment = Alignment.Center
                 ) {
                     val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
@@ -324,30 +406,24 @@ fun ActivityTransactionCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = tx.merchant.ifBlank { category?.name ?: "Transaction" },
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = GoogleSansFlexFontFamily,
-                                fontSize = 15.sp
-                            ),
-                            color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = cardPrimaryTextColor,
                             maxLines = 1,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .then(sharedMerchantModifier)
                         )
 
                         if (isNewlyAdded) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (isDark) Color(0xFF3B76EF) else Color(0xFF1D4ED8)
+                                shape = MaterialTheme.shapes.extraSmall,
+                                color = MaterialTheme.colorScheme.primary
                             ) {
                                 Text(
                                     text = "NEW",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.5.sp
-                                    ),
-                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmallEmphasized,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -356,8 +432,8 @@ fun ActivityTransactionCard(
                         if (isGroupParent) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (isDark) Color(0x337C8CF8) else Color(0x263B76EF)
+                                shape = MaterialTheme.shapes.extraSmall,
+                                color = MaterialTheme.colorScheme.secondaryContainer
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -368,15 +444,12 @@ fun ActivityTransactionCard(
                                         imageVector = Icons.Default.Layers,
                                         contentDescription = null,
                                         modifier = Modifier.size(11.dp),
-                                        tint = if (isDark) Color(0xFFC7D2FE) else Color(0xFF1E40AF)
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
                                     Text(
                                         text = "${strings.groupedBadge} 1+${children.size}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = if (isDark) Color(0xFFC7D2FE) else Color(0xFF1E40AF)
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
                                 }
                             }
@@ -393,23 +466,19 @@ fun ActivityTransactionCard(
                         if (account != null) {
                             Text(
                                 text = account.name,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.5.sp
-                                ),
+                                style = MaterialTheme.typography.labelSmallEmphasized,
                                 color = accessibleBankTextColor,
                                 maxLines = 1
                             )
                         }
 
-                        // High-Contrast Category Chip (WCAG AAA >= 12.0:1)
+                        // High-Contrast Category Chip
                         val subcategory = subcategories.firstOrNull { it.id == tx.subcategoryId }
                         val categoryTitle = subcategory?.name ?: category?.name
                         if (!categoryTitle.isNullOrBlank()) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = categoryColor.copy(alpha = if (isDark) 0.18f else 0.10f),
-                                border = BorderStroke(1.dp, categoryColor.copy(alpha = if (isDark) 0.40f else 0.30f))
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -424,11 +493,8 @@ fun ActivityTransactionCard(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = categoryTitle,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 11.sp
-                                        ),
-                                        color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1
                                     )
                                 }
@@ -436,40 +502,55 @@ fun ActivityTransactionCard(
                         }
                     }
 
-                    // Cashback badge if detected (WCAG AAA 8.72:1 on dark, AA 5.44:1 on light)
+                    // Cashback badge if detected
                     if (cashbackAmount != null && cashbackAmount > 0.0) {
                         Spacer(modifier = Modifier.height(3.dp))
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isDark) Color(0x264ADE80) else Color(0x26047857),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.mintBadgeColor,
                             modifier = Modifier.testTag("cashback_badge_${tx.id}")
                         ) {
                             Text(
                                 text = "+${formatKzt(cashbackAmount)} cashback",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    fontFamily = GoogleSansFlexFontFamily
-                                ),
-                                color = if (isDark) Color(0xFF4ADE80) else Color(0xFF047857),
+                                style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                color = MaterialTheme.onMintBadgeColor,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
 
-                    // Tags row (WCAG AAA >= 10.2:1)
-                    if (tx.tags.isNotEmpty()) {
+                    // SubtitleTag pill: note indicator
+                    if (hasNote) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SubtitleTagPill(
+                                text = tx.note.trim().take(24) + if (tx.note.trim().length > 24) "…" else "",
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("subtitle_note_tag_${tx.id}")
+                            )
+                        }
+                    }
+
+                    // Tags row (hide internal technical capture tags such as auto_captured)
+                    val visibleTags = remember(tx.tags) {
+                        tx.tags.filterNot { it.removePrefix("#").equals("auto_captured", ignoreCase = true) }
+                    }
+                    if (visibleTags.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            tx.tags.take(3).forEach { tag ->
+                            visibleTags.take(3).forEach { tag ->
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isDark) Color(0x26334155) else Color(0x1F64748B)
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                                 ) {
                                     Text(
                                         text = "#$tag",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                     )
                                 }
@@ -487,22 +568,23 @@ fun ActivityTransactionCard(
                     val formattedNumber = String.format(Locale.US, "%,.2f", kotlin.math.abs(displayAmount))
 
                     val (amountText, amountColor) = when (tx.type) {
-                        TransactionType.INCOME -> "+₸$formattedNumber" to (if (isDark) Color(0xFF4ADE80) else Color(0xFF047857))
-                        TransactionType.EXPENSE -> "-₸$formattedNumber" to (if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A))
-                        TransactionType.TRANSFER -> "₸$formattedNumber" to (if (isDark) Color(0xFF8FA3F9) else Color(0xFF1D4ED8))
+                        TransactionType.INCOME -> "+₸$formattedNumber" to MaterialTheme.incomeColor
+                        TransactionType.EXPENSE -> "-₸$formattedNumber" to cardPrimaryTextColor
+                        TransactionType.TRANSFER -> "₸$formattedNumber" to MaterialTheme.colorScheme.primary
                     }
 
                     Text(
                         text = if (!isForeign) amountText else {
-                            val sign = if (tx.type == TransactionType.INCOME) "+" else if (tx.type == TransactionType.EXPENSE) "-" else ""
+                            val sign = when (tx.type) {
+                                TransactionType.INCOME -> "+"
+                                TransactionType.EXPENSE -> "-"
+                                else -> ""
+                            }
                             "$sign${formatCurrencyAmount(displayAmount, tx.currency)}"
                         },
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = GoogleSansFlexFontFamily,
-                            fontSize = 15.5.sp
-                        ),
-                        color = amountColor
+                        style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                        color = amountColor,
+                        modifier = sharedAmountModifier
                     )
 
                     // Strikethrough original amount if parent with offset
@@ -512,10 +594,9 @@ fun ActivityTransactionCard(
                         Text(
                             text = "$origSign₸$origNumber",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                textDecoration = TextDecoration.LineThrough
+                            ).tabularMoney(),
+                            color = cardSecondaryTextColor
                         )
                     }
 
@@ -523,32 +604,27 @@ fun ActivityTransactionCard(
                     if (isForeign) {
                         Text(
                             text = "≈ ${formatKzt(kztEquivalent)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = GoogleSansFlexFontFamily,
-                                fontSize = 11.5.sp
-                            ),
-                            color = if (isDark) Color(0xFF8FA3F9) else Color(0xFF1D4ED8)
+                            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
-                    // Time & Status Row (WCAG AA/AAA >= 5.92:1)
+                    // Time & Status Row
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (tx.isVerifiedFromStatement) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = "Verified from statement",
-                                tint = if (isDark) Color(0xFF4ADE80) else Color(0xFF047857),
+                                tint = MaterialTheme.incomeColor,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                         }
                         Text(
                             text = timeFormat.format(Date(tx.timestamp)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569),
-                            fontSize = 11.sp
+                            style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                            color = cardSecondaryTextColor
                         )
 
                         if (isGroupParent) {
@@ -558,13 +634,13 @@ fun ActivityTransactionCard(
                                     tactile.onToggle()
                                     onToggleExpand()
                                 },
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                     contentDescription = if (isExpanded) "Collapse" else "Expand",
-                                    tint = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569),
-                                    modifier = Modifier.size(16.dp)
+                                    tint = cardSecondaryTextColor,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -573,29 +649,32 @@ fun ActivityTransactionCard(
             }
 
             // Expandable Group Composition
+            val expandSpec = ExpressiveMotionTokens.defaultSpatial<IntSize>()
+            val shrinkSpec = ExpressiveMotionTokens.fastEffects<IntSize>()
+            val fadeSpec = ExpressiveMotionTokens.fastEffects<Float>()
+
             AnimatedVisibility(
                 visible = isGroupParent && isExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(expandSpec) + fadeIn(fadeSpec),
+                exit = shrinkVertically(shrinkSpec) + fadeOut(fadeSpec)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = "${strings.groupComposition} (${children.size})",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmallEmphasized,
                         color = MaterialTheme.colorScheme.primary
                     )
 
                     children.forEach { child ->
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                            shape = CardShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -622,7 +701,8 @@ fun ActivityTransactionCard(
                                         modifier = Modifier
                                             .size(26.dp)
                                             .clip(CircleShape)
-                                            .background(childColor.copy(alpha = 0.15f)),
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                            .border(1.dp, childColor.copy(alpha = 0.5f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -635,13 +715,13 @@ fun ActivityTransactionCard(
                                     Column {
                                         Text(
                                             text = child.merchant.ifBlank { childCat?.name ?: "Transaction" },
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            style = MaterialTheme.typography.bodySmallEmphasized,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1
                                         )
                                         Text(
                                             text = timeFormat.format(Date(child.timestamp)),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            style = MaterialTheme.typography.labelSmall.tabularMoney(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -654,12 +734,12 @@ fun ActivityTransactionCard(
                                     val childFormatted = String.format(Locale.US, "%,.2f", child.amount)
                                     val (childSign, childColor) = when (child.type) {
                                         TransactionType.INCOME -> "+" to MaterialTheme.incomeColor
-                                        TransactionType.EXPENSE -> "-" to MaterialTheme.colorScheme.error
+                                        TransactionType.EXPENSE -> "-" to MaterialTheme.colorScheme.onSurface
                                         TransactionType.TRANSFER -> "" to MaterialTheme.colorScheme.primary
                                     }
                                     Text(
                                         text = "$childSign₸$childFormatted",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
                                         color = childColor
                                     )
                                     IconButton(
@@ -667,13 +747,13 @@ fun ActivityTransactionCard(
                                             tactile.onClick()
                                             onUngroupChild(child)
                                         },
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.LinkOff,
                                             contentDescription = strings.ungroupTransaction,
-                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                                            modifier = Modifier.size(15.dp)
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -683,6 +763,28 @@ fun ActivityTransactionCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SubtitleTagPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+            color = contentColor,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }
 

@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.dapter.finance.MainActivity
 import app.dapter.finance.R
+import app.dapter.finance.domain.heuristics.ConscienceInsight
 import app.dapter.finance.domain.model.BankBrand
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
@@ -79,13 +80,51 @@ object NotificationHelper {
             .build()
     }
 
+    fun formatTransactionNotificationBody(
+        tx: Transaction,
+        bankBrand: BankBrand,
+        calibratedBalance: Double? = null,
+        conscienceInsight: ConscienceInsight? = null
+    ): String = formatTransactionNotificationBody(
+        merchant = tx.merchant,
+        bankDisplayName = bankBrand.displayName,
+        currency = tx.currency,
+        calibratedBalance = calibratedBalance,
+        conscienceInsight = conscienceInsight
+    )
+
+    fun formatTransactionNotificationBody(
+        merchant: String,
+        bankDisplayName: String,
+        currency: String = "KZT",
+        calibratedBalance: Double? = null,
+        conscienceInsight: ConscienceInsight? = null
+    ): String {
+        val formatter = NumberFormat.getNumberInstance(Locale("ru", "KZ")).apply {
+            maximumFractionDigits = 2
+        }
+        val baseSubtitle = if (calibratedBalance != null) {
+            val formattedBalance = formatter.format(calibratedBalance)
+            "$merchant • $bankDisplayName • Остаток: $formattedBalance $currency"
+        } else {
+            "$merchant • $bankDisplayName"
+        }
+
+        val insightHint = conscienceInsight?.shortHint?.trim()?.takeIf { it.isNotEmpty() }
+            ?: conscienceInsight?.message?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return baseSubtitle
+
+        return "$baseSubtitle\n$insightHint"
+    }
+
     fun showTransactionCapturedNotification(
         context: Context,
         tx: Transaction,
         bankBrand: BankBrand,
         calibratedBalance: Double? = null,
         candidateCategories: List<app.dapter.finance.domain.model.Category> = emptyList(),
-        p2pContactName: String? = null
+        p2pContactName: String? = null,
+        conscienceInsight: ConscienceInsight? = null
     ) {
         try {
             val formatter = NumberFormat.getNumberInstance(Locale("ru", "KZ"))
@@ -106,12 +145,12 @@ object NotificationHelper {
                 else -> "💳 Расход: -$formattedAmount ${tx.currency}"
             }
 
-            val subtitle = if (calibratedBalance != null) {
-                val formattedBalance = formatter.format(calibratedBalance)
-                "${tx.merchant} • ${bankBrand.displayName} • Остаток: $formattedBalance ${tx.currency}"
-            } else {
-                "${tx.merchant} • ${bankBrand.displayName}"
-            }
+            val subtitle = formatTransactionNotificationBody(
+                tx = tx,
+                bankBrand = bankBrand,
+                calibratedBalance = calibratedBalance,
+                conscienceInsight = conscienceInsight
+            )
 
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -144,6 +183,10 @@ object NotificationHelper {
                 .setContentIntent(pendingIntent)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
+
+            if (conscienceInsight != null) {
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
+            }
 
             // Feature 1: Add top 2 quick-action category buttons
             candidateCategories.take(2).forEachIndexed { idx, cat ->

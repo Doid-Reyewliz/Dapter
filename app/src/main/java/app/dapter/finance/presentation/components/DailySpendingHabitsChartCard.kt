@@ -1,18 +1,7 @@
 package app.dapter.finance.presentation.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -27,16 +16,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Eco
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,8 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,17 +44,24 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dapter.finance.domain.model.CashFlowDay
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.presentation.localization.LocalAppStrings
-import java.text.NumberFormat
+import app.dapter.finance.ui.theme.CardShape
+import app.dapter.finance.ui.theme.ChipShape
+import app.dapter.finance.ui.theme.DapterShapes
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
+import app.dapter.finance.ui.theme.HeroCardShape
+import app.dapter.finance.ui.theme.expenseColor
+import app.dapter.finance.ui.theme.tabularMoney
 import java.util.Locale
-import kotlin.math.roundToInt
 
 enum class TimeHorizon(val days: Int, val label: String) {
     SEVEN_DAYS(7, "7D"),
@@ -157,17 +145,19 @@ fun DailySpendingHabitsChartCard(
         }
     }
 
-    // Animation progress with explicit snap and spring restart
-    val chartProgress = remember { Animatable(0f) }
-    LaunchedEffect(spendingRange, rechartsMode) {
-        chartProgress.snapTo(0f)
-        chartProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = 0.72f,
-                stiffness = Spring.StiffnessLow
+    // Animation progress with explicit snap and zero-overshoot spring ("Money Settles")
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val chartProgress = remember { Animatable(if (animatorsEnabled) 0f else 1f) }
+    LaunchedEffect(spendingRange, rechartsMode, animatorsEnabled) {
+        if (animatorsEnabled) {
+            chartProgress.snapTo(0f)
+            chartProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = ExpressiveMotionTokens.effectsSpring()
             )
-        )
+        } else {
+            chartProgress.snapTo(1f)
+        }
     }
 
     // Hoisted DrawScope resources for zero allocation per render frame
@@ -178,7 +168,7 @@ fun DailySpendingHabitsChartCard(
     val strokePath = remember { Path() }
     val fillPath = remember { Path() }
 
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
     val splineStroke = remember(density) {
         Stroke(
             width = with(density) { 2.5.dp.toPx() },
@@ -190,7 +180,7 @@ fun DailySpendingHabitsChartCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("daily_spending_habits_card"),
-        cornerSize = 28.dp,
+        shape = HeroCardShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
@@ -201,10 +191,10 @@ fun DailySpendingHabitsChartCard(
             // Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = strings.dailyHabitsTitle.uppercase(),
@@ -212,77 +202,58 @@ fun DailySpendingHabitsChartCard(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp
                             ),
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        // 100% Offline Room badge
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.OfflinePin,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = "Room DB",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = strings.dailyHabitsTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 // Chart mode toggle (Area vs Bar)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = ChipShape,
                         color = if (rechartsMode == RechartsMode.AREA) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                         onClick = {
                             tactile.onToggle()
                             rechartsMode = RechartsMode.AREA
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ShowChart,
-                                contentDescription = "Area Spline Chart",
+                                contentDescription = strings.areaView,
                                 tint = if (rechartsMode == RechartsMode.AREA) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = ChipShape,
                         color = if (rechartsMode == RechartsMode.BAR) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                         onClick = {
                             tactile.onToggle()
                             rechartsMode = RechartsMode.BAR
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.BarChart,
-                                contentDescription = "Composed Bar Chart",
+                                contentDescription = strings.columnView,
                                 tint = if (rechartsMode == RechartsMode.BAR) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -319,7 +290,7 @@ fun DailySpendingHabitsChartCard(
                     title = strings.peakDaySpending.uppercase(),
                     value = formatKztAbbr(maxExpense),
                     subtext = strings.maxSingleDay,
-                    color = MaterialTheme.colorScheme.error,
+                    color = MaterialTheme.expenseColor,
                     modifier = Modifier.weight(1f)
                 )
                 HabitKpiItem(
@@ -336,11 +307,9 @@ fun DailySpendingHabitsChartCard(
             // Interactive Recharts Canvas Surface
             val primaryColor = MaterialTheme.colorScheme.primary
             val tertiaryColor = MaterialTheme.colorScheme.tertiary
-            val errorColor = MaterialTheme.colorScheme.error
+            val errorColor = MaterialTheme.expenseColor
             val outlineVariant = MaterialTheme.colorScheme.outlineVariant
-            val surfaceContainerHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-            val onSurface = MaterialTheme.colorScheme.onSurface
-            val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+            val dotCenterColor = MaterialTheme.colorScheme.surfaceContainerLowest
 
             Box(
                 modifier = Modifier
@@ -398,7 +367,7 @@ fun DailySpendingHabitsChartCard(
                     for (i in 0..gridLines) {
                         val y = chartHeight * (i.toFloat() / gridLines)
                         drawLine(
-                            color = outlineVariant.copy(alpha = 0.35f),
+                            color = outlineVariant.copy(alpha = 0.45f),
                             start = Offset(0f, y),
                             end = Offset(chartWidth, y),
                             strokeWidth = 1.dp.toPx(),
@@ -482,7 +451,7 @@ fun DailySpendingHabitsChartCard(
                             )
                             if (isSelected) {
                                 drawCircle(
-                                    color = Color.White,
+                                    color = dotCenterColor,
                                     radius = 2.5.dp.toPx(),
                                     center = pt
                                 )
@@ -531,17 +500,18 @@ fun DailySpendingHabitsChartCard(
 
                 // Reference Line Badge in top right ("AVG ₸XXk")
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = ChipShape,
                     color = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 4.dp, end = 4.dp)
                 ) {
                     Text(
                         text = "${strings.avgLabel}: ${formatKztAbbr(avgExpense)}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        style = MaterialTheme.typography.labelSmallEmphasized.copy(fontSize = 9.sp).tabularMoney(),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        maxLines = 1
                     )
                 }
 
@@ -554,9 +524,8 @@ fun DailySpendingHabitsChartCard(
                         val isZero = day.expense <= 10.0
 
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CardShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             shadowElevation = 6.dp,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -567,34 +536,37 @@ fun DailySpendingHabitsChartCard(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "${day.dayOfMonth} (${day.dateString})",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = "${day.dayOfMonth} (${day.dateString})",
+                                    style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     text = formatKzt(day.expense),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (isSpike) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                    color = if (isSpike) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
                                 Text(
                                     text = when {
-                                        isZero -> "🌿 Zero Spend Day"
-                                        isSpike -> "⚠️ Spike (+${formatKztAbbr(day.expense - avgExpense)})"
-                                        isLow -> "✨ Below Avg (-${formatKztAbbr(avgExpense - day.expense)})"
-                                        else -> "• Normal rhythm"
+                                        isZero -> "Zero Spend Day"
+                                        isSpike -> "Spike (+${formatKztAbbr(day.expense - avgExpense)})"
+                                        isLow -> "Below Avg (-${formatKztAbbr(avgExpense - day.expense)})"
+                                        else -> "Normal rhythm"
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold
-                                    ),
+                                    ).tabularMoney(),
                                     color = when {
                                         isZero || isLow -> MaterialTheme.colorScheme.tertiary
-                                        isSpike -> MaterialTheme.colorScheme.error
+                                        isSpike -> MaterialTheme.expenseColor
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -612,20 +584,23 @@ fun DailySpendingHabitsChartCard(
                 if (visibleDays.isNotEmpty()) {
                     Text(
                         text = visibleDays.first().dateString,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.outline
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp).tabularMoney(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                     if (visibleDays.size > 2) {
                         Text(
                             text = visibleDays[visibleDays.size / 2].dateString,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = MaterialTheme.colorScheme.outline
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp).tabularMoney(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                     Text(
                         text = visibleDays.last().dateString,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.outline
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp).tabularMoney(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
             }
@@ -634,14 +609,13 @@ fun DailySpendingHabitsChartCard(
 
             // Habit Pattern Breakdown (Weekday vs Weekend)
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                shape = CardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -651,15 +625,19 @@ fun DailySpendingHabitsChartCard(
                                 fontSize = 9.sp,
                                 letterSpacing = 0.8.sp
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         val weekendRatio = if (weekdayExpense + weekendExpense > 0) {
                             (weekendExpense / (weekdayExpense + weekendExpense) * 100).toInt()
                         } else 50
                         Text(
                             text = "$weekendRatio%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(fontSize = 9.sp).tabularMoney(),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
                         )
                     }
 
@@ -673,17 +651,21 @@ fun DailySpendingHabitsChartCard(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = strings.monFriAvg,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = formatKztAbbr(weekdayExpense),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -693,7 +675,7 @@ fun DailySpendingHabitsChartCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
+                                    .clip(DapterShapes.extraSmall),
                                 color = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                             )
@@ -702,17 +684,21 @@ fun DailySpendingHabitsChartCard(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = strings.satSunAvg,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = formatKztAbbr(weekendExpense),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -722,7 +708,7 @@ fun DailySpendingHabitsChartCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
+                                    .clip(DapterShapes.extraSmall),
                                 color = MaterialTheme.colorScheme.tertiary,
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                             )
@@ -743,9 +729,8 @@ private fun HabitKpiItem(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
@@ -756,24 +741,25 @@ private fun HabitKpiItem(
                     fontSize = 8.5.sp,
                     letterSpacing = 0.5.sp
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 13.sp
-                ),
+                style = MaterialTheme.typography.titleSmallEmphasized.copy(fontSize = 13.sp).tabularMoney(),
                 color = color,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtext,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-                color = MaterialTheme.colorScheme.outline,
-                maxLines = 1
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -6,8 +6,13 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
 import app.dapter.finance.DapterApp
 import app.dapter.finance.domain.backup.BackupManager
 import kotlinx.coroutines.Dispatchers
@@ -84,19 +89,7 @@ class EncryptedBackupWorker(
         val targetFolderUriStr = prefs.getString(KEY_BACKUP_FOLDER_URI, null)
         val backupPassword = AutoBackupKeyManager.getOrCreateSecret(app)
 
-        if (targetFolderUriStr.isNullOrBlank()) {
-            Log.d(TAG, "No SAF backup folder configured, skipping auto-backup")
-            return@withContext Result.success()
-        }
-
         try {
-            val folderUri = Uri.parse(targetFolderUriStr)
-            val pickedDir = DocumentFile.fromTreeUri(app, folderUri)
-            if (pickedDir == null || !pickedDir.canWrite()) {
-                Log.e(TAG, "Cannot write to target SAF backup folder: $targetFolderUriStr")
-                return@withContext Result.failure()
-            }
-
             // 1. Create encrypted backup JSON payload
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val fileName = "Dapter_AutoBackup_$timeStamp.json"
@@ -114,32 +107,61 @@ class EncryptedBackupWorker(
                 return@withContext Result.retry()
             }
 
-            // Write into SAF directory
-            val newFile = pickedDir.createFile("application/json", fileName)
-            if (newFile != null) {
-                app.contentResolver.openOutputStream(newFile.uri)?.use { os ->
-                    val path = exportRes.getOrNull() ?: ""
-                    val fileObj = File(path)
-                    val bytes = if (fileObj.exists()) fileObj.readBytes() else "{}".toByteArray(StandardCharsets.UTF_8)
-                    os.write(bytes)
-                    os.flush()
+            val exportedPath = exportRes.getOrNull() ?: ""
+            val exportedFile = File(exportedPath)
+            val bytes = if (exportedFile.exists()) exportedFile.readBytes() else "{}".toByteArray(StandardCharsets.UTF_8)
+
+            if (!targetFolderUriStr.isNullOrBlank()) {
+                val folderUri = Uri.parse(targetFolderUriStr)
+                val pickedDir = DocumentFile.fromTreeUri(app, folderUri)
+                if (pickedDir == null || !pickedDir.canWrite()) {
+                    Log.e(TAG, "Cannot write to target SAF backup folder: $targetFolderUriStr")
+                    return@withContext Result.failure()
                 }
+
+                // Write into SAF directory
+                val newFile = pickedDir.createFile("application/json", fileName)
+                if (newFile != null) {
+                    app.contentResolver.openOutputStream(newFile.uri)?.use { os ->
+                        os.write(bytes)
+                        os.flush()
+                    }
+                }
+
+                // Rotate to keep only the last MAX_COPIES
+                val backupFiles = pickedDir.listFiles()
+                    .filter { it.name?.startsWith("Dapter_AutoBackup_") == true && it.name?.endsWith(".json") == true }
+                    .sortedByDescending { it.name ?: "" }
+
+                if (backupFiles.size > MAX_COPIES) {
+                    for (oldFile in backupFiles.drop(MAX_COPIES)) {
+                        oldFile.delete()
+                        Log.d(TAG, "Rotated old SAF backup copy: ${oldFile.name}")
+                    }
+                }
+                Log.d(TAG, "Auto backup completed to SAF: $fileName, total copies: ${minOf(backupFiles.size, MAX_COPIES)}")
+            } else {
+                // Default local auto-backup directory (no extra SAF permission required)
+                val baseDir = app.getExternalFilesDir("auto_backups") ?: File(app.filesDir, "auto_backups")
+                if (!baseDir.exists()) baseDir.mkdirs()
+                val localCopy = File(baseDir, fileName)
+                localCopy.writeBytes(bytes)
+
+                val localBackups = baseDir.listFiles()
+                    ?.filter { it.name.startsWith("Dapter_AutoBackup_") && it.name.endsWith(".json") }
+                    ?.sortedByDescending { it.name }
+                    .orEmpty()
+
+                if (localBackups.size > MAX_COPIES) {
+                    for (oldFile in localBackups.drop(MAX_COPIES)) {
+                        oldFile.delete()
+                        Log.d(TAG, "Rotated old local backup copy: ${oldFile.name}")
+                    }
+                }
+                Log.d(TAG, "Auto backup completed locally: ${localCopy.absolutePath}, total copies: ${minOf(localBackups.size, MAX_COPIES)}")
             }
 
-            // 2. Rotate to keep only the last MAX_COPIES
-            val backupFiles = pickedDir.listFiles()
-                .filter { it.name?.startsWith("Dapter_AutoBackup_") == true && it.name?.endsWith(".json") == true }
-                .sortedByDescending { it.name ?: "" }
-
-            if (backupFiles.size > MAX_COPIES) {
-                val filesToDelete = backupFiles.drop(MAX_COPIES)
-                for (oldFile in filesToDelete) {
-                    oldFile.delete()
-                    Log.d(TAG, "Rotated old backup copy: ${oldFile.name}")
-                }
-            }
-
-            Log.d(TAG, "Auto backup completed successfully: $fileName, total copies: ${minOf(backupFiles.size, MAX_COPIES)}")
+            prefs.edit().putLong(KEY_LAST_BACKUP_TIMESTAMP, System.currentTimeMillis()).apply()
             Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "Error performing auto backup", e)
@@ -149,9 +171,29 @@ class EncryptedBackupWorker(
 
     companion object {
         const val TAG = "EncryptedBackupWorker"
+        const val WORK_NAME = "dapter_daily_encrypted_auto_backup"
         const val PREFS_NAME = "dapter_backup_prefs"
         const val KEY_BACKUP_FOLDER_URI = "saf_backup_folder_uri"
         const val KEY_BACKUP_PASSWORD = "saf_backup_password"
+        const val KEY_LAST_BACKUP_TIMESTAMP = "last_auto_backup_timestamp"
         const val MAX_COPIES = 5
+
+        fun schedulePeriodicWork(context: Context) {
+            val constraints = Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
+                .build()
+
+            val request = PeriodicWorkRequestBuilder<EncryptedBackupWorker>(24, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+            Log.d(TAG, "Scheduled daily EncryptedBackupWorker ($WORK_NAME)")
+        }
     }
 }
