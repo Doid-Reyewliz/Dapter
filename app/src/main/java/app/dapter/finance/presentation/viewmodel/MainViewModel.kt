@@ -2943,6 +2943,10 @@ class MainViewModel(
         userProfileManager.setShowNavLabels(enabled)
     }
 
+    fun setAiMascot(mascot: String) {
+        userProfileManager.setAiMascot(mascot)
+    }
+
     fun selectAnalyticsMonth(monthKey: String?) {
         _uiState.update { it.copy(analyticsSelectedMonthKey = monthKey, analyticsSelectedCategoryId = null) }
     }

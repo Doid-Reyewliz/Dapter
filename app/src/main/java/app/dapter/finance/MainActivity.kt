@@ -87,6 +87,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.domain.model.Transaction
+import app.dapter.finance.presentation.components.AiMascotType
 import app.dapter.finance.presentation.components.ExpressiveBottomNav
 import app.dapter.finance.presentation.components.M3ExpressiveLoadingOverlay
 import app.dapter.finance.ui.theme.ActionFabShape
@@ -406,10 +407,10 @@ fun MainAppContent(
     val aiChatVisible = !chrome.hasSelectedDetailTransaction &&
         !isFullScreenSecondary &&
         !(activeTab == NavTab.TRANSACTIONS && chrome.showFilterFabMenu)
-    val aiChatHeaderAction = remember(activeTab, aiChatVisible, onOpenAiChat) {
+    val aiChatHeaderAction = remember(activeTab, onOpenAiChat) {
         app.dapter.finance.presentation.components.AiChatHeaderAction(
             activeTab = activeTab,
-            visible = aiChatVisible,
+            visible = false, // Dap AI mascot now lives in the bottom bar right FAB slot
             onOpenAiChat = onOpenAiChat
         )
     }
@@ -573,7 +574,9 @@ fun MainAppContent(
                             isFilterMenuExpanded = chrome.showFilterFabMenu,
                             showNavLabels = chrome.showNavLabels,
                             pagerProgress = pagerProgressProvider,
-                            onActionClick = onActionClick
+                            onActionClick = onActionClick,
+                            onOpenAiChat = if (aiChatVisible) onOpenAiChat else null,
+                            aiMascot = AiMascotType.fromKey(chrome.aiMascot)
                         )
                     }
 
@@ -854,7 +857,8 @@ private fun SecondaryScreensOverlay(
                         onUpdateSmartRoundUpSettings = { e, s, g -> viewModel.updateSmartRoundUpSettings(e, s, g) },
                         onTransferRoundUpToGoal = { g, s -> viewModel.transferRoundUpToGoal(g, s) },
                         onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() },
-                        onToggleNavLabels = { viewModel.setShowNavLabels(it) }
+                        onToggleNavLabels = { viewModel.setShowNavLabels(it) },
+                        onSetAiMascot = { viewModel.setAiMascot(it) }
                     )
 
                     NavTab.BANKS -> BankIntegrationScreen(
@@ -1008,7 +1012,8 @@ private fun SecondaryScreensOverlay(
 
                     NavTab.AI_CHAT -> ChatScreen(
                         viewModel = chatViewModel,
-                        onBack = { viewModel.selectTab(previousTab) }
+                        onBack = { viewModel.selectTab(previousTab) },
+                        mascotType = AiMascotType.fromKey(state.userProfile.aiMascot)
                     )
 
                     else -> Unit

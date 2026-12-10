@@ -32,7 +32,8 @@ data class UserProfile(
     val virtualRoundUpSaved: Double = 0.0,
     val totalImpulseSaved: Double = 0.0,
     val lastCashReconciledTime: Long = 0L,
-    val showNavLabels: Boolean = true
+    val showNavLabels: Boolean = true,
+    val aiMascot: String = "dap" // "dap", "octo", "capy"
 )
 
 class UserProfileManager(
@@ -82,7 +83,8 @@ class UserProfileManager(
                         virtualRoundUpSaved = entity.virtualRoundUpSaved,
                         totalImpulseSaved = entity.totalImpulseSaved,
                         lastCashReconciledTime = entity.lastCashReconciledTime,
-                        showNavLabels = prefs.getBoolean("show_nav_labels", true)
+                        showNavLabels = prefs.getBoolean("show_nav_labels", true),
+                        aiMascot = prefs.getString("ai_mascot", "dap") ?: "dap"
                     )
                     _profileFlow.value = roomProfile
 
@@ -139,7 +141,8 @@ class UserProfileManager(
             virtualRoundUpSaved = prefs.getFloat("virtual_round_up_saved", 0f).toDouble(),
             totalImpulseSaved = prefs.getFloat("total_impulse_saved", 0f).toDouble(),
             lastCashReconciledTime = prefs.getLong("last_cash_reconciled_time", 0L),
-            showNavLabels = prefs.getBoolean("show_nav_labels", true)
+            showNavLabels = prefs.getBoolean("show_nav_labels", true),
+            aiMascot = prefs.getString("ai_mascot", "dap") ?: "dap"
         )
     }
 
@@ -441,6 +444,17 @@ class UserProfileManager(
     fun setShowNavLabels(enabled: Boolean) {
         prefs.edit().putBoolean("show_nav_labels", enabled).apply()
         val updated = _profileFlow.value.copy(showNavLabels = enabled)
+        _profileFlow.value = updated
+    }
+
+    fun setAiMascot(mascot: String) {
+        val safeMascot = when (mascot.lowercase()) {
+            "octo" -> "octo"
+            "capy" -> "capy"
+            else -> "dap"
+        }
+        prefs.edit().putString("ai_mascot", safeMascot).apply()
+        val updated = _profileFlow.value.copy(aiMascot = safeMascot)
         _profileFlow.value = updated
     }
 }
