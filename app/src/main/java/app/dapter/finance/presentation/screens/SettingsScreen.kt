@@ -1101,7 +1101,11 @@ fun SettingsScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "New",
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Жаңа"
+                                        AppLanguage.RUSSIAN -> "Новая"
+                                        AppLanguage.ENGLISH -> "New"
+                                    },
                                     style = MaterialTheme.typography.labelLargeEmphasized,
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
@@ -1116,7 +1120,13 @@ fun SettingsScreen(
 
         // 6. Section: SECURITY & STORAGE
         item {
-            SettingsSectionHeader(title = "SECURITY & STORAGE")
+            SettingsSectionHeader(
+                title = when (strings.language) {
+                    AppLanguage.KAZAKH -> "ҚАУІПСІЗДІК ЖӘНЕ САҚТАУ"
+                    AppLanguage.RUSSIAN -> "БЕЗОПАСНОСТЬ И ХРАНЕНИЕ"
+                    AppLanguage.ENGLISH -> "SECURITY & STORAGE"
+                }
+            )
         }
 
         item {
@@ -1156,7 +1166,11 @@ fun SettingsScreen(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Biometric Unlock",
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Биометриялық құлып"
+                                        AppLanguage.RUSSIAN -> "Биометрический вход"
+                                        AppLanguage.ENGLISH -> "Biometric Unlock"
+                                    },
                                     style = MaterialTheme.typography.titleMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -1164,7 +1178,11 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Require FaceID / TouchID on launch",
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Кіргенде саусақ ізі немесе PIN сұрау"
+                                        AppLanguage.RUSSIAN -> "Отпечаток пальца или PIN при входе"
+                                        AppLanguage.ENGLISH -> "Require fingerprint or PIN on launch"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = subtitleColor,
                                     maxLines = 2,
@@ -1217,7 +1235,11 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Удалить PIN-код",
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "PIN-кодты өшіру"
+                                        AppLanguage.RUSSIAN -> "Удалить PIN-код"
+                                        AppLanguage.ENGLISH -> "Remove PIN"
+                                    },
                                     style = MaterialTheme.typography.labelLargeEmphasized,
                                     color = MaterialTheme.colorScheme.error,
                                     maxLines = 1,
@@ -1256,7 +1278,11 @@ fun SettingsScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Daily Vault Backup",
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Күнделікті резервтік көшірме"
+                                    AppLanguage.RUSSIAN -> "Ежедневный бэкап"
+                                    AppLanguage.ENGLISH -> "Daily Backup"
+                                },
                                 style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -1264,7 +1290,11 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Encrypted copy saved at 04:00 AM",
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Шифрланған көшірме 04:00-де сақталады"
+                                    AppLanguage.RUSSIAN -> "Шифрованная копия в 04:00"
+                                    AppLanguage.ENGLISH -> "Encrypted copy saved at 04:00 AM"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subtitleColor,
                                 maxLines = 2,
@@ -1305,7 +1335,11 @@ fun SettingsScreen(
                                     )
                                 } else {
                                     Text(
-                                        text = "Auto",
+                                        text = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Авто"
+                                            AppLanguage.RUSSIAN -> "Авто"
+                                            AppLanguage.ENGLISH -> "Auto"
+                                        },
                                         style = MaterialTheme.typography.labelLargeEmphasized,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         maxLines = 1,

@@ -1587,6 +1587,15 @@ private fun EnhancedDailySpendingHabitsCard(
                         Stroke(width = with(density) { 2.5.dp.toPx() }, cap = StrokeCap.Round)
                     }
 
+                    val hasTrajectorySpend = remember(visibleDays) {
+                        visibleDays.any { it.expense > 0.0 }
+                    }
+                    val emptyTrajectoryMsg = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Осы кезеңде шығыстар жоқ"
+                        AppLanguage.RUSSIAN -> "Нет трат за этот период"
+                        AppLanguage.ENGLISH -> "No expenses in this period"
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1595,6 +1604,27 @@ private fun EnhancedDailySpendingHabitsCard(
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
                             .padding(horizontal = 8.dp, vertical = 10.dp)
                     ) {
+                        if (!hasTrajectorySpend) {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ShowChart,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Text(
+                                    text = emptyTrajectoryMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1752,6 +1782,7 @@ private fun EnhancedDailySpendingHabitsCard(
                                 maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                             )
+                        }
                         }
 
                         // Bottom X-axis labels inside trajectory box

@@ -143,9 +143,9 @@ fun rememberAiMascotChatTheme(mascotType: AiMascotType): AiMascotChatTheme {
                         sendGradientStart = cobalt.copy(alpha = 0.58f),
                         sendGradientEnd = violet.copy(alpha = 0.65f),
                         sendBorder = Color(0xFF8FA3F9).copy(alpha = 0.45f),
-                        inputBg = Color(0x33000000),
-                        inputBorder = Color(0xFF454C52),
-                        inputFocusedBorder = violet.copy(alpha = 0.85f),
+                        inputBg = Color(0xFF1A2036).copy(alpha = 0.88f),
+                        inputBorder = Color.Transparent,
+                        inputFocusedBorder = violet.copy(alpha = 0.72f),
                         ambientGlow = violet.copy(alpha = 0.16f),
                     )
                 } else {
@@ -165,9 +165,9 @@ fun rememberAiMascotChatTheme(mascotType: AiMascotType): AiMascotChatTheme {
                         sendGradientStart = cobalt.copy(alpha = 0.82f),
                         sendGradientEnd = violet.copy(alpha = 0.88f),
                         sendBorder = violet.copy(alpha = 0.35f),
-                        inputBg = Color.White.copy(alpha = 0.78f),
-                        inputBorder = outlineVariant,
-                        inputFocusedBorder = cobalt,
+                        inputBg = Color(0xFFEFF3FF),
+                        inputBorder = Color.Transparent,
+                        inputFocusedBorder = cobalt.copy(alpha = 0.65f),
                         ambientGlow = cobalt.copy(alpha = 0.10f),
                     )
                 }
@@ -194,9 +194,9 @@ fun rememberAiMascotChatTheme(mascotType: AiMascotType): AiMascotChatTheme {
                         sendGradientStart = periwinkle.copy(alpha = 0.60f),
                         sendGradientEnd = oceanCyan.copy(alpha = 0.68f),
                         sendBorder = Color(0xFF7DD3FC).copy(alpha = 0.48f),
-                        inputBg = Color(0x33000000),
-                        inputBorder = Color(0xFF3A4958),
-                        inputFocusedBorder = Color(0xFF38BDF8),
+                        inputBg = Color(0xFF172234).copy(alpha = 0.88f),
+                        inputBorder = Color.Transparent,
+                        inputFocusedBorder = Color(0xFF38BDF8).copy(alpha = 0.72f),
                         ambientGlow = oceanCyan.copy(alpha = 0.15f),
                     )
                 } else {
@@ -216,9 +216,9 @@ fun rememberAiMascotChatTheme(mascotType: AiMascotType): AiMascotChatTheme {
                         sendGradientStart = periwinkle.copy(alpha = 0.85f),
                         sendGradientEnd = oceanCyan.copy(alpha = 0.88f),
                         sendBorder = oceanCyan.copy(alpha = 0.35f),
-                        inputBg = Color.White.copy(alpha = 0.78f),
-                        inputBorder = outlineVariant,
-                        inputFocusedBorder = Color(0xFF0284C7),
+                        inputBg = Color(0xFFECF7FF),
+                        inputBorder = Color.Transparent,
+                        inputFocusedBorder = Color(0xFF0284C7).copy(alpha = 0.65f),
                         ambientGlow = oceanCyan.copy(alpha = 0.10f),
                     )
                 }
@@ -245,9 +245,9 @@ fun rememberAiMascotChatTheme(mascotType: AiMascotType): AiMascotChatTheme {
                         sendGradientStart = caramel.copy(alpha = 0.62f),
                         sendGradientEnd = tangerine.copy(alpha = 0.68f),
                         sendBorder = Color(0xFFFDBA74).copy(alpha = 0.48f),
-                        inputBg = Color(0x33000000),
-                        inputBorder = Color(0xFF574A40),
-                        inputFocusedBorder = Color(0xFFFB923C),
+                        inputBg = Color(0xFF261E19).copy(alpha = 0.90f),
+                        inputBorder = Color.Transparent,
+                        inputFocusedBorder = Color(0xFFFB923C).copy(alpha = 0.72f),
                         ambientGlow = warmAmber.copy(alpha = 0.15f),
                     )
                 } else {
@@ -267,9 +267,9 @@ fun rememberAiMascotChatTheme(mascotType: AiMascotType): AiMascotChatTheme {
                         sendGradientStart = Color(0xFFB57B4E).copy(alpha = 0.88f),
                         sendGradientEnd = tangerine.copy(alpha = 0.88f),
                         sendBorder = tangerine.copy(alpha = 0.35f),
-                        inputBg = Color.White.copy(alpha = 0.80f),
-                        inputBorder = outlineVariant,
-                        inputFocusedBorder = Color(0xFFC2410C),
+                        inputBg = Color(0xFFFFF5EC),
+                        inputBorder = Color.Transparent,
+                        inputFocusedBorder = Color(0xFFC2410C).copy(alpha = 0.65f),
                         ambientGlow = caramel.copy(alpha = 0.12f),
                     )
                 }

@@ -249,9 +249,21 @@ fun CashFlow26WeekHeatmapCard(
                             modifier = Modifier.size(if (compact) 17.dp else 19.dp)
                         )
                     }
+                    val heatmapStrings = app.dapter.finance.presentation.localization.LocalAppStrings.current
+                    val heatmapLang = heatmapStrings.language
+                    val heatmapTitle = when (heatmapLang) {
+                        app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Шығын ырғағы · 26 апта"
+                        app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Ритм трат · 26 недель"
+                        app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Spending rhythm · 26 weeks"
+                    }
+                    val activeDaysLabel = when (heatmapLang) {
+                        app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Жарты жылда $activeDaysCount белсенді күн"
+                        app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "$activeDaysCount активных дн. за полгода"
+                        app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "$activeDaysCount active days in 6 months"
+                    }
                     Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
-                            text = "Ритм трат · 26 недель",
+                            text = heatmapTitle,
                             style = MaterialTheme.typography.titleSmallEmphasized.copy(
                                 fontSize = if (compact) 14.sp else 15.sp
                             ),
@@ -260,7 +272,7 @@ fun CashFlow26WeekHeatmapCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "$activeDaysCount активных дн. за полгода",
+                            text = activeDaysLabel,
                             style = MaterialTheme.typography.labelSmall.tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -269,6 +281,11 @@ fun CashFlow26WeekHeatmapCard(
                     }
                 }
 
+                val streakUnit = when (app.dapter.finance.presentation.localization.LocalAppStrings.current.language) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "к"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "д"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "d"
+                }
                 Surface(
                     shape = SubCardShape,
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -286,7 +303,7 @@ fun CashFlow26WeekHeatmapCard(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "${streak}д",
+                            text = "$streak$streakUnit",
                             style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
                             maxLines = 1
                         )
@@ -355,6 +372,22 @@ fun CashFlow26WeekHeatmapCard(
             }
 
             if (!compact) {
+                val legendLang = app.dapter.finance.presentation.localization.LocalAppStrings.current.language
+                val scrollHint = when (legendLang) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Дс–Жс · көлденең жылжытыңыз"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Пн–Вс · прокрутите по горизонтали"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Mon–Sun · scroll horizontally"
+                }
+                val quietLabel = when (legendLang) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Тыныш"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Тихо"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Quiet"
+                }
+                val plusLabel = when (legendLang) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Плюс"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Плюс"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Plus"
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -362,7 +395,7 @@ fun CashFlow26WeekHeatmapCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Пн–Вс · прокрутите по горизонтали",
+                        text = scrollHint,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -373,7 +406,7 @@ fun CashFlow26WeekHeatmapCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Тихо",
+                            text = quietLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
@@ -393,7 +426,7 @@ fun CashFlow26WeekHeatmapCard(
                             )
                         }
                         Text(
-                            text = "Плюс",
+                            text = plusLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
