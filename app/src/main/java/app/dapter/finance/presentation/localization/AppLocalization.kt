@@ -150,9 +150,46 @@ class AppStrings(val language: AppLanguage) {
     }
 
     val goalsWidgetTitle: String = when (language) {
-        AppLanguage.KAZAKH -> "Қоржын және мақсаттар"
-        AppLanguage.RUSSIAN -> "Копилка и цели"
-        AppLanguage.ENGLISH -> "Piggy Bank & Goals"
+        AppLanguage.KAZAKH -> "Мақсаттар"
+        AppLanguage.RUSSIAN -> "Цели"
+        AppLanguage.ENGLISH -> "Goals"
+    }
+
+    fun localizeAccountType(type: app.dapter.finance.domain.model.AccountType): String = when (type) {
+        app.dapter.finance.domain.model.AccountType.DEBIT_CARD -> when (language) {
+            AppLanguage.KAZAKH -> "Дебет карта"
+            AppLanguage.RUSSIAN -> "Дебетовая карта"
+            AppLanguage.ENGLISH -> "Debit Card"
+        }
+        app.dapter.finance.domain.model.AccountType.CREDIT_CARD -> when (language) {
+            AppLanguage.KAZAKH -> "Несие карта"
+            AppLanguage.RUSSIAN -> "Кредитная карта"
+            AppLanguage.ENGLISH -> "Credit Card"
+        }
+        app.dapter.finance.domain.model.AccountType.SAVINGS -> when (language) {
+            AppLanguage.KAZAKH -> "Жинақ депозит"
+            AppLanguage.RUSSIAN -> "Депозит"
+            AppLanguage.ENGLISH -> "Savings Deposit"
+        }
+        app.dapter.finance.domain.model.AccountType.CASH -> when (language) {
+            AppLanguage.KAZAKH -> "Қолма-қол"
+            AppLanguage.RUSSIAN -> "Наличные"
+            AppLanguage.ENGLISH -> "Cash Wallet"
+        }
+    }
+
+    fun localizeBankBrand(brand: app.dapter.finance.domain.model.BankBrand): String = when (brand) {
+        app.dapter.finance.domain.model.BankBrand.CASH -> when (language) {
+            AppLanguage.KAZAKH -> "Қолма-қол / Қолмен"
+            AppLanguage.RUSSIAN -> "Наличные / Вручную"
+            AppLanguage.ENGLISH -> "Cash / Manual"
+        }
+        app.dapter.finance.domain.model.BankBrand.OTHER -> when (language) {
+            AppLanguage.KAZAKH -> "Басқа банк"
+            AppLanguage.RUSSIAN -> "Другой банк"
+            AppLanguage.ENGLISH -> "Other Bank"
+        }
+        else -> brand.displayName
     }
 
     val accountsAndCards: String = when (language) {
@@ -1659,9 +1696,9 @@ class AppStrings(val language: AppLanguage) {
     }
 
     val aiInputPlaceholder: String = when (language) {
-        AppLanguage.KAZAKH -> "Бюджет туралы сұраңыз немесе шығын жазыңыз…"
-        AppLanguage.RUSSIAN -> "Спросите про бюджет или запишите трату…"
-        AppLanguage.ENGLISH -> "Ask about your budget or log an expense…"
+        AppLanguage.KAZAKH -> "Сұрақ немесе шығын жазыңыз…"
+        AppLanguage.RUSSIAN -> "Спросите или запишите трату…"
+        AppLanguage.ENGLISH -> "Ask anything or log expense…"
     }
 
     val aiQuickPrompts: List<Pair<String, String>> = when (language) {

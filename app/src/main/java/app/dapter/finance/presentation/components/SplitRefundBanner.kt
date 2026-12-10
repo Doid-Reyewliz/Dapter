@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.domain.heuristics.SplitRefundCandidate
+import app.dapter.finance.presentation.localization.AppLanguage
+import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.ui.theme.CardShape
 import app.dapter.finance.ui.theme.tabularMoney
 import java.text.NumberFormat
@@ -42,11 +44,34 @@ fun SplitRefundBanner(
     modifier: Modifier = Modifier
 ) {
     val tactile = rememberTactileFeedback()
-    val formatter = NumberFormat.getNumberInstance(Locale("ru", "KZ"))
+    val strings = LocalAppStrings.current
+    val lang = strings.language
+    val formatter = NumberFormat.getNumberInstance(Locale.forLanguageTag(lang.code))
     val totalRefundStr = formatter.format(candidate.totalRefund)
     val originalAmountStr = formatter.format(candidate.parentExpense.amount)
     val adjustedAmountStr = formatter.format(candidate.adjustedExpenseAmount)
     val currency = candidate.parentExpense.currency
+
+    val bannerTitle = when (lang) {
+        AppLanguage.KAZAKH -> "Ортақ шотты біріктіру"
+        AppLanguage.RUSSIAN -> "Авто-склейка складчины"
+        AppLanguage.ENGLISH -> "Merge split bill"
+    }
+    val bannerBody = when (lang) {
+        AppLanguage.KAZAKH -> "$totalRefundStr $currency сомасына ${candidate.transferCount} аударым — ортақ шот қайтарымы сияқты. Шығынды нақты $adjustedAmountStr $currency дейін азайту керек пе?"
+        AppLanguage.RUSSIAN -> "Похоже, ${candidate.transferCount} перевода на $totalRefundStr $currency — это возврат за счёт. Схлопнуть расход до реальных $adjustedAmountStr $currency?"
+        AppLanguage.ENGLISH -> "Looks like ${candidate.transferCount} transfers totaling $totalRefundStr $currency are split reimbursements. Adjust expense to $adjustedAmountStr $currency?"
+    }
+    val acceptLabel = when (lang) {
+        AppLanguage.KAZAKH -> "Шығынға есептеу ($adjustedAmountStr $currency)"
+        AppLanguage.RUSSIAN -> "Зачесть в расход ($adjustedAmountStr $currency)"
+        AppLanguage.ENGLISH -> "Apply ($adjustedAmountStr $currency)"
+    }
+    val dismissCd = when (lang) {
+        AppLanguage.KAZAKH -> "Жабу"
+        AppLanguage.RUSSIAN -> "Скрыть"
+        AppLanguage.ENGLISH -> "Dismiss"
+    }
 
     Surface(
         modifier = modifier
@@ -76,7 +101,7 @@ fun SplitRefundBanner(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Group,
-                            contentDescription = "Складчина",
+                            contentDescription = bannerTitle,
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -84,7 +109,7 @@ fun SplitRefundBanner(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "🍕 Авто-склейка складчины",
+                            text = bannerTitle,
                             style = MaterialTheme.typography.titleMediumEmphasized,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -105,7 +130,7 @@ fun SplitRefundBanner(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Скрыть",
+                        contentDescription = dismissCd,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(18.dp)
                     )
@@ -115,7 +140,7 @@ fun SplitRefundBanner(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Похоже, ${candidate.transferCount} перевода на $totalRefundStr $currency — это возврат за счет. Схлопнуть расход до реальных $adjustedAmountStr $currency?",
+                text = bannerBody,
                 style = MaterialTheme.typography.bodyMedium.tabularMoney(),
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
@@ -140,7 +165,7 @@ fun SplitRefundBanner(
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Text(
-                        text = "Зачесть в расход ($adjustedAmountStr $currency)",
+                        text = acceptLabel,
                         style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney()
                     )
                 }

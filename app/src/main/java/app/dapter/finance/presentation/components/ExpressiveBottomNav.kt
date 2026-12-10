@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -262,12 +263,22 @@ fun ExpressiveBottomNav(
     val activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer
     val inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant
 
+    val scrimBgColor = MaterialTheme.colorScheme.background
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.45f to scrimBgColor.copy(alpha = 0.78f),
+                        1.0f to scrimBgColor
+                    )
+                )
+            }
             .navigationBarsPadding()
             .imePadding()
-            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         val hasAiDapFab = onOpenAiChat != null
@@ -396,7 +407,7 @@ fun ExpressiveBottomNav(
                                 )
                                 Box(
                                     modifier = (if (showNavLabels) {
-                                        Modifier.width(52.dp)
+                                        Modifier.width(54.dp)
                                     } else {
                                         Modifier.weight(1f)
                                     })
@@ -420,7 +431,7 @@ fun ExpressiveBottomNav(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     DapAiMascot(
-                                        size = 54.dp,
+                                        size = 46.dp,
                                         mood = DapMascotMood.HAPPY,
                                         mascotType = aiMascot,
                                         showShadow = false,
@@ -465,7 +476,11 @@ fun ExpressiveBottomNav(
                                 animationSpec = fastEffectsColorSpec,
                                 label = "tabContentColor"
                             )
-                            val targetSlotWeight = if (showNavLabels && isSelected) 2.45f else 1f
+                            val targetSlotWeight = if (showNavLabels && isSelected) {
+                                (1.52f + shortNavLabel.length * 0.115f).coerceIn(1.95f, 2.55f)
+                            } else {
+                                1f
+                            }
                             val slotWeight by animateFloatAsState(
                                 targetValue = targetSlotWeight,
                                 animationSpec = tabSettleSpring,

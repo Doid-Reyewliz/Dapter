@@ -319,57 +319,77 @@ fun ChatScreenContent(
             }
 
             if (isNewChat) {
-                // New Chat: Translucent gradient suggestion pills directly beneath mascot (no extra text label)
+                val greetingSubtitle = when (strings.language) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Қаржы бойынша не көмектесейін?"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Чем помочь по финансам?"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "How can I help with your finances?"
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                        .padding(horizontal = 24.dp, vertical = 12.dp)
                         .testTag(ChatScreenTags.QUICK_PROMPTS),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top),
                 ) {
-                    quickPrompts.take(2).forEach { prompt ->
-                        val suggestionShape = RoundedCornerShape(24.dp)
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 50.dp)
-                                .clip(suggestionShape)
-                                .background(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            chatTheme.suggestionStart,
-                                            chatTheme.suggestionEnd,
+                    Text(
+                        text = greetingSubtitle,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        quickPrompts.take(3).forEach { prompt ->
+                            val suggestionShape = RoundedCornerShape(24.dp)
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(suggestionShape)
+                                    .background(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                chatTheme.suggestionStart,
+                                                chatTheme.suggestionEnd,
+                                            ),
                                         ),
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = chatTheme.suggestionBorder,
+                                        shape = suggestionShape,
+                                    )
+                                    .expressiveBounce()
+                                    .clickable(
+                                        enabled = !isGenerating,
+                                        role = Role.Button,
+                                    ) {
+                                        tactile.onToggle()
+                                        onUserInteraction()
+                                        onSendMessage(prompt.message)
+                                    }
+                                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = prompt.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Bold,
                                     ),
+                                    color = chatTheme.suggestionText,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                .border(
-                                    width = 1.dp,
-                                    color = chatTheme.suggestionBorder,
-                                    shape = suggestionShape,
-                                )
-                                .expressiveBounce()
-                                .clickable(
-                                    enabled = !isGenerating,
-                                    role = Role.Button,
-                                ) {
-                                    tactile.onToggle()
-                                    onUserInteraction()
-                                    onSendMessage(prompt.message)
-                                }
-                                .padding(horizontal = 24.dp, vertical = 13.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = prompt.label,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = chatTheme.suggestionText,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            }
                         }
                     }
                 }
@@ -1159,8 +1179,8 @@ private fun ChatBottomComposer(
     }
 }
 
-private fun formatMessageTime(timestampMillis: Long): String {
-    val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
+private fun formatMessageTime(timestampMillis: Long, languageCode: String = "ru"): String {
+    val formatter = SimpleDateFormat("HH:mm", Locale.forLanguageTag(languageCode))
     return formatter.format(Date(timestampMillis))
 }
 

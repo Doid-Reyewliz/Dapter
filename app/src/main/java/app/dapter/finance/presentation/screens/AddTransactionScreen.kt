@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -68,6 +69,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -271,17 +275,6 @@ fun AddTransactionScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            ProfileAvatarButton(
-                userProfile = userProfile,
-                onClick = {
-                    tactile.onClick()
-                    onProfileAvatarClick()
-                },
-                testTag = "add_tx_profile_avatar_btn"
             )
         }
 
@@ -626,9 +619,23 @@ fun AddTransactionScreen(
                         val catRow1 = remember(filteredCategories) { filteredCategories.filterIndexed { index, _ -> index % 2 == 0 } }
                         val catRow2 = remember(filteredCategories) { filteredCategories.filterIndexed { index, _ -> index % 2 != 0 } }
                         val chipBaseSurface = MaterialTheme.colorScheme.surfaceContainerHigh
+                        val cardFadeColor = MaterialTheme.colorScheme.surfaceContainer
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .drawWithContent {
+                                    drawContent()
+                                    val fadeWidth = 28.dp.toPx()
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(Color.Transparent, cardFadeColor),
+                                            startX = size.width - fadeWidth,
+                                            endX = size.width
+                                        ),
+                                        topLeft = androidx.compose.ui.geometry.Offset(size.width - fadeWidth, 0f),
+                                        size = androidx.compose.ui.geometry.Size(fadeWidth, size.height)
+                                    )
+                                }
                                 .horizontalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -860,10 +867,26 @@ fun AddTransactionScreen(
                     )
                 }
 
-                // Selectable Account Cards Row (borderless M3 Expressive tonal highlight)
+                // Selectable Account Cards Row (borderless M3 Expressive tonal highlight + trailing edge fade)
+                val accountCardFadeColor = MaterialTheme.colorScheme.surfaceContainer
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    contentPadding = PaddingValues(end = 24.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawWithContent {
+                            drawContent()
+                            val fadeWidth = 28.dp.toPx()
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, accountCardFadeColor),
+                                    startX = size.width - fadeWidth,
+                                    endX = size.width
+                                ),
+                                topLeft = androidx.compose.ui.geometry.Offset(size.width - fadeWidth, 0f),
+                                size = androidx.compose.ui.geometry.Size(fadeWidth, size.height)
+                            )
+                        }
                 ) {
                     items(accounts, key = { it.id }) { acc ->
                         val isSelected = selectedAccountId == acc.id
