@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,6 +63,7 @@ import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.BankPill
 import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CashFlow26WeekHeatmapCard
@@ -209,7 +212,7 @@ fun DashboardScreen(
                     val displayName = if (state.userProfile.name.isNotBlank()) state.userProfile.name else "Alex"
                     Column {
                         Text(
-                            text = "DAPTER • ${greetingPrefix.uppercase()}",
+                            text = greetingPrefix.uppercase(),
                             style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 1.sp
                             ),
@@ -486,10 +489,12 @@ fun DashboardScreen(
                     )
                 }
 
-                // 2-Column Bento Grid Row: Monthly Budget & Savings Goals
+                // 2-Column Bento Grid Row: Monthly Budget & Savings Goals (equal height)
                 item(key = "dashboard_bento_budget_goals", contentType = "bento_row") {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // Monthly Budget
@@ -497,12 +502,15 @@ fun DashboardScreen(
                             shape = DapterShapes.largeIncreased,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             onClick = onBudgetsClick,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp)
+                                    .fillMaxSize()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -572,12 +580,15 @@ fun DashboardScreen(
                             shape = DapterShapes.largeIncreased,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             onClick = onBudgetsClick,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp)
+                                    .fillMaxSize()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1052,12 +1063,6 @@ fun DashboardScreen(
                             state.accounts.forEachIndexed { idx, acc ->
                                 val pos = resolveListItemPosition(idx, state.accounts.size)
                                 val segShape = listItemPositionShape(pos, outerRadius = 24.dp, innerRadius = 6.dp)
-                                val monogram = acc.name.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
-                                val (badgeBg, badgeFg) = when (idx % 3) {
-                                    0 -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-                                    1 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                                    else -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                                }
                                 Surface(
                                     shape = segShape,
                                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1076,19 +1081,10 @@ fun DashboardScreen(
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(42.dp)
-                                                    .clip(CircleShape)
-                                                    .background(badgeBg),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = monogram,
-                                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                                    color = badgeFg
-                                                )
-                                            }
+                                            BankBrandLogo(
+                                                bankBrand = acc.bankBrand,
+                                                size = 42.dp
+                                            )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,

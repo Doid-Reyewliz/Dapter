@@ -2,12 +2,15 @@ package app.dapter.finance.presentation.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,12 +32,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
@@ -67,7 +70,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -89,7 +95,12 @@ import app.dapter.finance.domain.model.BurnStatus
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.util.MoneyMath
 import app.dapter.finance.presentation.chat.components.AddReviewCard
+import app.dapter.finance.presentation.components.AiMascotChatTheme
+import app.dapter.finance.presentation.components.AiMascotType
+import app.dapter.finance.presentation.components.DapAiMascot
+import app.dapter.finance.presentation.components.DapMascotMood
 import app.dapter.finance.presentation.components.M3MiniLoadingIndicator
+import app.dapter.finance.presentation.components.rememberAiMascotChatTheme
 import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.ui.theme.CardShape
@@ -99,6 +110,7 @@ import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 import app.dapter.finance.ui.theme.HeroCardShape
 import app.dapter.finance.ui.theme.PillShape
 import app.dapter.finance.ui.theme.expressiveBounce
+import app.dapter.finance.ui.theme.isDapterDarkTheme
 import app.dapter.finance.ui.theme.mintBadgeColor
 import app.dapter.finance.ui.theme.onMintBadgeColor
 import app.dapter.finance.ui.theme.onPeachBadgeColor
@@ -136,6 +148,7 @@ fun ChatScreen(
     viewModel: ChatViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    mascotType: AiMascotType = AiMascotType.DAP,
 ) {
     val messages by viewModel.messages.collectAsState()
     val pendingReview by viewModel.pendingReview.collectAsState()
@@ -180,6 +193,7 @@ fun ChatScreen(
         onUserInteraction = { viewModel.onUserInteraction() },
         modifier = modifier,
         onResetChat = { viewModel.resetConversation() },
+        mascotType = mascotType,
     )
 }
 
@@ -203,6 +217,7 @@ fun ChatScreenContent(
     onUserInteraction: () -> Unit = {},
     modifier: Modifier = Modifier,
     onResetChat: () -> Unit = {},
+    mascotType: AiMascotType = AiMascotType.DAP,
 ) {
     val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
@@ -244,110 +259,264 @@ fun ChatScreenContent(
         }
     }
 
-    Column(
+    val chatTheme = rememberAiMascotChatTheme(mascotType)
+    val isNewChat = messages.isEmpty() && pendingReview == null && !isGenerating
+    val dapMood = when {
+        hasActiveStreamingText -> DapMascotMood.SPEAKING
+        isGenerating -> DapMascotMood.THINKING
+        !isNewChat -> DapMascotMood.HAPPY
+        else -> DapMascotMood.IDLE
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .testTag(ChatScreenTags.SCREEN),
     ) {
-        ChatTopBar(
-            onResetChat = {
-                tactile.onClick()
-                onUserInteraction()
-                onResetChat()
-            },
-            onBack = {
-                tactile.onClick()
-                onBack()
-            },
+        // Subtle adaptive ambient wash behind the mascot matching the selected companion
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 340.dp)
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            chatTheme.ambientGlow,
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
         )
 
-        if (messages.isNotEmpty() && latestContext != null) {
-            SanitizedContextStrip(
-                context = latestContext,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = lastError != null,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
+        Column(
+            modifier = Modifier.fillMaxSize(),
         ) {
-            ChatErrorBanner(
-                errorText = lastError.orEmpty().ifBlank { strings.aiEngineErrorFallback },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            DapChatHeaderStage(
+                isNewChat = isNewChat,
+                mascotType = mascotType,
+                mascotMood = dapMood,
+                onResetChat = {
+                    tactile.onClick()
+                    onUserInteraction()
+                    onResetChat()
+                },
+                onBack = {
+                    tactile.onClick()
+                    onBack()
+                },
             )
-        }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag(ChatScreenTags.MESSAGE_LIST),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (messages.isEmpty()) {
-                item(key = "empty_welcome_card") {
-                    EmptyChatWelcomeCard(latestContext = latestContext)
+            AnimatedVisibility(
+                visible = lastError != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                ChatErrorBanner(
+                    errorText = lastError.orEmpty().ifBlank { strings.aiEngineErrorFallback },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+
+            if (isNewChat) {
+                // New Chat: Translucent gradient suggestion pills directly beneath mascot (no extra text label)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                        .testTag(ChatScreenTags.QUICK_PROMPTS),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top),
+                ) {
+                    quickPrompts.take(2).forEach { prompt ->
+                        val suggestionShape = RoundedCornerShape(24.dp)
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 50.dp)
+                                .clip(suggestionShape)
+                                .background(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(
+                                            chatTheme.suggestionStart,
+                                            chatTheme.suggestionEnd,
+                                        ),
+                                    ),
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = chatTheme.suggestionBorder,
+                                    shape = suggestionShape,
+                                )
+                                .expressiveBounce()
+                                .clickable(
+                                    enabled = !isGenerating,
+                                    role = Role.Button,
+                                ) {
+                                    tactile.onToggle()
+                                    onUserInteraction()
+                                    onSendMessage(prompt.message)
+                                }
+                                .padding(horizontal = 24.dp, vertical = 13.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = prompt.label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = chatTheme.suggestionText,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             } else {
-                items(
-                    items = messages,
-                    key = { it.id },
-                ) { message ->
-                    ChatMessageBubble(message = message)
+                // Continue Chat: Asymmetric semi-transparent conversational bubbles beneath shrunk mascot
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag(ChatScreenTags.MESSAGE_LIST),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    items(
+                        items = messages,
+                        key = { it.id },
+                    ) { message ->
+                        ChatMessageBubble(message = message, chatTheme = chatTheme)
+                    }
+
+                    if (pendingReview != null) {
+                        item(key = "pending_review_${pendingReview.id}") {
+                            AddReviewCard(
+                                pendingToolCall = pendingReview,
+                                onConfirm = {
+                                    onUserInteraction()
+                                    onConfirmPendingReview()
+                                },
+                                onReject = {
+                                    onUserInteraction()
+                                    onRejectPendingReview()
+                                },
+                                isExecuting = isGenerating,
+                            )
+                        }
+                    }
+
+                    if (showGeneratingIndicator) {
+                        item(key = "generating_indicator") {
+                            GeneratingIndicatorBubble(isCloud = false, chatTheme = chatTheme)
+                        }
+                    }
                 }
             }
 
-            if (pendingReview != null) {
-                item(key = "pending_review_${pendingReview.id}") {
-                    AddReviewCard(
-                        pendingToolCall = pendingReview,
-                        onConfirm = {
-                            onUserInteraction()
-                            onConfirmPendingReview()
-                        },
-                        onReject = {
-                            onUserInteraction()
-                            onRejectPendingReview()
-                        },
-                        isExecuting = isGenerating,
-                    )
-                }
-            }
+            ChatBottomComposer(
+                inputText = inputText,
+                isGenerating = isGenerating,
+                showSendOrb = !isNewChat || inputText.isNotBlank(),
+                chatTheme = chatTheme,
+                onInputChange = { updated ->
+                    inputText = updated
+                    onUserInteraction()
+                },
+                onSend = submitMessage,
+            )
+        }
+    }
+}
 
-            if (showGeneratingIndicator) {
-                item(key = "generating_indicator") {
-                    GeneratingIndicatorBubble(isCloud = false)
-                }
+@Composable
+private fun DapChatHeaderStage(
+    isNewChat: Boolean,
+    mascotType: AiMascotType,
+    mascotMood: DapMascotMood,
+    onResetChat: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val mascotSize by animateDpAsState(
+        targetValue = if (isNewChat) 186.dp else 112.dp,
+        animationSpec = ExpressiveMotionTokens.defaultSpatial(),
+        label = "mascotHeroSize",
+    )
+    val mascotTopPadding by animateDpAsState(
+        targetValue = if (isNewChat) 12.dp else 0.dp,
+        animationSpec = ExpressiveMotionTokens.defaultEffects(),
+        label = "mascotHeroTopPadding",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Surface(
+            onClick = onBack,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .size(48.dp)
+                .expressiveBounce()
+                .testTag(ChatScreenTags.BACK_BUTTON),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = strings.aiBackCd,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
 
-        ChatBottomComposer(
-            inputText = inputText,
-            isGenerating = isGenerating,
-            quickPrompts = quickPrompts,
-            onInputChange = { updated ->
-                inputText = updated
-                onUserInteraction()
-            },
-            onSend = submitMessage,
-            onQuickPromptClick = { prompt ->
-                if (!isGenerating) {
-                    tactile.onToggle()
-                    onUserInteraction()
-                    onSendMessage(prompt)
-                }
-            },
-        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = mascotTopPadding.coerceAtLeast(0.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            DapAiMascot(
+                size = mascotSize.coerceAtLeast(0.dp),
+                mascotType = mascotType,
+                mood = mascotMood,
+                showShadow = isNewChat,
+                interactive = true,
+                contentDescription = strings.aiAssistantAuthor,
+            )
+        }
+
+        Surface(
+            onClick = onResetChat,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(48.dp)
+                .expressiveBounce()
+                .testTag(ChatScreenTags.RESET_CHAT_BUTTON),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = strings.aiResetChatCd,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun ChatTopBar(
+    mascotMood: DapMascotMood,
     onResetChat: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -385,6 +554,21 @@ private fun ChatTopBar(
                             modifier = Modifier.size(22.dp),
                         )
                     }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DapAiMascot(
+                        size = 28.dp,
+                        mood = mascotMood,
+                        showShadow = false,
+                        interactive = false,
+                    )
                 }
 
                 Text(
@@ -582,28 +766,23 @@ private fun EmptyChatWelcomeCard(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                DapAiMascot(
+                    size = 96.dp,
+                    mood = DapMascotMood.IDLE,
+                    showShadow = true,
+                    interactive = true,
+                    contentDescription = strings.aiAssistantAuthor,
+                )
                 Text(
                     text = strings.aiWelcomeTitle,
                     style = MaterialTheme.typography.titleMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
                 )
             }
 
@@ -656,115 +835,92 @@ private fun EmptyChatWelcomeCard(
 }
 
 @Composable
-private fun ChatMessageBubble(message: ChatMessage) {
+private fun ChatMessageBubble(
+    message: ChatMessage,
+    chatTheme: AiMascotChatTheme,
+) {
     when (message.author) {
-        ChatAuthor.USER -> UserMessageBubble(message = message)
-        ChatAuthor.ASSISTANT -> AssistantMessageBubble(message = message)
+        ChatAuthor.USER -> UserMessageBubble(message = message, chatTheme = chatTheme)
+        ChatAuthor.ASSISTANT -> AssistantMessageBubble(message = message, chatTheme = chatTheme)
         ChatAuthor.SYSTEM -> SystemMessageBubble(message = message)
     }
 }
 
 @Composable
-private fun UserMessageBubble(message: ChatMessage) {
+private fun UserMessageBubble(
+    message: ChatMessage,
+    chatTheme: AiMascotChatTheme,
+) {
+    val bubbleShape = RoundedCornerShape(
+        topStart = 28.dp,
+        bottomStart = 28.dp,
+        topEnd = 12.dp,
+        bottomEnd = 12.dp,
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 310.dp),
-            shape = DapterShapes.largeIncreased,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            tonalElevation = 2.dp,
+            shape = bubbleShape,
+            color = chatTheme.userBubbleBg,
+            contentColor = chatTheme.userBubbleText,
+            border = BorderStroke(1.dp, chatTheme.userBubbleBorder),
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = formatMessageTime(message.timestampMillis),
-                    style = MaterialTheme.typography.labelSmall.tabularMoney(),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.align(Alignment.End),
-                )
-            }
+            Text(
+                text = message.text,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 13.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun AssistantMessageBubble(message: ChatMessage) {
-    val strings = LocalAppStrings.current
+private fun AssistantMessageBubble(
+    message: ChatMessage,
+    chatTheme: AiMascotChatTheme,
+) {
+    val bubbleShape = RoundedCornerShape(
+        topStart = 12.dp,
+        bottomStart = 12.dp,
+        topEnd = 28.dp,
+        bottomEnd = 28.dp,
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 4.dp)
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
         Surface(
             modifier = Modifier.widthIn(max = 310.dp),
-            shape = DapterShapes.largeIncreased,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = bubbleShape,
+            color = chatTheme.assistantBubbleBg,
+            contentColor = chatTheme.assistantBubbleText,
+            border = BorderStroke(1.dp, chatTheme.assistantBubbleBorder),
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = strings.aiAssistantAuthor,
-                            style = MaterialTheme.typography.labelSmallEmphasized,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        if (message.isStreaming) {
-                            M3MiniLoadingIndicator(
-                                dotSize = 4.dp,
-                                dotColor = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = formatMessageTime(message.timestampMillis),
-                        style = MaterialTheme.typography.labelSmall.tabularMoney(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 Text(
                     text = message.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = chatTheme.assistantBubbleText,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (message.isStreaming) {
+                    M3MiniLoadingIndicator(
+                        dotSize = 4.dp,
+                        dotColor = chatTheme.assistantBubbleText.copy(alpha = 0.85f),
+                    )
+                }
             }
         }
     }
@@ -869,8 +1025,15 @@ private fun SystemMessageBubble(message: ChatMessage) {
 @Composable
 private fun GeneratingIndicatorBubble(
     isCloud: Boolean,
+    chatTheme: AiMascotChatTheme,
 ) {
     val strings = LocalAppStrings.current
+    val bubbleShape = RoundedCornerShape(
+        topStart = 12.dp,
+        bottomStart = 12.dp,
+        topEnd = 28.dp,
+        bottomEnd = 28.dp,
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -878,40 +1041,24 @@ private fun GeneratingIndicatorBubble(
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
         Surface(
-            shape = DapterShapes.largeIncreased,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = bubbleShape,
+            color = chatTheme.assistantBubbleBg,
+            border = BorderStroke(1.dp, chatTheme.assistantBubbleBorder),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 M3MiniLoadingIndicator(
                     dotSize = 5.dp,
-                    dotColor = MaterialTheme.colorScheme.primary,
+                    dotColor = chatTheme.assistantBubbleText,
                 )
                 Text(
                     text = strings.aiThinkingIndicator(isCloud),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = chatTheme.assistantBubbleText,
                 )
             }
         }
@@ -922,118 +1069,91 @@ private fun GeneratingIndicatorBubble(
 private fun ChatBottomComposer(
     inputText: String,
     isGenerating: Boolean,
-    quickPrompts: List<QuickFinancePrompt>,
+    showSendOrb: Boolean,
+    chatTheme: AiMascotChatTheme,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
-    onQuickPromptClick: (String) -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth(),
+    val canSend = inputText.isNotBlank() && !isGenerating
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
+        OutlinedTextField(
+            value = inputText,
+            onValueChange = onInputChange,
             modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding(),
-        ) {
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(ChatScreenTags.QUICK_PROMPTS),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(
-                    items = quickPrompts,
-                    key = { it.label },
-                ) { prompt ->
-                    AssistChip(
-                        onClick = { onQuickPromptClick(prompt.message) },
-                        enabled = !isGenerating,
-                        shape = CardShape,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            labelColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        border = null,
-                        label = {
-                            Text(
-                                text = prompt.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                            )
-                        },
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 2.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = onInputChange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(ChatScreenTags.INPUT_FIELD),
-                    placeholder = {
-                        Text(
-                            text = strings.aiInputPlaceholder,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    maxLines = 4,
-                    shape = DapterShapes.extraLarge,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Send,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onSend = { onSend() },
-                    ),
+                .weight(1f)
+                .testTag(ChatScreenTags.INPUT_FIELD),
+            placeholder = {
+                Text(
+                    text = strings.aiInputPlaceholder,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+            },
+            maxLines = 4,
+            shape = CircleShape,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = chatTheme.inputBg,
+                unfocusedContainerColor = chatTheme.inputBg,
+                focusedBorderColor = chatTheme.inputFocusedBorder,
+                unfocusedBorderColor = chatTheme.inputBorder,
+            ),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Send,
+            ),
+            keyboardActions = KeyboardActions(
+                onSend = { onSend() },
+            ),
+        )
 
-                val canSend = inputText.isNotBlank() && !isGenerating
-                FilledIconButton(
-                    onClick = onSend,
-                    enabled = canSend,
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                    modifier = Modifier
-                        .size(52.dp)
-                        .expressiveBounce()
-                        .testTag(ChatScreenTags.SEND_BUTTON),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = strings.aiSendCd,
-                        modifier = Modifier.size(22.dp),
+        AnimatedVisibility(
+            visible = showSendOrb,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            val alphaMultiplier = if (canSend) 1f else 0.65f
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                chatTheme.sendGradientStart.copy(alpha = (chatTheme.sendGradientStart.alpha * alphaMultiplier).coerceIn(0f, 1f)),
+                                chatTheme.sendGradientEnd.copy(alpha = (chatTheme.sendGradientEnd.alpha * alphaMultiplier).coerceIn(0f, 1f)),
+                            ),
+                        ),
                     )
-                }
+                    .border(
+                        width = 1.dp,
+                        color = chatTheme.sendBorder,
+                        shape = CircleShape,
+                    )
+                    .expressiveBounce()
+                    .clickable(
+                        enabled = canSend,
+                        role = Role.Button,
+                        onClick = onSend,
+                    )
+                    .testTag(ChatScreenTags.SEND_BUTTON),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = strings.aiSendCd,
+                    tint = Color.White.copy(alpha = if (canSend) 0.96f else 0.55f),
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }

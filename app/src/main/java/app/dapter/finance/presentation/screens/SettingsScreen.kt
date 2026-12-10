@@ -100,7 +100,11 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.presentation.components.AiMascotType
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.DapAiMascot
+import app.dapter.finance.presentation.components.DapMascotMood
+import app.dapter.finance.presentation.components.rememberAiMascotChatTheme
 import app.dapter.finance.presentation.components.ExpressiveAlertDialog
 import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.M3ButtonGroupItem
@@ -153,6 +157,7 @@ fun SettingsScreen(
     onTransferRoundUpToGoal: (targetGoalId: Long, sourceAccountId: Long) -> Unit = { _, _ -> },
     onAutoRecategorize: () -> Unit = {},
     onToggleNavLabels: (Boolean) -> Unit = {},
+    onSetAiMascot: (String) -> Unit = {},
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -345,25 +350,6 @@ fun SettingsScreen(
                                 )
                             }
                         }
-
-                        // Verified badge icon at bottom center of avatar
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .offset(y = 2.dp)
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                                .border(1.5.dp, cardBg, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Verified,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
                     }
 
                     Spacer(modifier = Modifier.width(14.dp))
@@ -542,6 +528,160 @@ fun SettingsScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3b. Section: AI ASSISTANT MASCOT
+        item {
+            SettingsSectionHeader(
+                title = when (strings.language) {
+                    AppLanguage.KAZAKH -> "ЖИ-КӨМЕКШІ МАСКОТЫ"
+                    AppLanguage.RUSSIAN -> "МАСКОТ ИИ-АССИСТЕНТА"
+                    AppLanguage.ENGLISH -> "AI ASSISTANT MASCOT"
+                }
+            )
+        }
+
+        item {
+            val selectedMascot = AiMascotType.fromKey(state.userProfile.aiMascot)
+            SettingsTonalCard(containerColor = cardBg) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        text = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Көмекші кейіпкерін таңдаңыз"
+                            AppLanguage.RUSSIAN -> "Выберите персонажа ассистента"
+                            AppLanguage.ENGLISH -> "Choose your AI companion"
+                        },
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Чат түстері мен көңіл-күйі таңдалған маскотқа бейімделеді"
+                            AppLanguage.RUSSIAN -> "Цвета и атмосфера ИИ-чата адаптируются под выбранного маскота"
+                            AppLanguage.ENGLISH -> "AI chat colors and accents automatically adapt to your mascot"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    val mascotOptions = listOf(
+                        Triple(
+                            AiMascotType.DAP,
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Дэп"
+                                AppLanguage.RUSSIAN -> "Дэп"
+                                AppLanguage.ENGLISH -> "Dap"
+                            },
+                            Pair(Color(0xFF2347B5), Color(0xFF7F57F4))
+                        ),
+                        Triple(
+                            AiMascotType.OCTO,
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Окто"
+                                AppLanguage.RUSSIAN -> "Окто"
+                                AppLanguage.ENGLISH -> "Octo"
+                            },
+                            Pair(Color(0xFF5B6CF6), Color(0xFF38BDF8))
+                        ),
+                        Triple(
+                            AiMascotType.CAPY,
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Капи"
+                                AppLanguage.RUSSIAN -> "Капи"
+                                AppLanguage.ENGLISH -> "Capy"
+                            },
+                            Pair(Color(0xFFC48E62), Color(0xFFEA580C))
+                        ),
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_mascot_picker"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        mascotOptions.forEach { (type, label, accentPair) ->
+                            val isSelected = selectedMascot == type
+                            val optionTheme = rememberAiMascotChatTheme(type)
+                            Surface(
+                                onClick = {
+                                    tactile.onToggle()
+                                    onSetAiMascot(type.storageKey)
+                                },
+                                shape = CardShape,
+                                color = if (isSelected) optionTheme.userBubbleBg else softPillBg,
+                                border = if (isSelected) {
+                                    BorderStroke(2.dp, optionTheme.primaryAccent)
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("mascot_option_${type.storageKey}")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    DapAiMascot(
+                                        size = 64.dp,
+                                        mascotType = type,
+                                        mood = if (isSelected) DapMascotMood.HAPPY else DapMascotMood.IDLE,
+                                        showShadow = true,
+                                        interactive = false,
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = if (isSelected) {
+                                            MaterialTheme.typography.labelLargeEmphasized
+                                        } else {
+                                            MaterialTheme.typography.labelLarge
+                                        },
+                                        color = if (isSelected) {
+                                            optionTheme.userBubbleText
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(accentPair.first)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(accentPair.second)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -763,9 +903,9 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Белгішелер астында мәтінді көрсету"
-                                    AppLanguage.RUSSIAN -> "Показывать текст под иконками"
-                                    AppLanguage.ENGLISH -> "Show text labels under navigation icons"
+                                    AppLanguage.KAZAKH -> "Белсенді бет атауын көрсету"
+                                    AppLanguage.RUSSIAN -> "Показывать подпись активной вкладки"
+                                    AppLanguage.ENGLISH -> "Show label for the active tab"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subtitleColor,
