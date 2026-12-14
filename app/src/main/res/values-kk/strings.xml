@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Dapter</string>
+    <string name="nav_overview">Басты бет</string>
+    <string name="nav_transactions">Транзакциялар</string>
+    <string name="nav_analytics">Талдау</string>
+    <string name="nav_budgets">Бюджет пен Мақсаттар</string>
+    <string name="nav_settings">Баптаулар</string>
+    <string name="nav_banks">Банктер</string>
+    <string name="nav_categories">Санаттар</string>
+    <string name="shortcut_add_expense_short">Шығыс</string>
+    <string name="shortcut_add_expense_long">Шығыс қосу</string>
+    <string name="shortcut_analytics_short">Талдау</string>
+    <string name="shortcut_analytics_long">Талдау мен трендтер</string>
+    <string name="shortcut_scan_short">Чек</string>
+    <string name="shortcut_scan_long">Чекті сканерлеу</string>
+    <string name="safe_to_spend_title">Бүгінге қолжетімді</string>
+    <string name="add_expense_action">+ Шығыс</string>
+</resources>

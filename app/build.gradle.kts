@@ -1,24 +1,20 @@
-import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
-
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.roborazzi)
-  alias(libs.plugins.secrets)
-  alias(libs.plugins.google.services)
 }
 
 android {
-  namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  namespace = "app.dapter.finance"
+  compileSdk { version = release(37) }
 
   defaultConfig {
-    applicationId = "com.aistudio.finoffline.kzfina"
+    applicationId = "app.dapter.finance"
     minSdk = 24
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.1.0"
+    versionCode = 3
+    versionName = "1.2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -42,7 +38,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       signingConfig = if (file(keystorePath).exists()) {
@@ -73,6 +70,16 @@ android {
   }
 }
 
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+  compilerOptions {
+    freeCompilerArgs.add("-Xskip-metadata-version-check")
+  }
+}
+
 val syncKotlinClasses = tasks.register<Copy>("syncKotlinClasses") {
   dependsOn("compileDebugKotlin")
   from(layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes"))
@@ -89,12 +96,32 @@ val syncUnitTestKotlinClasses = tasks.register<Copy>("syncUnitTestKotlinClasses"
 }
 
 tasks.withType<Test>().configureEach {
-  jvmArgs("-Dfile.encoding=UTF-8", "-Dsun.jnu.encoding=UTF-8")
+  doNotTrackState("Google Drive file sync lock")
+  maxHeapSize = "2048m"
+  jvmArgs(
+    "-Dfile.encoding=UTF-8",
+    "-Dsun.jnu.encoding=UTF-8",
+    "-XX:MaxMetaspaceSize=1024m",
+    "-XX:+UseG1GC"
+  )
+  setForkEvery(50L)
+  maxParallelForks = 1
+
   dependsOn(syncUnitTestKotlinClasses)
   val unitTestDir = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes")
   val mainClassesDir = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
   testClassesDirs = testClassesDirs + files(unitTestDir)
   classpath = classpath + files(unitTestDir, mainClassesDir)
+  val localTmpDir = file("${System.getProperty("java.io.tmpdir")}/dapter-test-results/${name}")
+  doFirst {
+    localTmpDir.deleteRecursively()
+    File(localTmpDir, "binary").mkdirs()
+    File(localTmpDir, "xml").mkdirs()
+    File(localTmpDir, "html").mkdirs()
+  }
+  binaryResultsDirectory.set(File(localTmpDir, "binary"))
+  reports.junitXml.outputLocation.set(File(localTmpDir, "xml"))
+  reports.html.outputLocation.set(File(localTmpDir, "html"))
 }
 
 tasks.register<JavaExec>("runBankTest") {
@@ -112,7 +139,7 @@ tasks.register<JavaExec>("runBankTest") {
     debugJars
   )
   mainClass.set("org.junit.runner.JUnitCore")
-  args("com.example.BankParserAndNotificationTest")
+  args("app.dapter.finance.BankParserAndNotificationTest")
 }
 
 tasks.register<JavaExec>("runCategoryTest") {
@@ -130,7 +157,7 @@ tasks.register<JavaExec>("runCategoryTest") {
     debugJars
   )
   mainClass.set("org.junit.runner.JUnitCore")
-  args("com.example.CategoryClassifierTest")
+  args("app.dapter.finance.CategoryClassifierTest")
 }
 
 tasks.register<JavaExec>("runSecurityTest") {
@@ -148,7 +175,7 @@ tasks.register<JavaExec>("runSecurityTest") {
     debugJars
   )
   mainClass.set("org.junit.runner.JUnitCore")
-  args("com.example.SecurityAndBackupTest")
+  args("app.dapter.finance.SecurityAndBackupTest")
 }
 
 tasks.register<JavaExec>("runCoreFeaturesTest") {
@@ -167,34 +194,27 @@ tasks.register<JavaExec>("runCoreFeaturesTest") {
   )
   mainClass.set("org.junit.runner.JUnitCore")
   args(
-    "com.example.SecurityAndBackupTest",
-    "com.example.BankParserAndNotificationTest",
-    "com.example.CashflowForecasterTest",
-    "com.example.TransactionGroupingTest"
+    "app.dapter.finance.SecurityAndBackupTest",
+    "app.dapter.finance.BankParserAndNotificationTest",
+    "app.dapter.finance.CashflowForecasterTest",
+    "app.dapter.finance.TransactionGroupingTest"
   )
 }
 
 
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
-}
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
-// Some unused dependencies are commented out below instead of being removed.
-// This makes it easy to add them back in the future if needed.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
-  implementation(platform(libs.firebase.bom))
-  // implementation(libs.accompanist.permissions)
+  implementation(libs.koin.android)
+  implementation(libs.koin.androidx.compose)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.biometric)
   implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.androidx.documentfile)
+  implementation(libs.androidx.glance.appwidget)
+  implementation(libs.androidx.glance.material3)
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
@@ -202,11 +222,14 @@ dependencies {
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.graphics.shapes)
+  implementation(libs.haze)
   implementation(libs.androidx.compose.ui.text.google.fonts)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.appcompat)
   // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -215,27 +238,11 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
-  implementation(libs.converter.moshi)
-  implementation(libs.firebase.ai)
-  // Uncomment to use Firestore:
-  // implementation(libs.firebase.firestore)
-
-  // Uncomment ALL FOUR of the following dependencies together to use Firebase Auth and Google
-  // Sign-In via Credential Manager:
-  // implementation(libs.firebase.auth)
-  // implementation(libs.androidx.credentials)
-  // implementation(libs.androidx.credentials.play.services)
-  // implementation(libs.googleid)
-  implementation(libs.firebase.appcheck.recaptcha)
-  implementation(libs.firebase.appcheck.debug)
+  implementation(libs.zxing.core)
+  implementation(libs.mlkit.text.recognition)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.logging.interceptor)
-  implementation(libs.moshi.kotlin)
-  implementation(libs.okhttp)
   implementation("com.tom-roush:pdfbox-android:2.0.27.0")
-  // implementation(libs.play.services.location)
-  implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -254,5 +261,4 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
-  "ksp"(libs.moshi.kotlin.codegen)
 }

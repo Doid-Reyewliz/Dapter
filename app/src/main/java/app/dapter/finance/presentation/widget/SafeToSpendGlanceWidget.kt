@@ -1,0 +1,983 @@
+package app.dapter.finance.presentation.widget
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.Button
+import androidx.glance.ButtonDefaults
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionStartActivity as actionStartActivityIntent
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.color.ColorProvider as DayNightColorProvider
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.material3.ColorProviders
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import app.dapter.finance.DapterApp
+import app.dapter.finance.MainActivity
+import app.dapter.finance.data.local.FinDatabase
+import app.dapter.finance.domain.util.MoneyMath
+import app.dapter.finance.ui.theme.DarkColorScheme
+import app.dapter.finance.ui.theme.FrostSurfaceContainerHigh
+import app.dapter.finance.ui.theme.FrostSurfaceContainerLow
+import app.dapter.finance.ui.theme.FrostSurfaceContainerLowest
+import app.dapter.finance.ui.theme.LightColorScheme
+import app.dapter.finance.ui.theme.LightMint
+import app.dapter.finance.ui.theme.LightMintDark
+import app.dapter.finance.ui.theme.ObsidianBg
+import app.dapter.finance.ui.theme.ObsidianSurfaceContainerHigh
+import app.dapter.finance.ui.theme.ObsidianSurfaceContainerLow
+import app.dapter.finance.ui.theme.OnMintText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Six responsive layout tiers supported by [SafeToSpendGlanceWidget] via [SizeMode.Responsive].
+ */
+enum class WidgetLayoutTier {
+    MICRO_PILL,
+    SMALL_SQUARE,
+    WIDE_BAR,
+    MEDIUM_CARD,
+    LARGE_CARD,
+    EXPANDED_DASHBOARD
+}
+
+/**
+ * Resolves the responsive [WidgetLayoutTier] for the given Glance widget [size].
+ *
+ * Breakpoints:
+ * - [WidgetLayoutTier.MICRO_PILL]: `110.dp x 50.dp`
+ * - [WidgetLayoutTier.SMALL_SQUARE]: `110.dp x 110.dp`
+ * - [WidgetLayoutTier.WIDE_BAR]: `220.dp x 60.dp`
+ * - [WidgetLayoutTier.MEDIUM_CARD]: `220.dp x 110.dp`
+ * - [WidgetLayoutTier.LARGE_CARD]: `250.dp x 180.dp`
+ * - [WidgetLayoutTier.EXPANDED_DASHBOARD]: `320.dp x 220.dp`
+ */
+fun resolveWidgetLayoutTier(size: DpSize): WidgetLayoutTier {
+    val width = size.width
+    val height = size.height
+    if (!width.value.isFinite() || !height.value.isFinite()) {
+        return WidgetLayoutTier.MICRO_PILL
+    }
+    return when {
+        width >= 320.dp && height >= 220.dp -> WidgetLayoutTier.EXPANDED_DASHBOARD
+        width >= 250.dp && height >= 180.dp -> WidgetLayoutTier.LARGE_CARD
+        width >= 220.dp && height >= 110.dp -> WidgetLayoutTier.MEDIUM_CARD
+        width >= 220.dp -> WidgetLayoutTier.WIDE_BAR
+        height >= 110.dp -> WidgetLayoutTier.SMALL_SQUARE
+        else -> WidgetLayoutTier.MICRO_PILL
+    }
+}
+
+val RESPONSIVE_SIZES: Set<DpSize>
+    get() = SafeToSpendGlanceWidget.RESPONSIVE_SIZES
+
+data class WidgetCategoryMetric(
+    val name: String,
+    val amountFormatted: String,
+    val sharePercent: Int
+)
+
+data class SafeToSpendData(
+    val amountFormatted: String,
+    val title: String,
+    val subtitle: String,
+    val compactAmountFormatted: String = amountFormatted,
+    val dailyLimitFormatted: String = amountFormatted,
+    val statusLabel: String = "В норме",
+    val isOverBudget: Boolean = false,
+    val isWarningPace: Boolean = false,
+    val budgetUsedFraction: Float = 0f,
+    val budgetProgressPercent: Int = 0,
+    val monthSpentFormatted: String = "0 ₸",
+    val monthBudgetFormatted: String = "0 ₸",
+    val daysRemaining: Int = 1,
+    val reserveDays: Int = 0,
+    val topCategories: List<WidgetCategoryMetric> = emptyList()
+)
+
+class SafeToSpendGlanceWidget : GlanceAppWidget() {
+
+    companion object {
+        val MICRO_PILL_SIZE = DpSize(110.dp, 50.dp)
+        val SMALL_SQUARE_SIZE = DpSize(110.dp, 110.dp)
+        val WIDE_BAR_SIZE = DpSize(220.dp, 60.dp)
+        val MEDIUM_CARD_SIZE = DpSize(220.dp, 110.dp)
+        val LARGE_CARD_SIZE = DpSize(250.dp, 180.dp)
+        val EXPANDED_DASHBOARD_SIZE = DpSize(320.dp, 220.dp)
+
+        val RESPONSIVE_SIZES: Set<DpSize> = setOf(
+            MICRO_PILL_SIZE,
+            SMALL_SQUARE_SIZE,
+            WIDE_BAR_SIZE,
+            MEDIUM_CARD_SIZE,
+            LARGE_CARD_SIZE,
+            EXPANDED_DASHBOARD_SIZE
+        )
+
+        private const val ACTION_QUICK_ADD = "quick_add"
+        private const val ACTION_ANALYTICS = "analytics"
+
+        private val WarningBadgeBg = DayNightColorProvider(
+            day = Color(0xFFFEF3C7),
+            night = Color(0xFF422F12)
+        )
+        private val WarningBadgeText = DayNightColorProvider(
+            day = Color(0xFF92400E),
+            night = Color(0xFFFBBF24)
+        )
+        private val WarningProgressTint = DayNightColorProvider(
+            day = Color(0xFFD97706),
+            night = Color(0xFFF59E0B)
+        )
+        private val HealthyBadgeBg = DayNightColorProvider(
+            day = LightMint,
+            night = LightMintDark
+        )
+        private val HealthyBadgeText = DayNightColorProvider(
+            day = OnMintText,
+            night = LightMint
+        )
+        private val WidgetCardSurface = DayNightColorProvider(
+            day = FrostSurfaceContainerLow,
+            night = ObsidianSurfaceContainerLow
+        )
+        private val WidgetExpandedSurface = DayNightColorProvider(
+            day = FrostSurfaceContainerLowest,
+            night = ObsidianBg
+        )
+        private val WidgetTrackSurface = DayNightColorProvider(
+            day = FrostSurfaceContainerHigh,
+            night = ObsidianSurfaceContainerHigh
+        )
+    }
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(RESPONSIVE_SIZES)
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val data = calculateSafeToSpend(context)
+
+        provideContent {
+            GlanceTheme(
+                colors = ColorProviders(
+                    light = LightColorScheme,
+                    dark = DarkColorScheme
+                )
+            ) {
+                val layoutTier = resolveWidgetLayoutTier(LocalSize.current)
+                SafeToSpendWidgetContent(
+                    context = context,
+                    data = data,
+                    layoutTier = layoutTier
+                )
+            }
+        }
+    }
+
+    private fun formatCompactKzt(amount: Double): String {
+        val safe = maxOf(0.0, amount)
+        return when {
+            safe >= 1_000_000.0 -> String.format(Locale.US, "%.1fM ₸", safe / 1_000_000.0)
+            safe >= 100_000.0 -> "${(safe / 1_000.0).roundToInt()}к ₸"
+            else -> "${MoneyMath.formatMoney(safe)} ₸"
+        }
+    }
+
+    private suspend fun calculateSafeToSpend(context: Context): SafeToSpendData {
+        return try {
+            val app = context.applicationContext as? DapterApp
+            val db = app?.database ?: FinDatabase.getDatabase(context, CoroutineScope(Dispatchers.IO))
+            val calendar = Calendar.getInstance()
+            val currentYear = calendar.get(Calendar.YEAR)
+            val currentMonth = calendar.get(Calendar.MONTH) + 1
+            val currentDay = calendar.get(Calendar.DAY_OF_MONTH)
+            val maxDays = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val daysRemaining = maxOf(1, maxDays - currentDay + 1)
+            val monthKey = String.format(Locale.US, "%04d-%02d", currentYear, currentMonth)
+
+            calendar.set(Calendar.DAY_OF_MONTH, 1)
+            calendar.set(Calendar.HOUR_OF_DAY, 0)
+            calendar.set(Calendar.MINUTE, 0)
+            calendar.set(Calendar.SECOND, 0)
+            calendar.set(Calendar.MILLISECOND, 0)
+            val startOfMonth = calendar.timeInMillis
+
+            val allTransactions = db.transactionDao().getAllTransactionsSync()
+            val monthExpenses = allTransactions.filter {
+                it.timestamp >= startOfMonth &&
+                    it.type == "EXPENSE" &&
+                    !it.isExcludedFromAnalytics &&
+                    it.splitParentId == null
+            }
+            val monthSpent = monthExpenses.sumOf { it.amount }
+            val monthIncome = allTransactions
+                .filter {
+                    it.timestamp >= startOfMonth &&
+                        it.type == "INCOME" &&
+                        !it.isExcludedFromAnalytics &&
+                        it.splitParentId == null
+                }
+                .sumOf { it.amount }
+
+            val categoriesById = db.categoryDao().getAllCategoriesSync().associateBy { it.id }
+            val topCategories = monthExpenses
+                .groupBy { it.categoryId }
+                .entries
+                .map { (categoryId, items) ->
+                    val amount = items.sumOf { it.amount }
+                    val sharePct = if (monthSpent > 0.0) ((amount / monthSpent) * 100.0).roundToInt() else 0
+                    val name = categoriesById[categoryId]?.name ?: "Прочее"
+                    WidgetCategoryMetric(
+                        name = name,
+                        amountFormatted = "${MoneyMath.formatMoney(amount)} ₸",
+                        sharePercent = sharePct
+                    )
+                }
+                .sortedByDescending { it.sharePercent }
+                .take(3)
+
+            val allBudgets = db.budgetDao().getAllBudgetsSync()
+            val budgets = allBudgets.filter { it.monthKey == monthKey }.ifEmpty { allBudgets }
+            val accounts = db.accountDao().getAllAccountsSync()
+            val dailyAverageBurn = if (currentDay > 0 && monthSpent > 0.0) monthSpent / currentDay else 0.0
+
+            if (budgets.isNotEmpty()) {
+                val totalBudget = budgets.sumOf { it.amountLimit + it.rolloverAmount }
+                val remaining = maxOf(0.0, totalBudget - monthSpent)
+                val daily = remaining / daysRemaining
+                val dailyLimit = if (maxDays > 0) totalBudget / maxDays else daily
+                val usedFraction = if (totalBudget > 0.0) (monthSpent / totalBudget).toFloat().coerceIn(0f, 1f) else 0f
+                val usedPercent = if (totalBudget > 0.0) ((monthSpent / totalBudget) * 100.0).roundToInt().coerceAtLeast(0) else 0
+                val reserveDays = if (dailyAverageBurn > 0.0) {
+                    (remaining / dailyAverageBurn).roundToInt().coerceAtLeast(0)
+                } else {
+                    daysRemaining
+                }
+                val isOverBudget = totalBudget > 0.0 && monthSpent > totalBudget
+                val expectedFraction = currentDay.toFloat() / maxDays.coerceAtLeast(1).toFloat()
+                val isWarningPace = !isOverBudget && totalBudget > 0.0 && usedFraction > expectedFraction + 0.1f
+                val statusLabel = when {
+                    isOverBudget -> "Перерасход"
+                    isWarningPace -> "Ускорение"
+                    else -> "В норме"
+                }
+
+                SafeToSpendData(
+                    amountFormatted = "${MoneyMath.formatMoney(daily)} ₸",
+                    title = "Доступно на сегодня",
+                    subtitle = "$daysRemaining дн. до конца месяца",
+                    compactAmountFormatted = formatCompactKzt(daily),
+                    dailyLimitFormatted = "${MoneyMath.formatMoney(dailyLimit)} ₸",
+                    statusLabel = statusLabel,
+                    isOverBudget = isOverBudget,
+                    isWarningPace = isWarningPace,
+                    budgetUsedFraction = usedFraction,
+                    budgetProgressPercent = usedPercent,
+                    monthSpentFormatted = "${MoneyMath.formatMoney(monthSpent)} ₸",
+                    monthBudgetFormatted = "${MoneyMath.formatMoney(totalBudget)} ₸",
+                    daysRemaining = daysRemaining,
+                    reserveDays = reserveDays,
+                    topCategories = topCategories
+                )
+            } else {
+                val liquidBalance = accounts
+                    .filter { it.type in setOf("CHECKING", "CASH", "CARD", "DEBIT_CARD") }
+                    .sumOf { it.balance }
+                val safeLiquid = maxOf(0.0, liquidBalance)
+                val daily = safeLiquid / daysRemaining
+                val referencePool = maxOf(safeLiquid + monthSpent, monthIncome, 1.0)
+                val usedFraction = if (monthSpent > 0.0) (monthSpent / referencePool).toFloat().coerceIn(0f, 1f) else 0f
+                val usedPercent = (usedFraction * 100f).roundToInt()
+                val reserveDays = if (dailyAverageBurn > 0.0) {
+                    (safeLiquid / dailyAverageBurn).roundToInt().coerceAtLeast(0)
+                } else {
+                    daysRemaining
+                }
+                val isOverBudget = liquidBalance <= 0.0 && monthSpent > 0.0
+                val statusLabel = if (isOverBudget) "Дефицит" else "В норме"
+
+                SafeToSpendData(
+                    amountFormatted = "${MoneyMath.formatMoney(daily)} ₸",
+                    title = "Доступно на сегодня",
+                    subtitle = "$daysRemaining дн. до конца месяца",
+                    compactAmountFormatted = formatCompactKzt(daily),
+                    dailyLimitFormatted = "${MoneyMath.formatMoney(daily)} ₸",
+                    statusLabel = statusLabel,
+                    isOverBudget = isOverBudget,
+                    isWarningPace = false,
+                    budgetUsedFraction = usedFraction,
+                    budgetProgressPercent = usedPercent,
+                    monthSpentFormatted = "${MoneyMath.formatMoney(monthSpent)} ₸",
+                    monthBudgetFormatted = "${MoneyMath.formatMoney(referencePool)} ₸",
+                    daysRemaining = daysRemaining,
+                    reserveDays = reserveDays,
+                    topCategories = topCategories
+                )
+            }
+        } catch (_: Exception) {
+            SafeToSpendData(
+                amountFormatted = "0 ₸",
+                title = "Доступно",
+                subtitle = "Обновите приложение",
+                compactAmountFormatted = "0 ₸",
+                dailyLimitFormatted = "0 ₸",
+                statusLabel = "Нет данных"
+            )
+        }
+    }
+
+    private fun buildLaunchIntent(context: Context, extraAction: String? = null): Intent {
+        return Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            when (extraAction) {
+                ACTION_QUICK_ADD -> putExtra("EXTRA_ACTION_RAPID_EXPENSE", true)
+                ACTION_ANALYTICS -> putExtra("shortcut_action", "analytics")
+            }
+        }
+    }
+
+    @Composable
+    private fun SafeToSpendWidgetContent(
+        context: Context,
+        data: SafeToSpendData,
+        layoutTier: WidgetLayoutTier
+    ) {
+        val openAppAction = actionStartActivityIntent(buildLaunchIntent(context))
+        val quickAddAction = actionStartActivityIntent(buildLaunchIntent(context, ACTION_QUICK_ADD))
+        val analyticsAction = actionStartActivityIntent(buildLaunchIntent(context, ACTION_ANALYTICS))
+
+        val statusBgColor: ColorProvider = when {
+            data.isOverBudget -> GlanceTheme.colors.errorContainer
+            data.isWarningPace -> WarningBadgeBg
+            else -> HealthyBadgeBg
+        }
+        val statusTextColor: ColorProvider = when {
+            data.isOverBudget -> GlanceTheme.colors.onErrorContainer
+            data.isWarningPace -> WarningBadgeText
+            else -> HealthyBadgeText
+        }
+        val progressTint: ColorProvider = when {
+            data.isOverBudget -> GlanceTheme.colors.error
+            data.isWarningPace -> WarningProgressTint
+            else -> GlanceTheme.colors.primary
+        }
+
+        when (layoutTier) {
+            WidgetLayoutTier.MICRO_PILL -> {
+                MicroPillWidgetLayout(
+                    data = data,
+                    onClickAction = openAppAction
+                )
+            }
+            WidgetLayoutTier.SMALL_SQUARE -> {
+                SmallSquareWidgetLayout(
+                    data = data,
+                    statusBgColor = statusBgColor,
+                    statusTextColor = statusTextColor,
+                    onClickAction = openAppAction
+                )
+            }
+            WidgetLayoutTier.WIDE_BAR -> {
+                WideBarWidgetLayout(
+                    data = data,
+                    onClickAction = openAppAction,
+                    quickAddAction = quickAddAction
+                )
+            }
+            WidgetLayoutTier.MEDIUM_CARD -> {
+                MediumCardWidgetLayout(
+                    data = data,
+                    onClickAction = openAppAction,
+                    quickAddAction = quickAddAction
+                )
+            }
+            WidgetLayoutTier.LARGE_CARD -> {
+                LargeCardWidgetLayout(
+                    data = data,
+                    statusBgColor = statusBgColor,
+                    statusTextColor = statusTextColor,
+                    progressTint = progressTint,
+                    onClickAction = openAppAction,
+                    quickAddAction = quickAddAction
+                )
+            }
+            WidgetLayoutTier.EXPANDED_DASHBOARD -> {
+                ExpandedDashboardWidgetLayout(
+                    data = data,
+                    statusBgColor = statusBgColor,
+                    statusTextColor = statusTextColor,
+                    progressTint = progressTint,
+                    onClickAction = openAppAction,
+                    quickAddAction = quickAddAction,
+                    analyticsAction = analyticsAction
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun MicroPillWidgetLayout(
+        data: SafeToSpendData,
+        onClickAction: androidx.glance.action.Action
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(WidgetCardSurface)
+                .cornerRadius(20.dp)
+                .clickable(onClickAction)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Column(verticalAlignment = Alignment.Vertical.CenterVertically) {
+                Text(
+                    text = "Доступно",
+                    style = TextStyle(
+                        color = GlanceTheme.colors.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    maxLines = 1
+                )
+                Text(
+                    text = data.compactAmountFormatted,
+                    style = TextStyle(
+                        color = GlanceTheme.colors.onSurface,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun SmallSquareWidgetLayout(
+        data: SafeToSpendData,
+        statusBgColor: ColorProvider,
+        statusTextColor: ColorProvider,
+        onClickAction: androidx.glance.action.Action
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(WidgetCardSurface)
+                .cornerRadius(20.dp)
+                .clickable(onClickAction)
+                .padding(10.dp)
+        ) {
+            Column(
+                modifier = GlanceModifier.fillMaxSize(),
+                verticalAlignment = Alignment.Vertical.CenterVertically
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .background(statusBgColor)
+                        .cornerRadius(8.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = data.statusLabel,
+                        style = TextStyle(
+                            color = statusTextColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                }
+
+                Spacer(modifier = GlanceModifier.height(6.dp))
+
+                Text(
+                    text = "Доступно",
+                    style = TextStyle(
+                        color = GlanceTheme.colors.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    maxLines = 1
+                )
+
+                Spacer(modifier = GlanceModifier.height(2.dp))
+
+                Text(
+                    text = data.compactAmountFormatted,
+                    style = TextStyle(
+                        color = GlanceTheme.colors.onSurface,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun WideBarWidgetLayout(
+        data: SafeToSpendData,
+        onClickAction: androidx.glance.action.Action,
+        quickAddAction: androidx.glance.action.Action
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(WidgetCardSurface)
+                .cornerRadius(16.dp)
+                .clickable(onClickAction)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = GlanceModifier.fillMaxSize(),
+                verticalAlignment = Alignment.Vertical.CenterVertically
+            ) {
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Text(
+                        text = "ДОСТУПНО СЕГОДНЯ",
+                        style = TextStyle(
+                            color = GlanceTheme.colors.primary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = data.amountFormatted,
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurface,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                }
+
+                Spacer(modifier = GlanceModifier.width(8.dp))
+
+                Button(
+                    text = "+",
+                    onClick = quickAddAction,
+                    modifier = GlanceModifier.height(36.dp),
+                    style = TextStyle(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    colors = ButtonDefaults.buttonColors(
+                        backgroundColor = GlanceTheme.colors.primary,
+                        contentColor = GlanceTheme.colors.onPrimary
+                    )
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun MediumCardWidgetLayout(
+        data: SafeToSpendData,
+        onClickAction: androidx.glance.action.Action,
+        quickAddAction: androidx.glance.action.Action
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(WidgetCardSurface)
+                .cornerRadius(20.dp)
+                .clickable(onClickAction)
+                .padding(12.dp)
+        ) {
+            Column(
+                modifier = GlanceModifier.fillMaxSize(),
+                verticalAlignment = Alignment.Vertical.CenterVertically
+            ) {
+                Text(
+                    text = data.title.uppercase(),
+                    style = TextStyle(
+                        color = GlanceTheme.colors.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+
+                Spacer(modifier = GlanceModifier.height(4.dp))
+
+                Text(
+                    text = data.amountFormatted,
+                    style = TextStyle(
+                        color = GlanceTheme.colors.onSurface,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+
+                Spacer(modifier = GlanceModifier.height(6.dp))
+
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Vertical.CenterVertically
+                ) {
+                    Text(
+                        text = "Лимит: ${data.dailyLimitFormatted}/д",
+                        modifier = GlanceModifier.defaultWeight(),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 11.sp
+                        ),
+                        maxLines = 1
+                    )
+
+                    Spacer(modifier = GlanceModifier.width(8.dp))
+
+                    Button(
+                        text = "+ Расход",
+                        onClick = quickAddAction,
+                        modifier = GlanceModifier.height(34.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            backgroundColor = GlanceTheme.colors.primary,
+                            contentColor = GlanceTheme.colors.onPrimary
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun LargeCardWidgetLayout(
+        data: SafeToSpendData,
+        statusBgColor: ColorProvider,
+        statusTextColor: ColorProvider,
+        progressTint: ColorProvider,
+        onClickAction: androidx.glance.action.Action,
+        quickAddAction: androidx.glance.action.Action
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(WidgetCardSurface)
+                .cornerRadius(28.dp)
+                .clickable(onClickAction)
+                .padding(14.dp)
+        ) {
+            Column(
+                modifier = GlanceModifier.fillMaxSize(),
+                verticalAlignment = Alignment.Vertical.CenterVertically
+            ) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "SAFE-TO-SPEND",
+                        modifier = GlanceModifier.defaultWeight(),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.primary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                    Box(
+                        modifier = GlanceModifier
+                            .background(statusBgColor)
+                            .cornerRadius(8.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = data.statusLabel,
+                            style = TextStyle(
+                                color = statusTextColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(modifier = GlanceModifier.height(6.dp))
+
+                Text(
+                    text = data.amountFormatted,
+                    style = TextStyle(
+                        color = GlanceTheme.colors.onSurface,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+
+                Spacer(modifier = GlanceModifier.height(8.dp))
+
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Бюджет: ${data.monthSpentFormatted} / ${data.monthBudgetFormatted}",
+                        modifier = GlanceModifier.defaultWeight(),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 10.sp
+                        ),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "${data.budgetProgressPercent}%",
+                        style = TextStyle(
+                            color = GlanceTheme.colors.primary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                }
+
+                Spacer(modifier = GlanceModifier.height(4.dp))
+
+                LinearProgressIndicator(
+                    progress = data.budgetUsedFraction,
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .cornerRadius(4.dp),
+                    color = progressTint,
+                    backgroundColor = WidgetTrackSurface
+                )
+
+                Spacer(modifier = GlanceModifier.height(10.dp))
+
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Запас: ${data.reserveDays} дн. • Осталось ${data.daysRemaining} дн.",
+                        modifier = GlanceModifier.defaultWeight(),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 11.sp
+                        ),
+                        maxLines = 1
+                    )
+                    Spacer(modifier = GlanceModifier.width(6.dp))
+                    Button(
+                        text = "+",
+                        onClick = quickAddAction,
+                        modifier = GlanceModifier.height(32.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            backgroundColor = GlanceTheme.colors.primary,
+                            contentColor = GlanceTheme.colors.onPrimary
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ExpandedDashboardWidgetLayout(
+        data: SafeToSpendData,
+        statusBgColor: ColorProvider,
+        statusTextColor: ColorProvider,
+        progressTint: ColorProvider,
+        onClickAction: androidx.glance.action.Action,
+        quickAddAction: androidx.glance.action.Action,
+        analyticsAction: androidx.glance.action.Action
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(WidgetExpandedSurface)
+                .cornerRadius(28.dp)
+                .clickable(onClickAction)
+                .padding(14.dp)
+        ) {
+            Column(modifier = GlanceModifier.fillMaxSize()) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Vertical.CenterVertically
+                ) {
+                    Text(
+                        text = "SAFE-TO-SPEND • ОБЗОР",
+                        modifier = GlanceModifier.defaultWeight(),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.primary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                    Box(
+                        modifier = GlanceModifier
+                            .background(statusBgColor)
+                            .cornerRadius(8.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "${data.statusLabel} • ${data.budgetProgressPercent}%",
+                            style = TextStyle(
+                                color = statusTextColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(modifier = GlanceModifier.height(6.dp))
+
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Vertical.CenterVertically
+                ) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Text(
+                            text = data.amountFormatted,
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurface,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Лимит: ${data.dailyLimitFormatted}/д • Запас: ${data.reserveDays} дн.",
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurfaceVariant,
+                                fontSize = 10.sp
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(modifier = GlanceModifier.height(8.dp))
+
+                LinearProgressIndicator(
+                    progress = data.budgetUsedFraction,
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .cornerRadius(4.dp),
+                    color = progressTint,
+                    backgroundColor = WidgetTrackSurface
+                )
+
+                Spacer(modifier = GlanceModifier.height(4.dp))
+
+                Text(
+                    text = "Потрачено ${data.monthSpentFormatted} из ${data.monthBudgetFormatted}",
+                    style = TextStyle(
+                        color = GlanceTheme.colors.onSurfaceVariant,
+                        fontSize = 10.sp
+                    ),
+                    maxLines = 1
+                )
+
+                Spacer(modifier = GlanceModifier.height(8.dp))
+
+                if (data.topCategories.isNotEmpty()) {
+                    data.topCategories.take(3).forEach { cat ->
+                        Row(
+                            modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.dp),
+                            verticalAlignment = Alignment.Vertical.CenterVertically
+                        ) {
+                            Text(
+                                text = cat.name,
+                                modifier = GlanceModifier.defaultWeight(),
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onSurface,
+                                    fontSize = 11.sp
+                                ),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${cat.amountFormatted} (${cat.sharePercent}%)",
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Нет расходов за текущий месяц • Осталось ${data.daysRemaining} дн.",
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 11.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+
+                Spacer(modifier = GlanceModifier.height(8.dp))
+
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Vertical.CenterVertically
+                ) {
+                    Button(
+                        text = "+ Расход",
+                        onClick = quickAddAction,
+                        modifier = GlanceModifier.defaultWeight().height(34.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            backgroundColor = GlanceTheme.colors.primary,
+                            contentColor = GlanceTheme.colors.onPrimary
+                        )
+                    )
+                    Spacer(modifier = GlanceModifier.width(8.dp))
+                    Button(
+                        text = "Аналитика",
+                        onClick = analyticsAction,
+                        modifier = GlanceModifier.defaultWeight().height(34.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            backgroundColor = GlanceTheme.colors.primaryContainer,
+                            contentColor = GlanceTheme.colors.onPrimaryContainer
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+class SafeToSpendWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = SafeToSpendGlanceWidget()
+}
