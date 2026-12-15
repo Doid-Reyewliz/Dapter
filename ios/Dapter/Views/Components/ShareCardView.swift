@@ -33,7 +33,11 @@ public struct ShareCardView: View {
     }
 
     private var snapshot: RecapPosterTextSnapshot {
-        RecapImageExporter.buildPosterTextSnapshot(recapData: recapData, isPrivateMode: isPrivateMode)
+        RecapImageExporter.buildPosterTextSnapshot(
+            recapData: recapData,
+            isPrivateMode: isPrivateMode,
+            language: appState.selectedLanguage
+        )
     }
 
     public var body: some View {
@@ -67,7 +71,11 @@ public struct ShareCardView: View {
 
                 // Export Actions
                 VStack(spacing: 12) {
-                    if let pngData = RecapImageExporter.renderPosterPngData(recapData: recapData, isPrivateMode: isPrivateMode) {
+                    if let pngData = RecapImageExporter.renderPosterPngData(
+                        recapData: recapData,
+                        isPrivateMode: isPrivateMode,
+                        language: appState.selectedLanguage
+                    ) {
                         ShareLink(
                             item: ExportedBinaryFile(data: pngData, filename: "Dapter_Recap_\(recapData.monthKey).png"),
                             preview: SharePreview("Dapter \(recapData.monthDisplayName)", image: Image(systemName: "photo"))
@@ -85,7 +93,10 @@ public struct ShareCardView: View {
                         }
                     }
 
-                    let pdfData = RecapPdfExporter.generateRecapPdfData(recapData: recapData)
+                    let pdfData = RecapPdfExporter.generateRecapPdfData(
+                        recapData: recapData,
+                        language: appState.selectedLanguage
+                    )
                     if !pdfData.isEmpty {
                         ShareLink(
                             item: ExportedBinaryFile(data: pdfData, filename: "Dapter_Report_\(recapData.monthKey).pdf"),

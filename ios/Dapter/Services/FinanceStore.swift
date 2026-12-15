@@ -598,7 +598,7 @@ public final class FinanceStore: ObservableObject {
         self.accounts = envelope.accounts
         self.transactions = envelope.transactions.sorted { $0.date > $1.date }
         self.categories = envelope.categories.isEmpty ? FinancialCategory.defaultCategories : envelope.categories
-        self.subcategories = envelope.subcategories.isEmpty ? FinancialCategory.defaultSubcategories : envelope.subcategories
+        self.subcategories = (envelope.version < 2 && envelope.subcategories.isEmpty) ? FinancialCategory.defaultSubcategories : envelope.subcategories
         self.goals = envelope.goals
         self.budgets = envelope.budgets
         self.leaks = envelope.leaks
