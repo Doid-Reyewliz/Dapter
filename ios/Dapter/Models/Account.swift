@@ -2,10 +2,44 @@
 //  Account.swift
 //  Dapter (iOS - Liquid Glass)
 //
-//  Core domain model for bank accounts and payment cards.
+//  Core domain model for bank accounts, payment cards, theme mode, and user profile.
 //
 
 import Foundation
+import SwiftUI
+
+// MARK: - Theme Mode
+public enum ThemeMode: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+
+    public var id: String { rawValue }
+
+    public var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    public init(androidValue: String) {
+        switch androidValue.uppercased() {
+        case "LIGHT": self = .light
+        case "DARK": self = .dark
+        default: self = .system
+        }
+    }
+
+    public var androidValue: String {
+        switch self {
+        case .system: return "SYSTEM"
+        case .light: return "LIGHT"
+        case .dark: return "DARK"
+        }
+    }
+}
 
 // MARK: - Account Type
 public enum AccountType: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -14,9 +48,9 @@ public enum AccountType: String, CaseIterable, Identifiable, Codable, Sendable {
     case savings = "savings"
     case cash = "cash"
     case investment = "investment"
-    
+
     public var id: String { rawValue }
-    
+
     public var displayNameRu: String {
         switch self {
         case .debitCard: return "Дебетовая карта"
@@ -26,7 +60,7 @@ public enum AccountType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .investment: return "Инвест-счет"
         }
     }
-    
+
     public var displayNameKk: String {
         switch self {
         case .debitCard: return "Дебеттік карта"
@@ -36,7 +70,7 @@ public enum AccountType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .investment: return "Инвестициялық шот"
         }
     }
-    
+
     public var displayNameEn: String {
         switch self {
         case .debitCard: return "Debit Card"
@@ -46,7 +80,7 @@ public enum AccountType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .investment: return "Investment Account"
         }
     }
-    
+
     public var sfSymbol: String {
         switch self {
         case .debitCard: return "creditcard.fill"
@@ -54,6 +88,14 @@ public enum AccountType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .savings: return "archivebox.fill"
         case .cash: return "banknote.fill"
         case .investment: return "chart.line.uptrend.xyaxis"
+        }
+    }
+
+    public func localizedName(for language: AppLanguage) -> String {
+        switch language {
+        case .ru: return displayNameRu
+        case .kk: return displayNameKk
+        case .en: return displayNameEn
         }
     }
 }
@@ -70,7 +112,7 @@ public struct Account: Identifiable, Codable, Hashable, Sendable {
     public var isDefault: Bool
     public var type: AccountType
     public var isArchived: Bool
-    
+
     public init(
         id: UUID = UUID(),
         name: String,
@@ -94,7 +136,25 @@ public struct Account: Identifiable, Codable, Hashable, Sendable {
         self.type = type
         self.isArchived = isArchived
     }
-    
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, bankName, accountNumber, balance, currency, colorHex, isDefault, type, isArchived
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.name = try container.decode(String.self, forKey: .name)
+        self.bankName = try container.decodeIfPresent(String.self, forKey: .bankName) ?? "Kaspi Bank"
+        self.accountNumber = try container.decodeIfPresent(String.self, forKey: .accountNumber) ?? ""
+        self.balance = try container.decodeIfPresent(Double.self, forKey: .balance) ?? 0.0
+        self.currency = try container.decodeIfPresent(String.self, forKey: .currency) ?? "KZT"
+        self.colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex) ?? "#F14635"
+        self.isDefault = try container.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+        self.type = try container.decodeIfPresent(AccountType.self, forKey: .type) ?? .debitCard
+        self.isArchived = try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+    }
+
     /// Masked or last 4 digits helper
     public var lastFourDigits: String {
         let clean = accountNumber.filter { $0.isNumber }
@@ -103,7 +163,7 @@ public struct Account: Identifiable, Codable, Hashable, Sendable {
         }
         return accountNumber.isEmpty ? "••••" : accountNumber
     }
-    
+
     /// Display subtitle: "Kaspi Bank • *4821"
     public var displaySubtitle: String {
         let last4 = lastFourDigits
@@ -112,24 +172,10 @@ public struct Account: Identifiable, Codable, Hashable, Sendable {
         }
         return "\(bankName) • *\(last4)"
     }
-    
+
     /// Formatted balance string
     public var formattedBalance: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.groupingSeparator = " "
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 2
-        let numStr = formatter.string(from: NSNumber(value: balance)) ?? String(format: "%.2f", balance)
-        let symbol: String
-        switch currency.uppercased() {
-        case "KZT": symbol = "₸"
-        case "USD": symbol = "$"
-        case "EUR": symbol = "€"
-        case "RUB": symbol = "₽"
-        default: symbol = currency
-        }
-        return "\(numStr) \(symbol)"
+        CurrencyService.shared.format(amount: balance, currency: currency)
     }
 }
 
@@ -142,7 +188,24 @@ public struct UserProfile: Identifiable, Codable, Hashable, Sendable {
     public var monthlyIncomeTarget: Double
     public var monthlySavingsGoal: Double
     public var emergencyFundMonthsTarget: Double
-    
+
+    // v2 Profile & Settings fields
+    public var avatarPreset: String
+    public var avatarPhotoFileName: String?
+    public var themeMode: ThemeMode
+    public var appLanguage: AppLanguage
+    public var hourlyRate: Double
+    public var workingHoursPerWeek: Int
+    public var enableTimeCostLens: Bool
+    public var enableSmartRoundUp: Bool
+    public var roundUpStep: Int
+    public var roundUpTargetGoalId: UUID?
+    public var virtualRoundUpSaved: Double
+    public var totalImpulseSaved: Double
+    public var showNavLabels: Bool
+    public var autoLockTimeoutSeconds: Int
+    public var isPrivacyModeEnabled: Bool
+
     public init(
         id: UUID = UUID(),
         name: String = "Диас Сейдахмет",
@@ -150,7 +213,22 @@ public struct UserProfile: Identifiable, Codable, Hashable, Sendable {
         primaryCurrency: String = "KZT",
         monthlyIncomeTarget: Double = 850_000.0,
         monthlySavingsGoal: Double = 250_000.0,
-        emergencyFundMonthsTarget: Double = 6.0
+        emergencyFundMonthsTarget: Double = 6.0,
+        avatarPreset: String = "kz_monogram",
+        avatarPhotoFileName: String? = nil,
+        themeMode: ThemeMode = .system,
+        appLanguage: AppLanguage = .ru,
+        hourlyRate: Double = 0.0,
+        workingHoursPerWeek: Int = 40,
+        enableTimeCostLens: Bool = true,
+        enableSmartRoundUp: Bool = false,
+        roundUpStep: Int = 500,
+        roundUpTargetGoalId: UUID? = nil,
+        virtualRoundUpSaved: Double = 0.0,
+        totalImpulseSaved: Double = 0.0,
+        showNavLabels: Bool = true,
+        autoLockTimeoutSeconds: Int = 60,
+        isPrivacyModeEnabled: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -159,5 +237,54 @@ public struct UserProfile: Identifiable, Codable, Hashable, Sendable {
         self.monthlyIncomeTarget = monthlyIncomeTarget
         self.monthlySavingsGoal = monthlySavingsGoal
         self.emergencyFundMonthsTarget = emergencyFundMonthsTarget
+        self.avatarPreset = avatarPreset
+        self.avatarPhotoFileName = avatarPhotoFileName
+        self.themeMode = themeMode
+        self.appLanguage = appLanguage
+        self.hourlyRate = hourlyRate
+        self.workingHoursPerWeek = workingHoursPerWeek
+        self.enableTimeCostLens = enableTimeCostLens
+        self.enableSmartRoundUp = enableSmartRoundUp
+        self.roundUpStep = roundUpStep
+        self.roundUpTargetGoalId = roundUpTargetGoalId
+        self.virtualRoundUpSaved = virtualRoundUpSaved
+        self.totalImpulseSaved = totalImpulseSaved
+        self.showNavLabels = showNavLabels
+        self.autoLockTimeoutSeconds = autoLockTimeoutSeconds
+        self.isPrivacyModeEnabled = isPrivacyModeEnabled
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, email, primaryCurrency, monthlyIncomeTarget, monthlySavingsGoal, emergencyFundMonthsTarget
+        case avatarPreset, avatarPhotoFileName, themeMode, appLanguage, hourlyRate, workingHoursPerWeek
+        case enableTimeCostLens, enableSmartRoundUp, roundUpStep, roundUpTargetGoalId
+        case virtualRoundUpSaved, totalImpulseSaved, showNavLabels, autoLockTimeoutSeconds, isPrivacyModeEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Диас Сейдахмет"
+        self.email = try container.decodeIfPresent(String.self, forKey: .email) ?? "dias@dapter.kz"
+        self.primaryCurrency = try container.decodeIfPresent(String.self, forKey: .primaryCurrency) ?? "KZT"
+        self.monthlyIncomeTarget = try container.decodeIfPresent(Double.self, forKey: .monthlyIncomeTarget) ?? 850_000.0
+        self.monthlySavingsGoal = try container.decodeIfPresent(Double.self, forKey: .monthlySavingsGoal) ?? 250_000.0
+        self.emergencyFundMonthsTarget = try container.decodeIfPresent(Double.self, forKey: .emergencyFundMonthsTarget) ?? 6.0
+
+        self.avatarPreset = try container.decodeIfPresent(String.self, forKey: .avatarPreset) ?? "kz_monogram"
+        self.avatarPhotoFileName = try container.decodeIfPresent(String.self, forKey: .avatarPhotoFileName)
+        self.themeMode = try container.decodeIfPresent(ThemeMode.self, forKey: .themeMode) ?? .system
+        self.appLanguage = try container.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .ru
+        self.hourlyRate = try container.decodeIfPresent(Double.self, forKey: .hourlyRate) ?? 0.0
+        self.workingHoursPerWeek = try container.decodeIfPresent(Int.self, forKey: .workingHoursPerWeek) ?? 40
+        self.enableTimeCostLens = try container.decodeIfPresent(Bool.self, forKey: .enableTimeCostLens) ?? true
+        self.enableSmartRoundUp = try container.decodeIfPresent(Bool.self, forKey: .enableSmartRoundUp) ?? false
+        self.roundUpStep = try container.decodeIfPresent(Int.self, forKey: .roundUpStep) ?? 500
+        self.roundUpTargetGoalId = try container.decodeIfPresent(UUID.self, forKey: .roundUpTargetGoalId)
+        self.virtualRoundUpSaved = try container.decodeIfPresent(Double.self, forKey: .virtualRoundUpSaved) ?? 0.0
+        self.totalImpulseSaved = try container.decodeIfPresent(Double.self, forKey: .totalImpulseSaved) ?? 0.0
+        self.showNavLabels = try container.decodeIfPresent(Bool.self, forKey: .showNavLabels) ?? true
+        self.autoLockTimeoutSeconds = try container.decodeIfPresent(Int.self, forKey: .autoLockTimeoutSeconds) ?? 60
+        self.isPrivacyModeEnabled = try container.decodeIfPresent(Bool.self, forKey: .isPrivacyModeEnabled) ?? false
     }
 }

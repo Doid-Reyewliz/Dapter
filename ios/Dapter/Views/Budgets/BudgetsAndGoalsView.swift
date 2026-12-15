@@ -2,9 +2,9 @@
 //  BudgetsAndGoalsView.swift
 //  Dapter (iOS - Liquid Glass Design Language)
 //
-//  Unified Budgets and Financial Goals screen featuring a segmented liquid toggle,
-//  Category budget trackers with 85% warning threshold glow, Bento Goals grid,
-//  and an integrated rapid goal contribution modal sheet.
+//  Unified Budgets, Goals, Subscription Calendar, and Impulse Cooldown screen
+//  with rollover-aware limits, honest 0% progress bars, cross-platform numeric input,
+//  and tri-lingual EN/RU/KK localization.
 //
 
 import SwiftUI
@@ -12,14 +12,25 @@ import SwiftUI
 public enum BudgetSectionTab: Int, CaseIterable, Identifiable {
     case budgets = 0
     case goals = 1
-    
+    case calendar = 2
+    case cooldown = 3
+
     public var id: Int { rawValue }
-    
+
     public func title(lang: AppLanguage) -> String {
-        switch lang {
-        case .ru: return self == .budgets ? "Бюджеты" : "Копилка и Цели"
-        case .kk: return self == .budgets ? "Бюджеттер" : "Қоржын және Мақсаттар"
-        case .en: return self == .budgets ? "Budgets" : "Piggy Bank & Goals"
+        switch (self, lang) {
+        case (.budgets, .ru): return "Бюджеты"
+        case (.budgets, .kk): return "Бюджеттер"
+        case (.budgets, .en): return "Budgets"
+        case (.goals, .ru): return "Цели"
+        case (.goals, .kk): return "Мақсаттар"
+        case (.goals, .en): return "Goals"
+        case (.calendar, .ru): return "Платежи"
+        case (.calendar, .kk): return "Төлемдер"
+        case (.calendar, .en): return "Bills"
+        case (.cooldown, .ru): return "Пауза"
+        case (.cooldown, .kk): return "Үзіліс"
+        case (.cooldown, .en): return "Cooldown"
         }
     }
 }
@@ -27,52 +38,70 @@ public enum BudgetSectionTab: Int, CaseIterable, Identifiable {
 public struct BudgetsAndGoalsView: View {
     @Environment(FinanceStore.self) private var store
     @Environment(AppState.self) private var appState
-    
+
     @State private var selectedSection: BudgetSectionTab = .budgets
     @State private var activeGoalForContribution: FinancialGoal? = nil
     @State private var showingAddBudgetSheet: Bool = false
+    @State private var editingBudget: CategoryBudget? = nil
     @State private var showingAddGoalSheet: Bool = false
-    
+
     public init() {}
-    
+
     private var loc: LocalizedStrings {
         AppLocalization.strings(for: appState.selectedLanguage)
     }
-    
+
+    private var primaryCurrency: String {
+        store.userProfile.primaryCurrency.isEmpty ? "KZT" : store.userProfile.primaryCurrency
+    }
+
+    private var isHidden: Bool {
+        appState.isPrivacyModeEnabled
+    }
+
     public var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 20) {
-                // 1. Screen Header
                 screenHeader
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
-                
-                // 2. Segmented Liquid Toggle ("Бюджеты" vs "Копилка")
+
                 segmentedToggleBar
                     .padding(.horizontal, 20)
-                
-                // 3. Tab Content
-                if selectedSection == .budgets {
+
+                switch selectedSection {
+                case .budgets:
                     budgetsSection
                         .padding(.horizontal, 20)
-                } else {
+                case .goals:
                     goalsSection
                         .padding(.horizontal, 20)
+                case .calendar:
+                    SubscriptionCalendarSectionView()
+                        .padding(.horizontal, 20)
+                case .cooldown:
+                    ImpulseCooldownSectionView()
+                        .padding(.horizontal, 20)
                 }
-                
-                // Bottom spacing for tab bar dock
-                Spacer().frame(height: 80)
+
+                Spacer().frame(height: 84)
             }
         }
         .sheet(item: $activeGoalForContribution) { goal in
             GoalContributionSheet(goal: goal)
-                .presentationDetents([.fraction(0.55), .medium])
+                .presentationDetents([.fraction(0.60), .medium])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.clear)
         }
         .sheet(isPresented: $showingAddBudgetSheet) {
             AddBudgetSheet()
-                .presentationDetents([.fraction(0.65), .medium])
+                .presentationDetents([.fraction(0.70), .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.clear)
+        }
+        .sheet(item: $editingBudget) { budget in
+            AddBudgetSheet(existingBudget: budget)
+                .presentationDetents([.fraction(0.70), .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.clear)
         }
@@ -83,77 +112,68 @@ public struct BudgetsAndGoalsView: View {
                 .presentationBackground(.clear)
         }
     }
-    
+
     // MARK: - 1. Screen Header
     private var screenHeader: some View {
-        HStack {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(loc.navBudgets)
                     .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color.white)
-                
-                Text(appState.selectedLanguage == .ru ? "Контроль лимитов и сбережения" : "Spending Limits & Wealth Goals")
+                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+
+                Text(headerSubtitle)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
             }
-            
+
             Spacer()
-            
-            // Add Button (Contextual)
-            Button(action: {
-                HapticFeedback.light()
-                if selectedSection == .budgets {
-                    showingAddBudgetSheet = true
-                } else {
-                    showingAddGoalSheet = true
+
+            if selectedSection == .budgets || selectedSection == .goals {
+                Button {
+                    HapticFeedback.light()
+                    if selectedSection == .budgets {
+                        showingAddBudgetSheet = true
+                    } else {
+                        showingAddGoalSheet = true
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 36, height: 36)
+                        .background(LiquidGlassTheme.Gradients.brandPrimary)
+                        .clipShape(Circle())
+                        .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.35), radius: 6, x: 0, y: 2)
                 }
-            }) {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .padding(12)
-                    .background(
-                        LinearGradient(
-                            colors: [LiquidGlassTheme.Colors.indigo, LiquidGlassTheme.Colors.cyan],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 1.0))
-                    .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.40), radius: 8, x: 0, y: 3)
+                .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
             }
-            .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
+
+            DapterHeaderUtilityButtons()
         }
     }
-    
+
     // MARK: - 2. Segmented Toggle
     private var segmentedToggleBar: some View {
         HStack(spacing: 4) {
             ForEach(BudgetSectionTab.allCases) { tab in
                 let isSelected = selectedSection == tab
-                
-                Button(action: {
+                Button {
                     HapticFeedback.selection()
                     withAnimation(LiquidGlassTheme.Motion.springDefault) {
                         selectedSection = tab
                     }
-                }) {
+                } label: {
                     Text(tab.title(lang: appState.selectedLanguage))
-                        .font(.system(size: 14, weight: isSelected ? .bold : .medium, design: .rounded))
+                        .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .rounded))
                         .foregroundStyle(isSelected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 40)
+                        .frame(height: 38)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .background {
                             if isSelected {
                                 Capsule()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [LiquidGlassTheme.Colors.indigo, LiquidGlassTheme.Colors.cyan],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                    )
+                                    .fill(LiquidGlassTheme.Gradients.brandPrimary)
                                     .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.35), radius: 6, x: 0, y: 2)
                             }
                         }
@@ -162,116 +182,124 @@ public struct BudgetsAndGoalsView: View {
             }
         }
         .padding(4)
-        .background(Color.white.opacity(0.05))
+        .background(LiquidGlassTheme.Colors.glassFillSubtle)
         .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8))
     }
-    
+
     // MARK: - 3. Budgets Section View
     private var budgetsSection: some View {
         VStack(spacing: 16) {
-            // Overall Monthly Budget Hero Card
             overallBudgetHeroCard
-            
-            // Category Budget Rows Header
+
             HStack {
                 Text(loc.budgetsTitle)
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
-                
+
                 Spacer()
-                
-                Text("\(store.budgets.count) " + (appState.selectedLanguage == .ru ? "категорий" : "categories"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+
+                Text("\(store.budgets.count)")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(LiquidGlassTheme.Colors.cyan)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(LiquidGlassTheme.Colors.cyan.opacity(0.12))
+                    .clipShape(Capsule())
             }
             .padding(.top, 4)
-            
-            // Category Rows
+
             if store.budgets.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "target")
                         .font(.system(size: 36))
                         .foregroundStyle(LiquidGlassTheme.Colors.textTertiary)
-                    Text(appState.selectedLanguage == .ru ? "Бюджеты пока не настроены" : "No budgets set yet")
+                    Text(noBudgetsMessage)
                         .font(.system(size: 14))
                         .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                    LiquidGlassButton(title: loc.addBudget, icon: "plus", style: .primary(), isFullWidth: false) {
+                        showingAddBudgetSheet = true
+                    }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 36)
+                .padding(.vertical, 32)
                 .liquidGlass(cornerRadius: 20)
             } else {
                 VStack(spacing: 10) {
                     ForEach(store.budgets) { budget in
                         BudgetGlassRow(budget: budget) {
-                            showingAddBudgetSheet = true
+                            editingBudget = budget
                         }
                     }
                 }
             }
         }
     }
-    
-    // Overall Budget Hero Card
+
     private var overallBudgetHeroCard: some View {
-        let totalLimit = store.budgets.reduce(0.0) { $0 + $1.monthlyLimit }
-        let totalSpent = store.budgets.reduce(0.0) { $0 + $1.spentAmount }
-        let ratio = totalLimit > 0 ? CGFloat(min(totalSpent / totalLimit, 1.0)) : 0.0
+        let totalLimit = store.budgets.reduce(0.0) { MoneyMath.add($0, $1.effectiveLimit) }
+        let totalSpent = store.budgets.reduce(0.0) { MoneyMath.add($0, $1.spentAmount) }
+        let ratio = totalLimit > 0 ? CGFloat(min(max(totalSpent / totalLimit, 0.0), 1.0)) : 0.0
         let percentage = totalLimit > 0 ? Int((totalSpent / totalLimit * 100).rounded()) : 0
-        
+
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(appState.selectedLanguage == .ru ? "Общий месячный лимит" : "Total Monthly Limit")
+                    Text(loc.monthlyLimit)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                    
-                    Text(CurrencyService.shared.format(amount: totalSpent, currency: "KZT") + " / " + CurrencyService.shared.format(amount: totalLimit, currency: "KZT"))
+
+                    let spentFmt = isHidden ? "••••" : CurrencyService.shared.format(amount: totalSpent, currency: primaryCurrency, maximumFractionDigits: 0)
+                    let limitFmt = isHidden ? "••••" : CurrencyService.shared.format(amount: totalLimit, currency: primaryCurrency, maximumFractionDigits: 0)
+                    Text("\(spentFmt) / \(limitFmt)")
                         .font(.system(size: 20, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                 }
-                
+
                 Spacer()
-                
+
                 Text("\(percentage)%")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(percentage >= 85 ? LiquidGlassTheme.Colors.amber : LiquidGlassTheme.Colors.cyan)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(percentage >= 85 ? LiquidGlassTheme.Colors.amber.opacity(0.15) : LiquidGlassTheme.Colors.cyan.opacity(0.15))
+                    .background((percentage >= 85 ? LiquidGlassTheme.Colors.amber : LiquidGlassTheme.Colors.cyan).opacity(0.14))
                     .clipShape(Capsule())
             }
-            
-            // Progress Bar
+
+            // Honest 0% Progress Bar (no fake filled bar when ratio == 0)
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.white.opacity(0.08))
+                        .fill(LiquidGlassTheme.Colors.glassFillSubtle)
                         .frame(height: 10)
-                    
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [LiquidGlassTheme.Colors.cyan, percentage >= 85 ? LiquidGlassTheme.Colors.amber : LiquidGlassTheme.Colors.emerald],
-                                startPoint: .leading,
-                                endPoint: .trailing
+
+                    if ratio > 0 {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [LiquidGlassTheme.Colors.cyan, percentage >= 85 ? LiquidGlassTheme.Colors.amber : LiquidGlassTheme.Colors.emerald],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
                             )
-                        )
-                        .frame(width: max(proxy.size.width * ratio, 8.0), height: 10)
-                        .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.4), radius: 6, x: 0, y: 1)
+                            .frame(width: proxy.size.width * ratio, height: 10)
+                    }
                 }
             }
             .frame(height: 10)
-            
+
             HStack {
-                Text(appState.selectedLanguage == .ru ? "Осталось на месяц: \(CurrencyService.shared.format(amount: max(totalLimit - totalSpent, 0), currency: "KZT"))" : "Remaining: \(CurrencyService.shared.format(amount: max(totalLimit - totalSpent, 0), currency: "KZT"))")
+                let rem = max(MoneyMath.subtract(totalLimit, totalSpent), 0.0)
+                let remFmt = isHidden ? "••••" : CurrencyService.shared.format(amount: rem, currency: primaryCurrency, maximumFractionDigits: 0)
+                Text("\(loc.remaining): \(remFmt)")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                
+
                 Spacer()
-                
+
                 Image(systemName: "shield.checkered")
                     .font(.system(size: 12))
                     .foregroundStyle(LiquidGlassTheme.Colors.emerald)
@@ -280,41 +308,34 @@ public struct BudgetsAndGoalsView: View {
         .padding(18)
         .liquidGlass(cornerRadius: 22)
     }
-    
+
     // MARK: - 4. Goals Section View
     private var goalsSection: some View {
-        VStack(spacing: 16) {
-            // Goals Total Summary Hero
-            let totalSaved = store.goals.reduce(0.0) { $0 + $1.currentAmount }
-            let totalTarget = store.goals.reduce(0.0) { $0 + $1.targetAmount }
-            
+        let totalSaved = store.goals.reduce(0.0) { MoneyMath.add($0, $1.currentAmount) }
+        let totalTarget = store.goals.reduce(0.0) { MoneyMath.add($0, $1.targetAmount) }
+
+        return VStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(appState.selectedLanguage == .ru ? "Всего накоплено в копилках" : "Total Saved in Goals")
+                        Text(loc.currentSaved)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                        
-                        Text(CurrencyService.shared.format(amount: totalSaved, currency: "KZT"))
+
+                        Text(isHidden ? "••••" : CurrencyService.shared.format(amount: totalSaved, currency: primaryCurrency, maximumFractionDigits: 0))
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [LiquidGlassTheme.Colors.emerald, LiquidGlassTheme.Colors.cyan],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
+                            .foregroundStyle(LiquidGlassTheme.Colors.emerald)
                     }
-                    
+
                     Spacer()
-                    
+
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(appState.selectedLanguage == .ru ? "Цель" : "Target")
+                        Text(loc.targetAmount)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(LiquidGlassTheme.Colors.textTertiary)
-                        
-                        Text(CurrencyService.shared.format(amount: totalTarget, currency: "KZT"))
+
+                        Text(isHidden ? "••••" : CurrencyService.shared.format(amount: totalTarget, currency: primaryCurrency, maximumFractionDigits: 0))
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
@@ -323,15 +344,47 @@ public struct BudgetsAndGoalsView: View {
             }
             .padding(18)
             .liquidGlass(cornerRadius: 22)
-            
-            // Bento Grid of Goals
-            VStack(spacing: 14) {
-                ForEach(store.goals) { goal in
-                    GoalGlassCard(goal: goal) {
-                        activeGoalForContribution = goal
+
+            if store.goals.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "star.circle")
+                        .font(.system(size: 36))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textTertiary)
+                    Text(loc.noActivityYet)
+                        .font(.system(size: 14))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                    LiquidGlassButton(title: loc.addGoal, icon: "plus", style: .primary(), isFullWidth: false) {
+                        showingAddGoalSheet = true
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 32)
+                .liquidGlass(cornerRadius: 20)
+            } else {
+                VStack(spacing: 14) {
+                    ForEach(store.goals) { goal in
+                        GoalGlassCard(goal: goal) {
+                            activeGoalForContribution = goal
+                        }
                     }
                 }
             }
+        }
+    }
+
+    private var headerSubtitle: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Лимиты, цели, подписки и анти-импульс"
+        case .kk: return "Шектеулер, мақсаттар, жазылымдар"
+        case .en: return "Limits, goals, recurring bills & cooldown"
+        }
+    }
+
+    private var noBudgetsMessage: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Бюджеты пока не настроены"
+        case .kk: return "Бюджеттер әлі орнатылмаған"
+        case .en: return "No budgets set yet"
         }
     }
 }
@@ -341,36 +394,39 @@ private struct GoalContributionSheet: View {
     @Environment(FinanceStore.self) private var store
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
-    
+
     let goal: FinancialGoal
     @State private var amountString: String = "20000"
     @State private var selectedAccountId: UUID?
-    
-    private var numericAmount: Double {
-        Double(amountString.replacingOccurrences(of: " ", with: "")) ?? 0.0
+
+    private var loc: LocalizedStrings {
+        AppLocalization.strings(for: appState.selectedLanguage)
     }
-    
+
+    private var numericAmount: Double {
+        Double(amountString.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")) ?? 0.0
+    }
+
     var body: some View {
         ZStack {
             LiquidGlassBackgroundCard(cornerRadius: 28)
                 .ignoresSafeArea()
-            
+
             VStack(spacing: 20) {
-                // Header
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(appState.selectedLanguage == .ru ? "Пополнить копилку" : "Contribute to Goal")
+                        Text(loc.contribute)
                             .font(.system(size: 18, weight: .bold, design: .rounded))
-                            .foregroundStyle(Color.white)
-                        
+                            .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+
                         Text(goal.title)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(LiquidGlassTheme.Colors.cyan)
                     }
-                    
+
                     Spacer()
-                    
-                    Button(action: { dismiss() }) {
+
+                    Button { dismiss() } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 24))
                             .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
@@ -378,20 +434,19 @@ private struct GoalContributionSheet: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
-                
-                // Amount Input
+
                 HStack {
                     Text("+")
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                         .foregroundStyle(LiquidGlassTheme.Colors.emerald)
-                    
+
                     TextField("0", text: $amountString)
                         .font(.system(size: 34, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .keyboardType(.numberPad)
-                        .foregroundStyle(Color.white)
-                    
-                    Text("₸")
+                        .dapterNumberPad()
+                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+
+                    Text(CurrencyService.shared.symbol(for: goal.currency))
                         .font(.system(size: 26, weight: .bold, design: .rounded))
                         .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                 }
@@ -399,52 +454,52 @@ private struct GoalContributionSheet: View {
                 .padding(.vertical, 12)
                 .liquidGlass(cornerRadius: 18)
                 .padding(.horizontal, 20)
-                
-                // Source Account
+
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(appState.selectedLanguage == .ru ? "Списать со счета:" : "Debit Account:")
+                    Text(loc.account)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                         .padding(.horizontal, 20)
-                    
+
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(store.accounts) { acc in
+                            ForEach(store.accounts.filter { !$0.isArchived }) { acc in
                                 let isSelected = (selectedAccountId ?? store.accounts.first?.id) == acc.id
-                                Button(action: {
+                                Button {
                                     HapticFeedback.selection()
                                     selectedAccountId = acc.id
-                                }) {
+                                } label: {
                                     HStack(spacing: 6) {
                                         Circle().fill(Color(hex: acc.colorHex)).frame(width: 8, height: 8)
-                                        Text(acc.name).font(.system(size: 12, weight: isSelected ? .bold : .medium))
+                                        Text(acc.name)
+                                            .font(.system(size: 12, weight: isSelected ? .bold : .medium))
+                                            .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                                     }
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 8)
-                                    .background(Capsule().fill(isSelected ? Color.white.opacity(0.15) : Color.white.opacity(0.05)))
-                                    .overlay(Capsule().strokeBorder(isSelected ? Color(hex: acc.colorHex) : Color.white.opacity(0.1), lineWidth: 1))
+                                    .background(Capsule().fill(isSelected ? LiquidGlassTheme.Colors.glassFillActive : LiquidGlassTheme.Colors.glassFillSubtle))
+                                    .overlay(Capsule().strokeBorder(isSelected ? Color(hex: acc.colorHex) : LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 1))
                                 }
                             }
                         }
                         .padding(.horizontal, 20)
                     }
                 }
-                
-                // Confirm Button
+
                 LiquidGlassButton(
-                    title: appState.selectedLanguage == .ru ? "Внести \(CurrencyService.shared.format(amount: numericAmount, currency: "KZT"))" : "Contribute",
+                    title: "\(loc.contribute) \(CurrencyService.shared.format(amount: numericAmount, currency: goal.currency, maximumFractionDigits: 0))",
                     icon: "arrow.down.circle.fill",
                     style: .primary(gradient: LiquidGlassTheme.Gradients.positiveMesh),
                     isFullWidth: true
                 ) {
                     if numericAmount > 0 {
-                        store.contributeToGoal(id: goal.id, amount: numericAmount, fromAccountId: selectedAccountId)
+                        store.contributeToGoal(id: goal.id, amount: numericAmount, fromAccountId: selectedAccountId ?? store.accounts.first?.id)
                         HapticFeedback.success()
                         dismiss()
                     }
                 }
                 .padding(.horizontal, 20)
-                
+
                 Spacer()
             }
         }
@@ -456,87 +511,143 @@ private struct AddBudgetSheet: View {
     @Environment(FinanceStore.self) private var store
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
-    
+
+    let existingBudget: CategoryBudget?
     @State private var selectedCategoryId: UUID?
-    @State private var limitString: String = "50000"
-    
+    @State private var limitString: String
+    @State private var rolloverString: String
+
+    init(existingBudget: CategoryBudget? = nil) {
+        self.existingBudget = existingBudget
+        self._selectedCategoryId = State(initialValue: existingBudget?.categoryId)
+        let posix = Locale(identifier: "en_US_POSIX")
+        self._limitString = State(
+            initialValue: existingBudget.map { String(format: "%.0f", locale: posix, $0.monthlyLimit) } ?? "50000"
+        )
+        self._rolloverString = State(
+            initialValue: existingBudget.map { String(format: "%.0f", locale: posix, $0.rolloverAmount) } ?? "0"
+        )
+    }
+
+    private var loc: LocalizedStrings {
+        AppLocalization.strings(for: appState.selectedLanguage)
+    }
+
     var body: some View {
         ZStack {
             LiquidGlassBackgroundCard(cornerRadius: 28).ignoresSafeArea()
-            
-            VStack(spacing: 20) {
+
+            VStack(spacing: 18) {
                 HStack {
-                    Text(appState.selectedLanguage == .ru ? "Установить бюджет" : "Set Category Budget")
+                    Text(loc.addBudget)
                         .font(.system(size: 18, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                     Spacer()
-                    Button(action: { dismiss() }) {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 24)).foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
-                
-                // Limit amount
+
                 HStack {
                     TextField("50 000", text: $limitString)
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .keyboardType(.numberPad)
-                        .foregroundStyle(Color.white)
-                    Text("₸ / мес").font(.system(size: 18, weight: .semibold)).foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                        .dapterNumberPad()
+                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                    Text(CurrencyService.shared.symbol(for: store.userProfile.primaryCurrency))
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                 }
                 .padding(14)
                 .liquidGlass(cornerRadius: 18)
                 .padding(.horizontal, 20)
-                
-                // Category Picker
+
+                HStack {
+                    Text(rolloverFieldLabel)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                    Spacer()
+                    TextField("0", text: $rolloverString)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .dapterNumberPad()
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(LiquidGlassTheme.Colors.emerald)
+                }
+                .padding(14)
+                .liquidGlass(cornerRadius: 16)
+                .padding(.horizontal, 20)
+
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Категория")
+                    Text(loc.category)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                         .padding(.horizontal, 20)
-                    
+
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(store.categories.filter { $0.type == .expense }) { cat in
                                 let isSelected = (selectedCategoryId ?? store.categories.first?.id) == cat.id
-                                Button(action: {
+                                Button {
                                     HapticFeedback.selection()
                                     selectedCategoryId = cat.id
-                                }) {
+                                } label: {
                                     HStack(spacing: 6) {
                                         Image(systemName: cat.icon).font(.system(size: 12))
-                                        Text(cat.name).font(.system(size: 12, weight: isSelected ? .bold : .medium))
+                                            .foregroundStyle(Color(hex: cat.colorHex))
+                                        Text(loc.localizeCategory(cat.name))
+                                            .font(.system(size: 12, weight: isSelected ? .bold : .medium))
+                                            .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                                     }
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 8)
-                                    .background(Capsule().fill(isSelected ? Color.white.opacity(0.15) : Color.white.opacity(0.05)))
-                                    .overlay(Capsule().strokeBorder(isSelected ? Color(hex: cat.colorHex) : Color.white.opacity(0.1), lineWidth: 1))
+                                    .background(Capsule().fill(isSelected ? LiquidGlassTheme.Colors.glassFillActive : LiquidGlassTheme.Colors.glassFillSubtle))
+                                    .overlay(Capsule().strokeBorder(isSelected ? Color(hex: cat.colorHex) : LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 1))
                                 }
                             }
                         }
                         .padding(.horizontal, 20)
                     }
                 }
-                
+
                 LiquidGlassButton(
-                    title: "Сохранить бюджет",
+                    title: loc.save,
                     icon: "checkmark",
                     style: .primary()
                 ) {
                     if let catId = selectedCategoryId ?? store.categories.first?.id,
-                       let limit = Double(limitString.replacingOccurrences(of: " ", with: "")) {
-                        let budget = CategoryBudget(categoryId: catId, monthlyLimit: limit)
+                       let limit = Double(limitString.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")) {
+                        let rollover = Double(rolloverString.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")) ?? 0.0
+                        let budget = CategoryBudget(
+                            id: existingBudget?.id ?? UUID(),
+                            categoryId: catId,
+                            monthlyLimit: limit,
+                            rolloverAmount: rollover,
+                            spentAmount: existingBudget?.spentAmount ?? 0.0,
+                            alertThreshold: existingBudget?.alertThreshold ?? 0.85,
+                            monthKey: existingBudget?.monthKey ?? CategoryBudget.currentMonthKey()
+                        )
                         store.setBudget(budget)
                         HapticFeedback.success()
                         dismiss()
                     }
                 }
                 .padding(.horizontal, 20)
-                
+
                 Spacer()
             }
+        }
+    }
+
+    private var rolloverFieldLabel: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Перенос остатка (+)"
+        case .kk: return "Қалдықты көшіру (+)"
+        case .en: return "Rollover (+)"
         }
     }
 }
@@ -546,56 +657,66 @@ private struct AddGoalSheet: View {
     @Environment(FinanceStore.self) private var store
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
-    
+
     @State private var goalTitle: String = ""
     @State private var targetString: String = "500000"
-    
+
+    private var loc: LocalizedStrings {
+        AppLocalization.strings(for: appState.selectedLanguage)
+    }
+
     var body: some View {
         ZStack {
             LiquidGlassBackgroundCard(cornerRadius: 28).ignoresSafeArea()
-            
+
             VStack(spacing: 20) {
                 HStack {
-                    Text(appState.selectedLanguage == .ru ? "Новая цель" : "New Savings Goal")
+                    Text(loc.addGoal)
                         .font(.system(size: 18, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                     Spacer()
-                    Button(action: { dismiss() }) {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 24)).foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
-                
-                TextField(appState.selectedLanguage == .ru ? "Название цели (напр. Отпуск)" : "Goal title...", text: $goalTitle)
+
+                TextField(loc.title, text: $goalTitle)
                     .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                     .padding(14)
                     .liquidGlass(cornerRadius: 16)
                     .padding(.horizontal, 20)
-                
+
                 HStack {
                     TextField("500 000", text: $targetString)
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .keyboardType(.numberPad)
-                        .foregroundStyle(Color.white)
-                    Text("₸").font(.system(size: 26, weight: .bold)).foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                        .dapterNumberPad()
+                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                    Text(CurrencyService.shared.symbol(for: store.userProfile.primaryCurrency))
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                 }
                 .padding(14)
                 .liquidGlass(cornerRadius: 18)
                 .padding(.horizontal, 20)
-                
+
                 LiquidGlassButton(
-                    title: "Создать копилку",
+                    title: loc.save,
                     icon: "star.fill",
                     style: .primary(gradient: LiquidGlassTheme.Gradients.brandPrimary)
                 ) {
-                    if !goalTitle.isEmpty, let target = Double(targetString.replacingOccurrences(of: " ", with: "")) {
+                    let trimmed = goalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty, let target = Double(targetString.replacingOccurrences(of: " ", with: "")) {
                         let newGoal = FinancialGoal(
-                            title: goalTitle,
+                            title: trimmed,
                             targetAmount: target,
                             currentAmount: 0.0,
-                            currency: "KZT"
+                            currency: store.userProfile.primaryCurrency
                         )
                         store.addGoal(newGoal)
                         HapticFeedback.success()
@@ -603,7 +724,7 @@ private struct AddGoalSheet: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                
+
                 Spacer()
             }
         }

@@ -2,22 +2,38 @@
 //  DapterRootView.swift
 //  Dapter (iOS - Liquid Glass Design Language)
 //
+//  Root application shell hosting the 4-tab Liquid Glass dock, dynamic ThemeMode,
+//  scenePhase auto-lock & 5-copy auto-backup, Shake-to-Privacy, URL & AppIntents routing,
+//  Lock Screen overlay, Spotlight tutorial, and all M3/M4 hierarchical routes.
+//
 
 import SwiftUI
 
 public struct DapterRootView: View {
     @Environment(AppState.self) private var appState
     @Environment(FinanceStore.self) private var store
-    
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var securityService = SecurityService.shared
+    @State private var capturedMessageBanner: String? = nil
+
     public init() {}
-    
+
+    private var loc: LocalizedStrings {
+        AppLocalization.strings(for: appState.selectedLanguage)
+    }
+
+    private var shouldShowLockScreen: Bool {
+        securityService.isLocked || !appState.isAppUnlocked
+    }
+
     public var body: some View {
         ZStack(alignment: .bottom) {
-            // Ambient Liquid Mesh Background (glows & refracts through frosted glass)
+            // 1. Adaptive Ambient Liquid Mesh Background
             LiquidMeshBackground()
                 .ignoresSafeArea()
-            
-            // Main Content Area
+
+            // 2. Active Primary Tab Content (4 Primary Tabs)
             Group {
                 switch appState.selectedTab {
                 case .dashboard:
@@ -29,218 +45,311 @@ public struct DapterRootView: View {
                 case .budgets:
                     BudgetsAndGoalsView()
                 case .settings:
+                    // Fallback if legacy state selects .settings; primary dock uses AppRoute.settings
                     SettingsView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Leave bottom space for the floating liquid tab dock
             .safeAreaInset(edge: .bottom) {
-                Color.clear.frame(height: 72)
+                Color.clear.frame(height: 76)
             }
-            
-            // Floating Liquid Glass Tab Bar Dock
-            LiquidGlassTabBar(selectedTab: Bindable(appState).selectedTab)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 12)
+
+            // 3. Floating 4-Tab Liquid Glass Dock
+            if !shouldShowLockScreen {
+                LiquidGlassTabBar(selectedTab: Bindable(appState).selectedTab)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            // 4. AppIntents / Shortcut Capture Toast Banner
+            if let banner = capturedMessageBanner {
+                VStack {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(LiquidGlassTheme.Colors.emerald)
+                        Text(banner)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                            .lineLimit(2)
+                        Spacer()
+                        Button {
+                            withAnimation { capturedMessageBanner = nil }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .liquidGlass(cornerRadius: 18, strokeColor: LiquidGlassTheme.Colors.emerald.opacity(0.4))
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            // 5. Spotlight Tutorial Overlay
+            if appState.isShowingSpotlightTutorial && !shouldShowLockScreen {
+                SpotlightTutorialOverlay(isPresented: Bindable(appState).isShowingSpotlightTutorial)
+                    .zIndex(90)
+                    .transition(.opacity)
+            }
+
+            // 6. PIN & Biometric Lock Screen Overlay
+            if shouldShowLockScreen {
+                LockScreenOverlayView {
+                    withAnimation(LiquidGlassTheme.Motion.springDefault) {
+                        appState.isAppUnlocked = true
+                    }
+                }
+                .zIndex(100)
+                .transition(.opacity)
+            }
         }
         .sheet(isPresented: Bindable(appState).isShowingRapidAddSheet) {
             RapidTransactionSheet()
-                .presentationDetents([.fraction(0.85), .large])
+                .presentationDetents([.fraction(0.88), .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.clear)
         }
         .sheet(isPresented: Bindable(appState).isShowingStatementImportSheet) {
-            StatementImportSheet()
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(.clear)
+            RouteSheetContainer {
+                BankIntegrationView()
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
-        .preferredColorScheme(.dark) // Liquid Glass thrives on dark ambient backgrounds
+        .sheet(item: Bindable(appState).activeRoute) { route in
+            routeDestinationView(for: route)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .preferredColorScheme(appState.themeMode.colorScheme)
+        .onAppear {
+            syncStateFromStore()
+            processPendingIntentAction()
+            startShakeObserverIfActive()
+        }
+        .onChange(of: store.userProfile.themeMode) { _, newTheme in
+            if appState.themeMode != newTheme {
+                appState.themeMode = newTheme
+            }
+        }
+        .onChange(of: appState.themeMode) { _, newTheme in
+            if store.userProfile.themeMode != newTheme {
+                store.userProfile.themeMode = newTheme
+                store.saveChanges()
+            }
+        }
+        .onChange(of: appState.selectedLanguage) { _, newLang in
+            if store.userProfile.appLanguage != newLang {
+                store.userProfile.appLanguage = newLang
+                store.saveChanges()
+                store.syncWidgetSnapshot(language: newLang)
+            }
+        }
+        .onChange(of: appState.isPrivacyModeEnabled) { _, newPrivacy in
+            if store.userProfile.isPrivacyModeEnabled != newPrivacy {
+                store.userProfile.isPrivacyModeEnabled = newPrivacy
+                store.saveChanges()
+            }
+        }
+        .onChange(of: appState.pendingIntentAction) { _, _ in
+            processPendingIntentAction()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            handleScenePhaseChange(newPhase)
+        }
+        .onOpenURL { url in
+            handleIncomingURL(url)
+        }
     }
-}
 
-// MARK: - Statement Import Sheet (Placeholder/Connector)
-public struct StatementImportSheet: View {
-    @Environment(FinanceStore.self) private var store
-    @Environment(AppState.self) private var appState
-    @Environment(\.dismiss) private var dismiss
-    @State private var isImporting = false
-    @State private var importResult: String? = nil
-    
-    public init() {}
-    
-    public var body: some View {
-        ZStack {
-            LiquidGlassBackgroundCard(cornerRadius: 28)
-                .ignoresSafeArea()
-            
-            VStack(spacing: 24) {
-                // Header
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(appState.selectedLanguage == .ru ? "Импорт выписки" : (appState.selectedLanguage == .kk ? "Үзінді көшірмені импорттау" : "Import Bank Statement"))
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
-                        
-                        Text(appState.selectedLanguage == .ru ? "100% офлайн парсинг PDF и CSV файлов" : "100% offline parsing of PDF & CSV statements")
-                            .font(.system(size: 13))
-                            .foregroundColor(LiquidGlassColors.textSecondary)
-                    }
-                    Spacer()
-                    Button {
-                        HapticFeedback.light()
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 24))
-                            .foregroundColor(LiquidGlassColors.textSecondary)
-                    }
+    // MARK: - Route Resolution
+    @ViewBuilder
+    private func routeDestinationView(for route: AppRoute) -> some View {
+        switch route {
+        case .settings:
+            RouteSheetContainer { SettingsView() }
+        case .debts:
+            RouteSheetContainer { DebtsView() }
+        case .categories:
+            RouteSheetContainer { CategoriesView() }
+        case .banks:
+            RouteSheetContainer { BankIntegrationView() }
+        case .parserRules:
+            RouteSheetContainer { ParserRulesView() }
+        case .receiptScanner:
+            RouteSheetContainer { ReceiptScannerView() }
+        case .monthlyRecap:
+            RouteSheetContainer { MonthlyRecapView() }
+        case .inboxZero:
+            RouteSheetContainer { InboxZeroSwipeView() }
+        case .addTransaction:
+            RapidTransactionSheet()
+                .presentationBackground(.clear)
+        case .transactionDetail(let tx):
+            RouteSheetContainer(showsCloseButton: true) { TransactionDetailView(transaction: tx) }
+        case .editProfile:
+            RouteSheetContainer { EditProfileSheet() }
+        }
+    }
+
+    // MARK: - Lifecycle, Auto-Lock, Auto-Backup & Shake-to-Privacy
+    private func syncStateFromStore() {
+        appState.themeMode = store.userProfile.themeMode
+        appState.selectedLanguage = store.userProfile.appLanguage
+        appState.isPrivacyModeEnabled = store.userProfile.isPrivacyModeEnabled
+        securityService.autoLockTimeoutSeconds = store.userProfile.autoLockTimeoutSeconds
+        appState.isAppUnlocked = !securityService.isLocked
+    }
+
+    private func handleScenePhaseChange(_ phase: ScenePhase) {
+        switch phase {
+        case .background:
+            securityService.onAppBackgrounded()
+            securityService.stopShakeDetection()
+            store.syncWidgetSnapshot(language: appState.selectedLanguage)
+            let storeRef = store
+            Task.detached(priority: .utility) {
+                await MainActor.run {
+                    _ = storeRef.performAutoBackup()
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
-                
-                // Supported Banks Grid
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(appState.selectedLanguage == .ru ? "Поддерживаемые банки Казахстана" : "Supported Kazakhstan Banks")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(LiquidGlassColors.textSecondary)
-                        .padding(.horizontal, 20)
-                    
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            BankBadge(name: "Kaspi Bank", color: Color(hex: "#F14635"), icon: "creditcard.fill")
-                            BankBadge(name: "Freedom Bank", color: Color(hex: "#059669"), icon: "shield.fill")
-                            BankBadge(name: "Halyk Bank", color: Color(hex: "#008853"), icon: "building.columns.fill")
-                            BankBadge(name: "ForteBank", color: Color(hex: "#8B1E41"), icon: "sparkles")
-                            BankBadge(name: "BCC.KZ", color: Color(hex: "#00965E"), icon: "star.fill")
-                            BankBadge(name: "Bereke Bank", color: Color(hex: "#0A84FF"), icon: "checkmark.seal.fill")
-                        }
-                        .padding(.horizontal, 20)
-                    }
+            }
+        case .inactive:
+            securityService.stopShakeDetection()
+        case .active:
+            let didLock = securityService.onAppForegrounded()
+            if didLock || securityService.isLocked {
+                appState.isAppUnlocked = false
+            }
+            startShakeObserverIfActive()
+            store.syncWidgetSnapshot(language: appState.selectedLanguage)
+            processPendingIntentAction()
+        @unknown default:
+            break
+        }
+    }
+
+    private func startShakeObserverIfActive() {
+        securityService.startShakeDetection(
+            thresholdG: ShakeDetector.defaultThresholdG,
+            debounceMs: 700
+        ) {
+            Task { @MainActor in
+                HapticFeedback.medium()
+                withAnimation(LiquidGlassTheme.Motion.springSnappy) {
+                    AppState.shared.isPrivacyModeEnabled.toggle()
                 }
-                
-                // File Drop / Selection Area
-                VStack(spacing: 16) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .stroke(style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                            .foregroundColor(Color.white.opacity(0.2))
-                            .background(Color.white.opacity(0.04))
-                            .frame(height: 140)
-                        
-                        VStack(spacing: 10) {
-                            Image(systemName: "doc.viewfinder.fill")
-                                .font(.system(size: 40))
-                                .foregroundStyle(
-                                    LinearGradient(
-                                        colors: [LiquidGlassColors.accentCyan, LiquidGlassColors.accentIndigo],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                            
-                            Text(appState.selectedLanguage == .ru ? "Выберите PDF или CSV файл выписки" : "Select PDF or CSV bank statement")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundColor(.white)
-                            
-                            Text("Kaspi, Freedom, Halyk, BCC, Forte")
-                                .font(.system(size: 12))
-                                .foregroundColor(LiquidGlassColors.textMuted)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .onTapGesture {
-                        HapticFeedback.medium()
-                        simulateStatementImport()
-                    }
-                    
-                    if let result = importResult {
-                        HStack(spacing: 8) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(LiquidGlassColors.accentEmerald)
-                            Text(result)
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(.white)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(LiquidGlassColors.accentEmerald.opacity(0.15))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(LiquidGlassColors.accentEmerald.opacity(0.3), lineWidth: 1))
-                    }
-                }
-                
-                // iOS Push / Shortcuts Automation Tip
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "lightbulb.max.fill")
-                        .font(.system(size: 20))
-                        .foregroundColor(LiquidGlassColors.accentAmber)
-                    
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(appState.selectedLanguage == .ru ? "Автоматический учет на iOS" : "Automated capture on iOS")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.white)
-                        
-                        Text(appState.selectedLanguage == .ru ? "Настройте Apple Команду (Shortcuts) по триггеру получения SMS/Push для мгновенной передачи в Dapter." : "Set up Apple Shortcuts triggered by bank SMS/push notifications for instant entry into Dapter.")
-                            .font(.system(size: 12))
-                            .foregroundColor(LiquidGlassColors.textSecondary)
-                    }
-                }
-                .padding(16)
-                .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.white.opacity(0.1), lineWidth: 1)
-                )
-                .padding(.horizontal, 20)
-                
-                Spacer()
             }
         }
     }
-    
-    private func simulateStatementImport() {
-        isImporting = true
-        HapticFeedback.success()
-        
-        let sampleKaspiStatement = """
-        Выписка по Kaspi Gold за период 01.09.2026 - 30.09.2026
-        Номер счета: KZ24458A000012345678
-        02.09.2026 14:20; Покупка; Magnum Supermarket; -14500.00 KZT; Баланс: 485500.00 KZT; *4821
-        05.09.2026 09:15; Покупка; Yandex Go; -2400.00 KZT; Баланс: 483100.00 KZT; *4821
-        10.09.2026 19:40; Покупка; Coffee Boom; -3200.00 KZT; Баланс: 479900.00 KZT; *4821
-        15.09.2026 11:00; Зачисление зарплаты; ТОО "Tech Innovations"; +750000.00 KZT; Баланс: 1229900.00 KZT; *4821
-        """
-        
-        let parsedCount = store.importStatement(text: sampleKaspiStatement)
-        importResult = appState.selectedLanguage == .ru ? "Успешно распознано и добавлено операций: \(parsedCount)" : "Successfully parsed & added \(parsedCount) transactions"
-        isImporting = false
+
+    // MARK: - AppIntents & URL Deep Links
+    private func processPendingIntentAction() {
+        guard let action = appState.pendingIntentAction else { return }
+        switch action {
+        case .quickAdd:
+            // RapidTransactionSheet consumes pendingIntentAction for prefilling amount/title
+            appState.isShowingRapidAddSheet = true
+        case .captureMessage(let text, let bankHint):
+            appState.pendingIntentAction = nil
+            if let tx = store.ingestNotificationMessage(text, source: .sms, bankHint: bankHint, language: appState.selectedLanguage) {
+                HapticFeedback.success()
+                let formatted = CurrencyService.shared.format(amount: tx.amount, currency: tx.currency)
+                withAnimation(LiquidGlassTheme.Motion.springDefault) {
+                    capturedMessageBanner = "\(tx.title) • \(formatted)"
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+                    withAnimation {
+                        capturedMessageBanner = nil
+                    }
+                }
+            } else {
+                appState.openRoute(.parserRules)
+            }
+        }
+    }
+
+    private func handleIncomingURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "dapter" else { return }
+        let host = (url.host ?? "").lowercased()
+        let path = url.path.lowercased()
+        let target = host.isEmpty ? path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) : host
+
+        switch target {
+        case "quick-add", "add", "add-transaction":
+            if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let items = comps.queryItems {
+                let amountVal = items.first(where: { $0.name == "amount" })?.value.flatMap { Double($0) }
+                let titleVal = items.first(where: { $0.name == "title" })?.value
+                if amountVal != nil || titleVal != nil {
+                    appState.pendingIntentAction = .quickAdd(amount: amountVal, title: titleVal)
+                }
+            }
+            appState.isShowingRapidAddSheet = true
+        case "transactions":
+            appState.selectedTab = .transactions
+        case "analytics":
+            appState.selectedTab = .analytics
+        case "budgets", "goals":
+            appState.selectedTab = .budgets
+        case "debts":
+            appState.openRoute(.debts)
+        case "categories":
+            appState.openRoute(.categories)
+        case "banks", "import":
+            appState.openRoute(.banks)
+        case "rules", "parser-rules":
+            appState.openRoute(.parserRules)
+        case "scanner", "receipt-scanner":
+            appState.openRoute(.receiptScanner)
+        case "recap", "monthly-recap":
+            appState.openRoute(.monthlyRecap)
+        case "inbox", "inbox-zero":
+            appState.openRoute(.inboxZero)
+        case "settings":
+            appState.openRoute(.settings)
+        default:
+            appState.selectedTab = .dashboard
+        }
     }
 }
 
-public struct BankBadge: View {
-    let name: String
-    let color: Color
-    let icon: String
-    
-    public var body: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(color)
-                .frame(width: 10, height: 10)
-            
-            Text(name)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(.white)
+// MARK: - Sheet Route Navigation Container
+private struct RouteSheetContainer<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let showsCloseButton: Bool
+    @ViewBuilder let content: () -> Content
+
+    init(showsCloseButton: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.showsCloseButton = showsCloseButton
+        self.content = content
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                LiquidMeshBackground()
+                    .ignoresSafeArea()
+                content()
+            }
+            .toolbar {
+                if showsCloseButton {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button {
+                            HapticFeedback.light()
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 22))
+                                .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                        }
+                    }
+                }
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color.white.opacity(0.07))
-        .clipShape(Capsule())
-        .overlay(
-            Capsule()
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        )
     }
 }

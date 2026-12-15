@@ -2,11 +2,16 @@
 //  LiquidGlassTabBar.swift
 //  Dapter (iOS - Liquid Glass Design Language)
 //
-//  Floating liquid glass dock navigation bar featuring ultra-thin frosted blur,
-//  a matched-geometry glowing active tab indicator, spring physics, and tactile haptics.
+//  Floating 4-tab Liquid Glass dock navigation bar (Dashboard, Transactions, Analytics, Budgets)
+//  with localized titles, showNavLabels support, and shared top header profile/settings bar.
 //
 
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Dapter Tab Items
 public typealias DapterTab = AppTab
@@ -17,21 +22,28 @@ extension AppTab {
     }
 }
 
-
-// MARK: - Floating Liquid Glass Tab Bar
+// MARK: - Floating 4-Tab Liquid Glass Tab Bar
 public struct LiquidGlassTabBar: View {
+    @Environment(AppState.self) private var appState
+    @Environment(FinanceStore.self) private var store
+
     @Binding public var selectedTab: DapterTab
     @Namespace private var tabNamespace
-    
+
     public init(selectedTab: Binding<DapterTab>) {
         self._selectedTab = selectedTab
     }
-    
+
+    private var showLabels: Bool {
+        store.userProfile.showNavLabels
+    }
+
     public var body: some View {
         HStack(spacing: 4) {
-            ForEach(DapterTab.allCases) { tab in
+            ForEach(AppTab.primaryTabs) { tab in
                 let isSelected = selectedTab == tab
-                
+                let tabTitle = appState.localizedTabTitle(tab)
+
                 Button(action: {
                     if selectedTab != tab {
                         HapticFeedback.selection()
@@ -40,28 +52,30 @@ public struct LiquidGlassTabBar: View {
                         }
                     }
                 }) {
-                    VStack(spacing: 4) {
+                    VStack(spacing: showLabels ? 4 : 0) {
                         Image(systemName: tab.iconName)
-                            .font(.system(size: isSelected ? 18 : 17, weight: isSelected ? .semibold : .medium))
+                            .font(.system(size: showLabels ? (isSelected ? 18 : 17) : 20, weight: isSelected ? .semibold : .medium))
                             .symbolRenderingMode(.hierarchical)
-                        
-                        Text(tab.title)
-                            .font(.system(size: 10, weight: isSelected ? .semibold : .regular, design: .rounded))
-                            .lineLimit(1)
+
+                        if showLabels {
+                            Text(tabTitle)
+                                .font(.system(size: 10, weight: isSelected ? .semibold : .regular, design: .rounded))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
                     }
                     .foregroundStyle(isSelected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 52) // Ensures touch target >= 44pt
+                    .frame(height: 52)
                     .contentShape(Rectangle())
                     .background {
                         if isSelected {
-                            // Sliding glowing liquid capsule indicator
                             Capsule()
                                 .fill(
                                     LinearGradient(
                                         colors: [
-                                            LiquidGlassTheme.Colors.indigo.opacity(0.85),
-                                            LiquidGlassTheme.Colors.cyan.opacity(0.85)
+                                            LiquidGlassTheme.Colors.indigo.opacity(0.90),
+                                            LiquidGlassTheme.Colors.cyan.opacity(0.90)
                                         ],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
@@ -82,19 +96,18 @@ public struct LiquidGlassTabBar: View {
                                             lineWidth: 1.0
                                         )
                                 )
-                                .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.40), radius: 10, x: 0, y: 3)
+                                .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.35), radius: 10, x: 0, y: 3)
                                 .matchedGeometryEffect(id: "activeTabIndicator", in: tabNamespace)
                         }
                     }
                 }
                 .buttonStyle(PlainButtonStyle())
-                .accessibilityLabel(Text(tab.title))
+                .accessibilityLabel(Text(tabTitle))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        // Outer floating dock pill container
         .background {
             Capsule()
                 .fill(.ultraThinMaterial)
@@ -112,19 +125,173 @@ public struct LiquidGlassTabBar: View {
                 .strokeBorder(LiquidGlassTheme.Gradients.specularBorder, lineWidth: 1.0)
         )
         .clipShape(Capsule())
-        .shadow(color: Color.black.opacity(0.38), radius: 24, x: 0, y: 12)
-        .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 3)
+        .shadow(color: LiquidGlassTheme.Colors.shadowColor, radius: 20, x: 0, y: 10)
+        .shadow(color: LiquidGlassTheme.Colors.shadowColor.opacity(0.5), radius: 5, x: 0, y: 2)
         .padding(.horizontal, 20)
-        .padding(.bottom, 8)
+        .padding(.bottom, 10)
+    }
+}
+
+// MARK: - Shared Header Profile Avatar & Settings Controls
+public struct DapterHeaderUtilityButtons: View {
+    @Environment(AppState.self) private var appState
+    @Environment(FinanceStore.self) private var store
+
+    public init() {}
+
+    private var loc: LocalizedStrings {
+        AppLocalization.strings(for: appState.selectedLanguage)
+    }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            // Privacy Mode Toggle
+            Button {
+                HapticFeedback.light()
+                withAnimation(LiquidGlassTheme.Motion.springSnappy) {
+                    appState.isPrivacyModeEnabled.toggle()
+                }
+            } label: {
+                Image(systemName: appState.isPrivacyModeEnabled ? "eye.slash.fill" : "eye.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(appState.isPrivacyModeEnabled ? LiquidGlassTheme.Colors.amber : LiquidGlassTheme.Colors.textSecondary)
+                    .frame(width: 36, height: 36)
+                    .background(LiquidGlassTheme.Colors.glassFillSubtle)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8))
+            }
+            .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
+            .accessibilityLabel(Text(loc.privacyModeTitle))
+
+            // Settings Gear Button
+            Button {
+                HapticFeedback.light()
+                appState.openRoute(.settings)
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                    .frame(width: 36, height: 36)
+                    .background(LiquidGlassTheme.Colors.glassFillSubtle)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8))
+            }
+            .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
+            .accessibilityLabel(Text(loc.navSettings))
+
+            // Profile Avatar Button -> EditProfileSheet
+            Button {
+                HapticFeedback.light()
+                appState.openRoute(.editProfile)
+            } label: {
+                DapterProfileAvatarView(size: 36)
+            }
+            .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
+            .accessibilityLabel(Text(loc.editProfileTitle))
+        }
+    }
+}
+
+public struct AvatarPresetOption: Identifiable {
+    public let id: String
+    public let icon: String?
+    public let colors: [Color]
+
+    public init(id: String, icon: String?, colors: [Color]) {
+        self.id = id
+        self.icon = icon
+        self.colors = colors
+    }
+}
+
+public struct DapterProfileAvatarView: View {
+    @Environment(FinanceStore.self) private var store
+    public let size: CGFloat
+
+    public static let presets: [AvatarPresetOption] = [
+        AvatarPresetOption(id: "kz_monogram", icon: nil, colors: [LiquidGlassTheme.Colors.indigo, LiquidGlassTheme.Colors.cyan]),
+        AvatarPresetOption(id: "emerald_crest", icon: "leaf.fill", colors: [LiquidGlassTheme.Colors.emerald, LiquidGlassTheme.Colors.cyan]),
+        AvatarPresetOption(id: "amber_sun", icon: "sun.max.fill", colors: [LiquidGlassTheme.Colors.amber, LiquidGlassTheme.Colors.crimson]),
+        AvatarPresetOption(id: "purple_star", icon: "sparkles", colors: [LiquidGlassTheme.Colors.purple, LiquidGlassTheme.Colors.indigo]),
+        AvatarPresetOption(id: "shield_vault", icon: "shield.fill", colors: [LiquidGlassTheme.Colors.cyan, LiquidGlassTheme.Colors.emerald]),
+        AvatarPresetOption(id: "crown_gold", icon: "crown.fill", colors: [Color(hex: "#F59E0B"), Color(hex: "#B45309")])
+    ]
+
+    public static func preset(for id: String) -> AvatarPresetOption {
+        presets.first(where: { $0.id == id }) ?? presets[0]
+    }
+
+    public init(size: CGFloat = 40) {
+        self.size = size
+    }
+
+    private var initials: String {
+        let parts = store.userProfile.name.split(separator: " ")
+        if parts.count >= 2 {
+            return "\(parts[0].prefix(1))\(parts[1].prefix(1))".uppercased()
+        }
+        return String(store.userProfile.name.prefix(2)).uppercased()
+    }
+
+    private var activePreset: AvatarPresetOption {
+        Self.preset(for: store.userProfile.avatarPreset)
+    }
+
+    public var body: some View {
+        ZStack {
+            if let fileName = store.userProfile.avatarPhotoFileName,
+               let image = loadAvatarImage(fileName: fileName) {
+                image
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+            } else {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: activePreset.colors,
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: size, height: size)
+
+                if let icon = activePreset.icon {
+                    Image(systemName: icon)
+                        .font(.system(size: size * 0.44, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                } else {
+                    Text(initials.isEmpty ? "D" : initials)
+                        .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.white)
+                }
+            }
+        }
+        .overlay(Circle().strokeBorder(LiquidGlassTheme.Colors.specularHighlightPrimary.opacity(0.6), lineWidth: 1.0))
+        .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.28), radius: 6, x: 0, y: 2)
+    }
+
+    private func loadAvatarImage(fileName: String) -> Image? {
+        let url = store.getDocumentsDirectory().appendingPathComponent(fileName)
+        #if canImport(UIKit)
+        if let uiImage = UIImage(contentsOfFile: url.path) {
+            return Image(uiImage: uiImage)
+        }
+        #elseif canImport(AppKit)
+        if let nsImage = NSImage(contentsOf: url) {
+            return Image(nsImage: nsImage)
+        }
+        #endif
+        return nil
     }
 }
 
 // MARK: - Liquid Glass Tab View Container
-/// Hosts screen content with the floating LiquidGlassTabBar overlaid above the safe area.
 public struct LiquidGlassTabView<Content: View>: View {
     @Binding public var selectedTab: DapterTab
     @ViewBuilder public let content: () -> Content
-    
+
     public init(
         selectedTab: Binding<DapterTab>,
         @ViewBuilder content: @escaping () -> Content
@@ -132,12 +299,12 @@ public struct LiquidGlassTabView<Content: View>: View {
         self._selectedTab = selectedTab
         self.content = content
     }
-    
+
     public var body: some View {
         ZStack(alignment: .bottom) {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            
+
             LiquidGlassTabBar(selectedTab: $selectedTab)
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)

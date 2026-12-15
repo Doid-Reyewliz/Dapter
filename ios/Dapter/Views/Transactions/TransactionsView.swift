@@ -2,9 +2,9 @@
 //  TransactionsView.swift
 //  Dapter (iOS - Liquid Glass Design Language)
 //
-//  Full Transactions ledger with real-time glass search capsule,
-//  multi-criteria filter chips (Type, Bank, Date range), grouped date sections,
-//  swipe-to-delete with balance restoration, and rapid transaction sheet launch.
+//  Full Transactions ledger with search, filters, InternalTransferMatcher & SplitRefundMatcher
+//  banners, TransactionGroup parent/child rows, multi-select Batch Edit & Group actions,
+//  TransactionDetailView routing, and tombstone deletion.
 //
 
 import SwiftUI
@@ -12,55 +12,112 @@ import SwiftUI
 public struct TransactionsView: View {
     @Environment(FinanceStore.self) private var store
     @Environment(AppState.self) private var appState
-    
+
     // Search & Filter States
     @State private var searchText: String = ""
     @State private var selectedTypeFilter: TransactionType? = nil
     @State private var selectedBankFilter: String? = nil
     @State private var selectedDateRange: DateRangeFilter = .allTime
-    
-    // Action sheet states
+
+    // Multi-Select & Batch Mode
+    @State private var isSelectionMode: Bool = false
+    @State private var selectedIds: Set<UUID> = []
+    @State private var showingBatchEditSheet: Bool = false
+
+    // Delete Confirmation
     @State private var transactionToDelete: Transaction? = nil
     @State private var isShowingDeleteConfirmation: Bool = false
-    
+
     public init() {}
-    
+
     private var loc: LocalizedStrings {
         AppLocalization.strings(for: appState.selectedLanguage)
     }
-    
+
+    private var primaryCurrency: String {
+        store.userProfile.primaryCurrency.isEmpty ? "KZT" : store.userProfile.primaryCurrency
+    }
+
+    private var isHidden: Bool {
+        appState.isPrivacyModeEnabled
+    }
+
+    private var hasActiveFilters: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+        selectedTypeFilter != nil ||
+        selectedBankFilter != nil ||
+        selectedDateRange != .allTime
+    }
+
+    private var childrenMap: [UUID: [Transaction]] {
+        TransactionGroup.groupedChildrenMap(from: store.transactions)
+    }
+
+    private var transferPairs: [InternalTransferPair] {
+        InternalTransferMatcher.findTransferPairs(transactions: store.transactions)
+    }
+
+    private var splitRefundCandidates: [SplitRefundCandidate] {
+        SplitRefundMatcher.findCandidates(transactions: store.transactions)
+    }
+
     public var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 18) {
-                // 1. Screen Header
-                screenHeader
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                
-                // 2. Glass Search Bar Capsule
-                searchBarCapsule
-                    .padding(.horizontal, 20)
-                
-                // 3. Multi-Criteria Filter Chips Row
-                filterChipsRow
-                
-                // 4. Summary Bar (Total Count & Net Sum)
-                summaryMetricsBar
-                    .padding(.horizontal, 20)
-                
-                // 5. Grouped Transaction List
-                if filteredTransactions.isEmpty {
-                    emptyStateView
+        ZStack(alignment: .bottom) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 16) {
+                    // 1. Screen Header
+                    screenHeader
                         .padding(.horizontal, 20)
-                        .padding(.top, 40)
-                } else {
-                    groupedTransactionSections
+                        .padding(.top, 12)
+
+                    // 2. Smart Match Banners (Internal Transfers & Split Refunds)
+                    if !transferPairs.isEmpty || !splitRefundCandidates.isEmpty {
+                        smartMatchBanners
+                            .padding(.horizontal, 20)
+                    }
+
+                    // 3. Glass Search Bar Capsule
+                    searchBarCapsule
                         .padding(.horizontal, 20)
+
+                    // 4. Multi-Criteria Filter Chips Row
+                    filterChipsRow
+
+                    // 5. Summary Bar
+                    summaryMetricsBar
+                        .padding(.horizontal, 20)
+
+                    // 6. Grouped Transaction List or Honest Empty State
+                    if filteredTransactions.isEmpty {
+                        emptyStateView
+                            .padding(.horizontal, 20)
+                            .padding(.top, 28)
+                    } else {
+                        groupedTransactionSections
+                            .padding(.horizontal, 20)
+                    }
+
+                    Spacer().frame(height: isSelectionMode && !selectedIds.isEmpty ? 150 : 84)
                 }
-                
-                // Bottom spacing for tab bar dock
-                Spacer().frame(height: 80)
             }
+
+            // Floating Batch Action Bar
+            if isSelectionMode && !selectedIds.isEmpty {
+                batchActionBar
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 82)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .sheet(isPresented: $showingBatchEditSheet) {
+            BatchEditSheet(transactionIds: Array(selectedIds)) {
+                withAnimation(LiquidGlassTheme.Motion.springDefault) {
+                    selectedIds.removeAll()
+                    isSelectionMode = false
+                }
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         .confirmationDialog(
             loc.confirmDeleteTitle,
@@ -70,7 +127,7 @@ public struct TransactionsView: View {
             Button(loc.delete, role: .destructive) {
                 if let tx = transactionToDelete {
                     HapticFeedback.heavy()
-                    store.deleteTransaction(id: tx.id)
+                    store.deleteTransactionWithTombstone(id: tx.id)
                 }
             }
             Button(loc.cancel, role: .cancel) {}
@@ -78,62 +135,159 @@ public struct TransactionsView: View {
             Text(loc.confirmDeleteMessage)
         }
     }
-    
+
     // MARK: - 1. Screen Header
     private var screenHeader: some View {
-        HStack {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(loc.navTransactions)
                     .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color.white)
-                
+                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+
                 Text("\(filteredTransactions.count) \(loc.totalTxCount)")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
             }
-            
+
             Spacer()
-            
-            // Add Transaction Button
-            Button(action: {
-                HapticFeedback.light()
-                appState.isShowingRapidAddSheet = true
-            }) {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .padding(12)
-                    .background(
-                        LinearGradient(
-                            colors: [LiquidGlassTheme.Colors.indigo, LiquidGlassTheme.Colors.cyan],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+
+            // Multi-Select Toggle
+            Button {
+                HapticFeedback.selection()
+                withAnimation(LiquidGlassTheme.Motion.springSnappy) {
+                    isSelectionMode.toggle()
+                    if !isSelectionMode {
+                        selectedIds.removeAll()
+                    }
+                }
+            } label: {
+                Image(systemName: isSelectionMode ? "checkmark.circle.fill" : "checklist")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isSelectionMode ? LiquidGlassTheme.Colors.cyan : LiquidGlassTheme.Colors.textPrimary)
+                    .frame(width: 36, height: 36)
+                    .background(isSelectionMode ? LiquidGlassTheme.Colors.cyan.opacity(0.16) : LiquidGlassTheme.Colors.glassFillSubtle)
                     .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 1.0))
-                    .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.40), radius: 8, x: 0, y: 3)
+                    .overlay(Circle().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8))
             }
             .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
+
+            // Add Transaction Button
+            Button {
+                HapticFeedback.light()
+                appState.isShowingRapidAddSheet = true
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 36, height: 36)
+                    .background(LiquidGlassTheme.Gradients.brandPrimary)
+                    .clipShape(Circle())
+                    .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.35), radius: 6, x: 0, y: 2)
+            }
+            .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
+
+            DapterHeaderUtilityButtons()
         }
     }
-    
-    // MARK: - 2. Search Bar Capsule
+
+    // MARK: - 2. Smart Match Banners
+    private var smartMatchBanners: some View {
+        VStack(spacing: 10) {
+            if let pair = transferPairs.first {
+                let formatted = CurrencyService.shared.format(amount: pair.expenseTransaction.amount, currency: pair.expenseTransaction.currency, maximumFractionDigits: 0)
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.left.arrow.right.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(LiquidGlassTheme.Colors.cyan)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(internalTransferMatchTitle)
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                        Text("\(pair.expenseTransaction.bankSource) → \(pair.incomeTransaction.bankSource) • \(formatted)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        HapticFeedback.success()
+                        withAnimation(LiquidGlassTheme.Motion.springDefault) {
+                            store.applyInternalTransferPair(pair)
+                        }
+                    } label: {
+                        Text(mergeLabel)
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(LiquidGlassTheme.Colors.cyan)
+                            .clipShape(Capsule())
+                    }
+                }
+                .padding(12)
+                .liquidGlass(cornerRadius: 16, strokeColor: LiquidGlassTheme.Colors.cyan.opacity(0.35))
+            }
+
+            if let candidate = splitRefundCandidates.first {
+                let refundFmt = CurrencyService.shared.format(amount: candidate.totalRefund, currency: candidate.parentExpense.currency, maximumFractionDigits: 0)
+                let netFmt = CurrencyService.shared.format(amount: candidate.adjustedExpenseAmount, currency: candidate.parentExpense.currency, maximumFractionDigits: 0)
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.triangle.merge")
+                        .font(.system(size: 20))
+                        .foregroundStyle(LiquidGlassTheme.Colors.emerald)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(splitRefundMatchTitle)
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                        Text("\(candidate.parentExpense.title) (-\(refundFmt) → \(netFmt))")
+                            .font(.system(size: 12))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        HapticFeedback.success()
+                        withAnimation(LiquidGlassTheme.Motion.springDefault) {
+                            store.applySplitRefundCandidate(candidate)
+                        }
+                    } label: {
+                        Text(loc.groupTransactions)
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(LiquidGlassTheme.Colors.emerald)
+                            .clipShape(Capsule())
+                    }
+                }
+                .padding(12)
+                .liquidGlass(cornerRadius: 16, strokeColor: LiquidGlassTheme.Colors.emerald.opacity(0.35))
+            }
+        }
+    }
+
+    // MARK: - 3. Search Bar Capsule
     private var searchBarCapsule: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(LiquidGlassTheme.Colors.cyan)
-            
+
             TextField(loc.searchPlaceholder, text: $searchText)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Color.white)
+                .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                 .tint(LiquidGlassTheme.Colors.cyan)
-            
+
             if !searchText.isEmpty {
-                Button(action: {
+                Button {
                     searchText = ""
-                }) {
+                } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(LiquidGlassTheme.Colors.textTertiary)
@@ -142,20 +296,13 @@ public struct TransactionsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background {
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay(Capsule().fill(Color.white.opacity(0.06)))
-        }
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
-        .clipShape(Capsule())
+        .liquidGlass(cornerRadius: LiquidGlassTheme.Radii.pill)
     }
-    
-    // MARK: - 3. Filter Chips
+
+    // MARK: - 4. Filter Chips
     private var filterChipsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                // "All" filter chip
                 LiquidGlassPill(
                     title: loc.filterAll,
                     isSelected: selectedTypeFilter == nil && selectedBankFilter == nil,
@@ -167,8 +314,7 @@ public struct TransactionsView: View {
                         selectedBankFilter = nil
                     }
                 }
-                
-                // Expense filter
+
                 LiquidGlassPill(
                     title: loc.expense,
                     icon: "arrow.up.right",
@@ -180,8 +326,7 @@ public struct TransactionsView: View {
                         selectedTypeFilter = selectedTypeFilter == .expense ? nil : .expense
                     }
                 }
-                
-                // Income filter
+
                 LiquidGlassPill(
                     title: loc.income,
                     icon: "arrow.down.left",
@@ -193,15 +338,24 @@ public struct TransactionsView: View {
                         selectedTypeFilter = selectedTypeFilter == .income ? nil : .income
                     }
                 }
-                
-                // Banks Filters
+
+                LiquidGlassPill(
+                    title: loc.transfer,
+                    icon: "arrow.left.arrow.right",
+                    isSelected: selectedTypeFilter == .transfer,
+                    accentColor: LiquidGlassTheme.Colors.indigo
+                ) {
+                    HapticFeedback.selection()
+                    withAnimation(LiquidGlassTheme.Motion.springSnappy) {
+                        selectedTypeFilter = selectedTypeFilter == .transfer ? nil : .transfer
+                    }
+                }
+
                 ForEach(["Kaspi Bank", "Freedom Bank", "Halyk Bank", "Bank CenterCredit"], id: \.self) { bank in
                     let shortName = bank.replacingOccurrences(of: " Bank", with: "").replacingOccurrences(of: "Bank CenterCredit", with: "BCC")
-                    let isSelected = selectedBankFilter == bank
-                    
                     LiquidGlassPill(
                         title: shortName,
-                        isSelected: isSelected,
+                        isSelected: selectedBankFilter == bank,
                         accentColor: LiquidGlassTheme.Colors.indigo
                     ) {
                         HapticFeedback.selection()
@@ -214,29 +368,28 @@ public struct TransactionsView: View {
             .padding(.horizontal, 20)
         }
     }
-    
-    // MARK: - 4. Summary Metrics Bar
+
+    // MARK: - 5. Summary Metrics Bar
     private var summaryMetricsBar: some View {
         HStack {
             HStack(spacing: 6) {
-                Text(appState.selectedLanguage == .ru ? "Итого по фильтру:" : "Filtered Total:")
+                Text(filteredTotalTitle)
                     .font(.system(size: 13, weight: .regular))
                     .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                
-                Text(formattedFilteredTotal)
+
+                Text(isHidden ? "••••" : formattedFilteredTotal)
                     .font(.system(size: 14, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(filteredTotalColor)
             }
-            
+
             Spacer()
-            
-            // Date range filter menu
+
             Menu {
                 ForEach(DateRangeFilter.allCases) { range in
-                    Button(action: {
+                    Button {
                         selectedDateRange = range
-                    }) {
+                    } label: {
                         HStack {
                             Text(rangeTitle(for: range))
                             if selectedDateRange == range {
@@ -255,115 +408,220 @@ public struct TransactionsView: View {
                 .foregroundStyle(LiquidGlassTheme.Colors.cyan)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color.white.opacity(0.06))
+                .background(LiquidGlassTheme.Colors.glassFillSubtle)
                 .clipShape(Capsule())
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Color.white.opacity(0.03))
+        .background(LiquidGlassTheme.Colors.glassFillSubtle)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
-    
-    // MARK: - 5. Grouped Transaction Sections
+
+    // MARK: - 6. Grouped Transaction Sections
     private var groupedTransactionSections: some View {
-        LazyVStack(spacing: 18) {
+        let cMap = childrenMap
+        return LazyVStack(spacing: 18) {
             ForEach(groupedDates, id: \.self) { dateGroupKey in
                 let transactionsInGroup = groupedTransactionsDict[dateGroupKey] ?? []
-                
+
                 VStack(alignment: .leading, spacing: 10) {
-                    // Date Section Header
                     HStack {
                         Text(dateGroupKey)
                             .font(.system(size: 13, weight: .bold, design: .rounded))
                             .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                             .textCase(.uppercase)
                             .tracking(0.5)
-                        
+
                         Spacer()
-                        
+
                         let daySum = transactionsInGroup.reduce(0.0) { sum, tx in
-                            tx.type == .expense ? sum - tx.amount : sum + tx.amount
+                            let net = TransactionGroup.calculateNetAmount(parent: tx, children: cMap[tx.id] ?? [])
+                            let converted = CurrencyService.shared.convert(amount: net, from: tx.currency, to: primaryCurrency)
+                            return tx.type == .expense ? sum - converted : (tx.type == .income ? sum + converted : sum)
                         }
-                        Text(CurrencyService.shared.format(amount: daySum, currency: "KZT", showSign: true))
+                        Text(isHidden ? "••••" : CurrencyService.shared.format(amount: daySum, currency: primaryCurrency, showSign: true, maximumFractionDigits: 0))
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(daySum >= 0 ? LiquidGlassTheme.Colors.emerald : LiquidGlassTheme.Colors.textSecondary)
                     }
                     .padding(.horizontal, 4)
-                    
-                    // Transaction Rows with Swipe Actions
+
                     VStack(spacing: 8) {
                         ForEach(transactionsInGroup) { tx in
-                            TransactionRowView(transaction: tx)
-                                .contextMenu {
-                                    Button(role: .destructive) {
-                                        transactionToDelete = tx
-                                        isShowingDeleteConfirmation = true
-                                    } label: {
-                                        Label(loc.delete, systemImage: "trash")
+                            let children = cMap[tx.id] ?? []
+                            TransactionRowView(
+                                transaction: tx,
+                                children: children,
+                                isBalanceHidden: isHidden,
+                                isSelectionMode: isSelectionMode,
+                                isSelected: selectedIds.contains(tx.id)
+                            ) {
+                                if isSelectionMode {
+                                    HapticFeedback.selection()
+                                    if selectedIds.contains(tx.id) {
+                                        selectedIds.remove(tx.id)
+                                    } else {
+                                        selectedIds.insert(tx.id)
                                     }
+                                } else {
+                                    appState.openRoute(.transactionDetail(tx))
                                 }
+                            }
+                            .contextMenu {
+                                Button {
+                                    appState.openRoute(.transactionDetail(tx))
+                                } label: {
+                                    Label(loc.transactionDetails, systemImage: "info.circle")
+                                }
+
+                                Button {
+                                    isSelectionMode = true
+                                    selectedIds.insert(tx.id)
+                                } label: {
+                                    Label(loc.batchEdit, systemImage: "checklist")
+                                }
+
+                                Button(role: .destructive) {
+                                    transactionToDelete = tx
+                                    isShowingDeleteConfirmation = true
+                                } label: {
+                                    Label(loc.delete, systemImage: "trash")
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
-    
-    // MARK: - Empty State View
+
+    // MARK: - Batch Action Bar
+    private var batchActionBar: some View {
+        HStack(spacing: 10) {
+            Text("\(loc.selectedCountLabel): \(selectedIds.count)")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+
+            Spacer()
+
+            if selectedIds.count >= 2 {
+                Button {
+                    let ordered = filteredTransactions.filter { selectedIds.contains($0.id) }
+                    if let parent = ordered.first {
+                        let childIds = ordered.dropFirst().map { $0.id }
+                        store.addTransactionsToGroup(parentId: parent.id, childIds: childIds)
+                        HapticFeedback.success()
+                        withAnimation {
+                            selectedIds.removeAll()
+                            isSelectionMode = false
+                        }
+                    }
+                } label: {
+                    Text(loc.groupTransactions)
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(LiquidGlassTheme.Colors.purple)
+                        .clipShape(Capsule())
+                }
+            }
+
+            Button {
+                showingBatchEditSheet = true
+            } label: {
+                Text(loc.batchEdit)
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(LiquidGlassTheme.Gradients.brandPrimary)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .liquidGlass(cornerRadius: 22, strokeColor: LiquidGlassTheme.Colors.cyan.opacity(0.45))
+    }
+
+    // MARK: - Honest Empty State View
     private var emptyStateView: some View {
         VStack(spacing: 16) {
             ZStack {
                 Circle()
-                    .fill(Color.white.opacity(0.04))
-                    .frame(width: 80, height: 80)
-                
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 36))
+                    .fill(LiquidGlassTheme.Colors.glassFillSubtle)
+                    .frame(width: 76, height: 76)
+
+                Image(systemName: hasActiveFilters ? "magnifyingglass" : "tray.fill")
+                    .font(.system(size: 32))
                     .foregroundStyle(LiquidGlassTheme.Colors.textTertiary)
             }
-            
+
             Text(loc.noTransactionsFound)
                 .font(.system(size: 17, weight: .semibold, design: .rounded))
                 .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
-            
-            Text(appState.selectedLanguage == .ru ? "Попробуйте изменить параметры поиска или фильтров" : "Try changing search terms or filter filters")
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                .multilineTextAlignment(.center)
+
+            if hasActiveFilters {
+                Button {
+                    HapticFeedback.light()
+                    withAnimation {
+                        searchText = ""
+                        selectedTypeFilter = nil
+                        selectedBankFilter = nil
+                        selectedDateRange = .allTime
+                    }
+                } label: {
+                    Text(resetFiltersLabel)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(LiquidGlassTheme.Colors.cyan)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .liquidGlassPill(strokeColor: LiquidGlassTheme.Colors.cyan.opacity(0.35), isInteractive: true)
+                }
+            } else {
+                LiquidGlassButton(
+                    title: loc.addTransaction,
+                    icon: "plus",
+                    style: .primary(),
+                    isFullWidth: false
+                ) {
+                    appState.isShowingRapidAddSheet = true
+                }
+            }
         }
-        .padding(.vertical, 40)
+        .padding(.vertical, 36)
+        .padding(.horizontal, 20)
         .frame(maxWidth: .infinity)
         .liquidGlass(cornerRadius: 24)
     }
-    
+
     // MARK: - Computed Filtering & Grouping
-    
+
     private var filteredTransactions: [Transaction] {
         store.transactions.filter { tx in
-            // Search text
+            // Only show top-level transactions (grouped children live under parent)
+            guard tx.splitParentId == nil else { return false }
+
             if !searchText.isEmpty {
                 let term = searchText.lowercased()
                 let matchesTitle = tx.title.lowercased().contains(term)
                 let matchesNote = tx.note.lowercased().contains(term)
                 let matchesBank = tx.bankSource.lowercased().contains(term)
-                if !matchesTitle && !matchesNote && !matchesBank {
+                let matchesTag = tx.tags.contains(where: { $0.lowercased().contains(term) })
+                if !matchesTitle && !matchesNote && !matchesBank && !matchesTag {
                     return false
                 }
             }
-            
-            // Type filter
+
             if let typeFilter = selectedTypeFilter, tx.type != typeFilter {
                 return false
             }
-            
-            // Bank filter
+
             if let bankFilter = selectedBankFilter, !tx.bankSource.localizedCaseInsensitiveContains(bankFilter) {
                 return false
             }
-            
-            // Date Range
+
             let calendar = Calendar.current
             let now = Date()
             switch selectedDateRange {
@@ -376,17 +634,17 @@ public struct TransactionsView: View {
             case .thisMonth:
                 if !calendar.isDate(tx.date, equalTo: now, toGranularity: .month) { return false }
             }
-            
+
             return true
         }
     }
-    
+
     private var groupedTransactionsDict: [String: [Transaction]] {
         Dictionary(grouping: filteredTransactions) { tx in
             formatDateGroupHeader(tx.date)
         }
     }
-    
+
     private var groupedDates: [String] {
         var orderedKeys: [String] = []
         for tx in filteredTransactions {
@@ -397,7 +655,7 @@ public struct TransactionsView: View {
         }
         return orderedKeys
     }
-    
+
     private func formatDateGroupHeader(_ date: Date) -> String {
         let calendar = Calendar.current
         if calendar.isDateInToday(date) {
@@ -406,30 +664,29 @@ public struct TransactionsView: View {
             return loc.yesterday
         } else {
             let formatter = DateFormatter()
-            switch appState.selectedLanguage {
-            case .ru: formatter.locale = Locale(identifier: "ru_RU")
-            case .kk: formatter.locale = Locale(identifier: "kk_KZ")
-            case .en: formatter.locale = Locale(identifier: "en_US")
-            }
+            formatter.locale = Locale(identifier: appState.selectedLanguage.code)
             formatter.dateFormat = "d MMMM, EEEE"
             return formatter.string(from: date).capitalized
         }
     }
-    
+
+    private var filteredTotalAmount: Double {
+        let cMap = childrenMap
+        return filteredTransactions.reduce(0.0) { sum, tx in
+            let net = TransactionGroup.calculateNetAmount(parent: tx, children: cMap[tx.id] ?? [])
+            let converted = CurrencyService.shared.convert(amount: net, from: tx.currency, to: primaryCurrency)
+            return tx.type == .expense ? sum - converted : (tx.type == .income ? sum + converted : sum)
+        }
+    }
+
     private var formattedFilteredTotal: String {
-        let total = filteredTransactions.reduce(0.0) { sum, tx in
-            tx.type == .expense ? sum - tx.amount : (tx.type == .income ? sum + tx.amount : sum)
-        }
-        return CurrencyService.shared.format(amount: total, currency: "KZT", showSign: true)
+        CurrencyService.shared.format(amount: filteredTotalAmount, currency: primaryCurrency, showSign: true, maximumFractionDigits: 0)
     }
-    
+
     private var filteredTotalColor: Color {
-        let total = filteredTransactions.reduce(0.0) { sum, tx in
-            tx.type == .expense ? sum - tx.amount : (tx.type == .income ? sum + tx.amount : sum)
-        }
-        return total >= 0 ? LiquidGlassTheme.Colors.emerald : LiquidGlassTheme.Colors.crimson
+        filteredTotalAmount >= 0 ? LiquidGlassTheme.Colors.emerald : LiquidGlassTheme.Colors.crimson
     }
-    
+
     private func rangeTitle(for range: DateRangeFilter) -> String {
         switch range {
         case .allTime: return loc.allTime
@@ -438,14 +695,53 @@ public struct TransactionsView: View {
         case .thisMonth: return loc.thisMonth
         }
     }
+
+    private var filteredTotalTitle: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Итого по фильтру:"
+        case .kk: return "Сүзгі бойынша:"
+        case .en: return "Filtered Total:"
+        }
+    }
+
+    private var internalTransferMatchTitle: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Найден внутренний перевод"
+        case .kk: return "Ішкі аударым табылды"
+        case .en: return "Internal Transfer Match"
+        }
+    }
+
+    private var splitRefundMatchTitle: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Найден возврат по сплиту"
+        case .kk: return "Бөлу қайтарымы табылды"
+        case .en: return "Split Refund Match"
+        }
+    }
+
+    private var mergeLabel: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Объединить"
+        case .kk: return "Біріктіру"
+        case .en: return "Merge"
+        }
+    }
+
+    private var resetFiltersLabel: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Сбросить фильтры"
+        case .kk: return "Сүзгілерді тазалау"
+        case .en: return "Reset Filters"
+        }
+    }
 }
 
-// MARK: - Date Range Enum
 public enum DateRangeFilter: String, CaseIterable, Identifiable {
     case allTime = "all_time"
     case today = "today"
     case thisWeek = "this_week"
     case thisMonth = "this_month"
-    
+
     public var id: String { rawValue }
 }

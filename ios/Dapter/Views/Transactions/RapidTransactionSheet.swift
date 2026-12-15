@@ -2,9 +2,8 @@
 //  RapidTransactionSheet.swift
 //  Dapter (iOS - Liquid Glass Design Language)
 //
-//  Modal bottom sheet for ultra-fast manual transaction entry.
-//  Features a massive liquid numeric amount display, fluid category pills,
-//  Kazakhstan bank account selector, and tactile haptic confirmation.
+//  Modal bottom sheet for fast transaction entry with cross-platform decimal input,
+//  category & subcategory selection, AppIntents prefill, and adaptive Light/Dark colors.
 //
 
 import SwiftUI
@@ -13,84 +12,91 @@ public struct RapidTransactionSheet: View {
     @Environment(FinanceStore.self) private var store
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
-    
-    // Form Inputs
+
     @State private var amountString: String = ""
     @State private var title: String = ""
     @State private var selectedType: TransactionType = .expense
     @State private var selectedCategoryId: UUID?
+    @State private var selectedSubcategoryId: UUID?
     @State private var selectedAccountId: UUID?
     @State private var toAccountId: UUID?
     @State private var note: String = ""
     @State private var isSubscription: Bool = false
-    
-    // UI state
+
     @State private var isShowingSuccessAnimation: Bool = false
-    
+
     public init() {}
-    
+
     private var loc: LocalizedStrings {
         AppLocalization.strings(for: appState.selectedLanguage)
     }
-    
+
+    private var primaryCurrency: String {
+        if let accId = selectedAccountId,
+           let acc = store.accounts.first(where: { $0.id == accId }) {
+            return acc.currency
+        }
+        return store.userProfile.primaryCurrency.isEmpty ? "KZT" : store.userProfile.primaryCurrency
+    }
+
     private var numericAmount: Double {
         Double(amountString.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")) ?? 0.0
     }
-    
+
+    private var availableSubcategories: [Subcategory] {
+        guard let catId = selectedCategoryId else { return [] }
+        return store.subcategories.filter { $0.categoryId == catId }
+    }
+
     public var body: some View {
         ZStack {
-            // Sheet Liquid Glass Frosted Card Backdrop
             LiquidGlassBackgroundCard(cornerRadius: 28)
                 .ignoresSafeArea()
-            
+
             VStack(spacing: 0) {
-                // Grab indicator & Header
                 sheetHeader
                     .padding(.horizontal, 20)
                     .padding(.top, 16)
                     .padding(.bottom, 12)
-                
+
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 20) {
-                        // 1. Transaction Type Selector (Расход / Доход / Перевод)
+                    VStack(spacing: 18) {
                         transactionTypePicker
                             .padding(.horizontal, 20)
-                        
-                        // 2. Giant Liquid Amount Display
+
                         amountDisplaySection
                             .padding(.horizontal, 20)
-                        
-                        // 3. Quick Amount Adder Pills (+1 000, +5 000, +10 000, +50 000 ₸)
+
                         quickAmountRow
                             .padding(.horizontal, 20)
-                        
-                        // 4. Title / Merchant Field & Quick Suggestion Chips
+
                         merchantInputSection
                             .padding(.horizontal, 20)
-                        
-                        // 5. Category Selector (Horizontal Glowing Pills)
+
                         if selectedType != .transfer {
                             categorySelectorSection
+                            if !availableSubcategories.isEmpty {
+                                subcategorySelectorSection
+                            }
                         }
-                        
-                        // 6. Source Account Selector
+
                         accountSelectorSection
-                        
-                        // 7. Transfer Destination Account (if transfer)
+
                         if selectedType == .transfer {
                             destinationAccountSelectorSection
                         }
-                        
-                        // 8. Save Button
+
+                        noteInputSection
+                            .padding(.horizontal, 20)
+
                         saveActionButton
                             .padding(.horizontal, 20)
-                            .padding(.top, 8)
+                            .padding(.top, 6)
                             .padding(.bottom, 30)
                     }
                 }
             }
-            
-            // Success Overlay Animation
+
             if isShowingSuccessAnimation {
                 successOverlay
             }
@@ -99,20 +105,20 @@ public struct RapidTransactionSheet: View {
             setupInitialSelection()
         }
     }
-    
+
     // MARK: - Header
     private var sheetHeader: some View {
         HStack {
             Text(loc.addTransaction)
                 .font(.system(size: 20, weight: .bold, design: .rounded))
-                .foregroundStyle(Color.white)
-            
+                .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+
             Spacer()
-            
-            Button(action: {
+
+            Button {
                 HapticFeedback.light()
                 dismiss()
-            }) {
+            } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 24))
                     .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
@@ -120,20 +126,23 @@ public struct RapidTransactionSheet: View {
             .buttonStyle(PlainButtonStyle())
         }
     }
-    
+
     // MARK: - 1. Transaction Type Picker
     private var transactionTypePicker: some View {
         HStack(spacing: 6) {
             ForEach(TransactionType.allCases) { type in
                 let isSelected = selectedType == type
-                
-                Button(action: {
+                Button {
                     HapticFeedback.selection()
                     withAnimation(LiquidGlassTheme.Motion.springSnappy) {
                         selectedType = type
+                        if let firstCat = filteredCategories.first {
+                            selectedCategoryId = firstCat.id
+                            selectedSubcategoryId = nil
+                        }
                     }
-                }) {
-                    Text(typeTitle(for: type))
+                } label: {
+                    Text(type.localizedName(for: appState.selectedLanguage))
                         .font(.system(size: 14, weight: isSelected ? .bold : .medium, design: .rounded))
                         .foregroundStyle(isSelected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
                         .frame(maxWidth: .infinity)
@@ -150,84 +159,75 @@ public struct RapidTransactionSheet: View {
             }
         }
         .padding(4)
-        .background(Color.white.opacity(0.06))
+        .background(LiquidGlassTheme.Colors.glassFillSubtle)
         .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8))
     }
-    
+
     // MARK: - 2. Giant Amount Display
     private var amountDisplaySection: some View {
-        VStack(spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(selectedType == .expense ? "−" : (selectedType == .income ? "+" : "⇄"))
-                    .font(.system(size: 32, weight: .bold, design: .rounded))
-                    .foregroundStyle(typeColor(for: selectedType))
-                
-                // Native interactive textfield for numeric keyboard
-                TextField("0", text: $amountString)
-                    .font(.system(size: 46, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.white)
-                    .tint(LiquidGlassTheme.Colors.cyan)
-                
-                Text("₸")
-                    .font(.system(size: 32, weight: .bold, design: .rounded))
-                    .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .padding(.horizontal, 16)
-            .liquidGlass(cornerRadius: 22)
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(typeColor(for: selectedType).opacity(0.35), lineWidth: 1.0)
-            )
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(selectedType == .expense ? "−" : (selectedType == .income ? "+" : "⇄"))
+                .font(.system(size: 32, weight: .bold, design: .rounded))
+                .foregroundStyle(typeColor(for: selectedType))
+
+            TextField("0", text: $amountString)
+                .font(.system(size: 44, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .dapterDecimalPad()
+                .multilineTextAlignment(.center)
+                .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                .tint(LiquidGlassTheme.Colors.cyan)
+
+            Text(CurrencyService.shared.symbol(for: primaryCurrency))
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .liquidGlass(cornerRadius: 22, strokeColor: typeColor(for: selectedType).opacity(0.35))
     }
-    
+
     // MARK: - 3. Quick Amount Increments
     private var quickAmountRow: some View {
         HStack(spacing: 8) {
             ForEach([1_000, 5_000, 10_000, 50_000], id: \.self) { increment in
-                Button(action: {
+                Button {
                     HapticFeedback.selection()
-                    let current = numericAmount
-                    let newAmount = current + Double(increment)
+                    let newAmount = numericAmount + Double(increment)
                     amountString = "\(Int(newAmount))"
-                }) {
+                } label: {
                     Text("+\(formatCompactNumber(increment))")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .frame(maxWidth: .infinity)
-                        .background(Color.white.opacity(0.06))
+                        .background(LiquidGlassTheme.Colors.glassFillSubtle)
                         .clipShape(Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                        .overlay(Capsule().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8))
                 }
                 .buttonStyle(GlassInteractiveButtonStyle(scale: 0.94))
             }
         }
     }
-    
-    // MARK: - 4. Merchant / Description Input & Chips
+
+    // MARK: - 4. Merchant Input & Chips
     private var merchantInputSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Textfield
             HStack(spacing: 10) {
                 Image(systemName: "pencil.line")
                     .font(.system(size: 16))
                     .foregroundStyle(LiquidGlassTheme.Colors.cyan)
-                
-                TextField(appState.selectedLanguage == .ru ? "Получатель или название..." : "Merchant or title...", text: $title)
+
+                TextField(loc.title, text: $title)
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                     .tint(LiquidGlassTheme.Colors.cyan)
-                
+
                 if !title.isEmpty {
-                    Button(action: { title = "" }) {
+                    Button { title = "" } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 14))
                             .foregroundStyle(LiquidGlassTheme.Colors.textTertiary)
@@ -237,24 +237,23 @@ public struct RapidTransactionSheet: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .liquidGlass(cornerRadius: 16)
-            
-            // Popular Kazakhstan Merchant Chips
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(popularMerchants, id: \.self) { merchant in
-                        Button(action: {
+                        Button {
                             HapticFeedback.light()
                             title = merchant
                             autoSelectCategory(for: merchant)
-                        }) {
+                        } label: {
                             Text(merchant)
                                 .font(.system(size: 12, weight: .medium, design: .rounded))
                                 .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(Color.white.opacity(0.05))
+                                .background(LiquidGlassTheme.Colors.glassFillSubtle)
                                 .clipShape(Capsule())
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8))
+                                .overlay(Capsule().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8))
                         }
                         .buttonStyle(GlassInteractiveButtonStyle(scale: 0.95))
                     }
@@ -262,7 +261,7 @@ public struct RapidTransactionSheet: View {
             }
         }
     }
-    
+
     // MARK: - 5. Category Selector
     private var categorySelectorSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -270,25 +269,26 @@ public struct RapidTransactionSheet: View {
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
                 .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                 .padding(.horizontal, 20)
-            
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(filteredCategories) { cat in
                         let isSelected = selectedCategoryId == cat.id
                         let catColor = Color(hex: cat.colorHex)
-                        
-                        Button(action: {
+
+                        Button {
                             HapticFeedback.selection()
                             withAnimation(LiquidGlassTheme.Motion.springSnappy) {
                                 selectedCategoryId = cat.id
+                                selectedSubcategoryId = nil
                             }
-                        }) {
+                        } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: cat.icon)
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(isSelected ? Color.white : catColor)
-                                
-                                Text(cat.name)
+
+                                Text(loc.localizeCategory(cat.name))
                                     .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .rounded))
                                     .foregroundStyle(isSelected ? Color.white : LiquidGlassTheme.Colors.textPrimary)
                             }
@@ -297,22 +297,15 @@ public struct RapidTransactionSheet: View {
                             .background {
                                 if isSelected {
                                     Capsule()
-                                        .fill(
-                                            LinearGradient(
-                                                colors: [catColor, catColor.opacity(0.75)],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                        )
-                                        .shadow(color: catColor.opacity(0.40), radius: 8, x: 0, y: 3)
+                                        .fill(catColor)
+                                        .shadow(color: catColor.opacity(0.35), radius: 6, x: 0, y: 2)
                                 } else {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.06))
+                                    Capsule().fill(LiquidGlassTheme.Colors.glassFillSubtle)
                                 }
                             }
                             .overlay(
                                 Capsule()
-                                    .strokeBorder(isSelected ? Color.white.opacity(0.40) : Color.white.opacity(0.12), lineWidth: 1.0)
+                                    .strokeBorder(isSelected ? Color.white.opacity(0.35) : LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8)
                             )
                         }
                         .buttonStyle(GlassInteractiveButtonStyle(scale: 0.95))
@@ -322,7 +315,38 @@ public struct RapidTransactionSheet: View {
             }
         }
     }
-    
+
+    // MARK: - 5b. Subcategory Selector
+    private var subcategorySelectorSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(loc.subcategory)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                .padding(.horizontal, 20)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(availableSubcategories) { sub in
+                        let isSelected = selectedSubcategoryId == sub.id
+                        LiquidGlassPill(
+                            title: loc.localizeSubcategory(sub.name),
+                            icon: sub.icon,
+                            isSelected: isSelected,
+                            accentColor: LiquidGlassTheme.Colors.indigo
+                        ) {
+                            HapticFeedback.selection()
+                            selectedSubcategoryId = isSelected ? nil : sub.id
+                            if sub.id == FinancialCategory.idSubscriptionsSubcategory {
+                                isSubscription = true
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
     // MARK: - 6. Account Selector
     private var accountSelectorSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -330,47 +354,34 @@ public struct RapidTransactionSheet: View {
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
                 .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                 .padding(.horizontal, 20)
-            
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(store.accounts) { acc in
+                    ForEach(store.accounts.filter { !$0.isArchived }) { acc in
                         let isSelected = selectedAccountId == acc.id
                         let brandColor = Color(hex: acc.colorHex)
-                        
-                        Button(action: {
+
+                        Button {
                             HapticFeedback.selection()
                             withAnimation(LiquidGlassTheme.Motion.springSnappy) {
                                 selectedAccountId = acc.id
                             }
-                        }) {
+                        } label: {
                             HStack(spacing: 8) {
-                                Circle()
-                                    .fill(brandColor)
-                                    .frame(width: 8, height: 8)
-                                
+                                Circle().fill(brandColor).frame(width: 8, height: 8)
+
                                 Text(acc.name)
                                     .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .rounded))
-                                    .foregroundStyle(Color.white)
-                                
+                                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+
                                 Text(acc.formattedBalance)
                                     .font(.system(size: 11, weight: .regular))
                                     .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 9)
-                            .background {
-                                if isSelected {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.14))
-                                } else {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.05))
-                                }
-                            }
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(isSelected ? brandColor.opacity(0.60) : Color.white.opacity(0.12), lineWidth: 1.0)
-                            )
+                            .background(Capsule().fill(isSelected ? LiquidGlassTheme.Colors.glassFillActive : LiquidGlassTheme.Colors.glassFillSubtle))
+                            .overlay(Capsule().strokeBorder(isSelected ? brandColor.opacity(0.65) : LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 1.0))
                         }
                         .buttonStyle(GlassInteractiveButtonStyle(scale: 0.95))
                     }
@@ -379,37 +390,37 @@ public struct RapidTransactionSheet: View {
             }
         }
     }
-    
-    // MARK: - 7. Destination Account (Transfers)
+
+    // MARK: - 7. Destination Account
     private var destinationAccountSelectorSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(appState.selectedLanguage == .ru ? "Счет получателя" : "Recipient Account")
+            Text(recipientAccountLabel)
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
                 .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                 .padding(.horizontal, 20)
-            
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(store.accounts.filter { $0.id != selectedAccountId }) { acc in
+                    ForEach(store.accounts.filter { !$0.isArchived && $0.id != selectedAccountId }) { acc in
                         let isSelected = toAccountId == acc.id
                         let brandColor = Color(hex: acc.colorHex)
-                        
-                        Button(action: {
+
+                        Button {
                             HapticFeedback.selection()
                             withAnimation(LiquidGlassTheme.Motion.springSnappy) {
                                 toAccountId = acc.id
                             }
-                        }) {
+                        } label: {
                             HStack(spacing: 8) {
                                 Circle().fill(brandColor).frame(width: 8, height: 8)
                                 Text(acc.name)
                                     .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .rounded))
-                                    .foregroundStyle(Color.white)
+                                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 9)
-                            .background(Capsule().fill(isSelected ? Color.white.opacity(0.15) : Color.white.opacity(0.05)))
-                            .overlay(Capsule().strokeBorder(isSelected ? brandColor.opacity(0.60) : Color.white.opacity(0.12), lineWidth: 1.0))
+                            .background(Capsule().fill(isSelected ? LiquidGlassTheme.Colors.glassFillActive : LiquidGlassTheme.Colors.glassFillSubtle))
+                            .overlay(Capsule().strokeBorder(isSelected ? brandColor.opacity(0.65) : LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 1.0))
                         }
                         .buttonStyle(GlassInteractiveButtonStyle(scale: 0.95))
                     }
@@ -418,7 +429,35 @@ public struct RapidTransactionSheet: View {
             }
         }
     }
-    
+
+    // MARK: - Note & Subscription
+    private var noteInputSection: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "note.text")
+                    .font(.system(size: 15))
+                    .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+
+                TextField(loc.note, text: $note)
+                    .font(.system(size: 14))
+                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .liquidGlass(cornerRadius: 14)
+
+            if selectedType == .expense {
+                Toggle(isOn: $isSubscription) {
+                    Label(subscriptionLabel, systemImage: "repeat")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                }
+                .tint(LiquidGlassTheme.Colors.purple)
+                .padding(.horizontal, 6)
+            }
+        }
+    }
+
     // MARK: - 8. Save Action Button
     private var saveActionButton: some View {
         LiquidGlassButton(
@@ -432,63 +471,73 @@ public struct RapidTransactionSheet: View {
         .disabled(numericAmount <= 0)
         .opacity(numericAmount <= 0 ? 0.5 : 1.0)
     }
-    
-    // MARK: - Success Overlay
+
     private var successOverlay: some View {
         ZStack {
-            Color.black.opacity(0.65).ignoresSafeArea()
-            
-            VStack(spacing: 16) {
+            Color.black.opacity(0.55).ignoresSafeArea()
+
+            VStack(spacing: 14) {
                 ZStack {
                     Circle()
                         .fill(LiquidGlassTheme.Colors.emerald.opacity(0.2))
                         .frame(width: 80, height: 80)
-                    
+
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 48))
                         .foregroundStyle(LiquidGlassTheme.Colors.emerald)
-                        .shadow(color: LiquidGlassTheme.Colors.emerald.opacity(0.6), radius: 12)
                 }
-                
-                Text(appState.selectedLanguage == .ru ? "Операция сохранена!" : "Transaction Saved!")
+
+                Text(savedMessage)
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .foregroundStyle(Color.white)
             }
             .transition(.scale.combined(with: .opacity))
         }
     }
-    
-    // MARK: - Logic & Actions
-    
+
+    // MARK: - Logic
     private func setupInitialSelection() {
+        if case .quickAdd(let prefillAmount, let prefillTitle) = appState.pendingIntentAction {
+            if let amt = prefillAmount, amt > 0 {
+                amountString = amt.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(amt))" : "\(amt)"
+            }
+            if let t = prefillTitle, !t.isEmpty {
+                title = t
+                autoSelectCategory(for: t)
+            }
+            appState.pendingIntentAction = nil
+        }
+
         if selectedCategoryId == nil {
-            selectedCategoryId = store.categories.first?.id
+            selectedCategoryId = filteredCategories.first?.id ?? store.categories.first?.id
         }
         if selectedAccountId == nil {
-            selectedAccountId = store.accounts.first(where: { $0.isDefault })?.id ?? store.accounts.first?.id
+            selectedAccountId = store.accounts.first(where: { $0.isDefault && !$0.isArchived })?.id ?? store.accounts.first(where: { !$0.isArchived })?.id
         }
         if toAccountId == nil {
-            toAccountId = store.accounts.first(where: { $0.id != selectedAccountId })?.id
+            toAccountId = store.accounts.first(where: { !$0.isArchived && $0.id != selectedAccountId })?.id
         }
     }
-    
+
     private func handleSaveTransaction() {
         guard numericAmount > 0 else { return }
-        
-        let targetCategory = selectedCategoryId ?? FinancialCategory.idOther
+
+        let targetCategory = selectedType == .transfer
+            ? (store.categories.first(where: { $0.id == FinancialCategory.idTransfer })?.id ?? FinancialCategory.idTransfer)
+            : (selectedCategoryId ?? FinancialCategory.idOther)
         let targetAccount = selectedAccountId ?? store.accounts.first?.id ?? UUID()
-        let finalTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? (store.categories.first(where: { $0.id == targetCategory })?.name ?? "Операция")
-            : title
-        
+        let catName = store.categories.first(where: { $0.id == targetCategory }).map { loc.localizeCategory($0.name) } ?? loc.addTransaction
+        let finalTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? catName : title.trimmingCharacters(in: .whitespacesAndNewlines)
+
         let accountObj = store.accounts.first(where: { $0.id == targetAccount })
-        
+
         let newTx = Transaction(
             title: finalTitle,
             amount: numericAmount,
-            currency: accountObj?.currency ?? "KZT",
+            currency: accountObj?.currency ?? primaryCurrency,
             type: selectedType,
             categoryId: targetCategory,
+            subcategoryId: selectedSubcategoryId,
             date: Date(),
             accountId: targetAccount,
             toAccountId: selectedType == .transfer ? toAccountId : nil,
@@ -496,47 +545,46 @@ public struct RapidTransactionSheet: View {
             note: note,
             isSubscription: isSubscription
         )
-        
+
         store.addTransaction(newTx)
+        store.syncWidgetSnapshot(language: appState.selectedLanguage)
         HapticFeedback.success()
-        
+
         withAnimation(LiquidGlassTheme.Motion.springSnappy) {
             isShowingSuccessAnimation = true
         }
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
             dismiss()
         }
     }
-    
+
     private func autoSelectCategory(for merchant: String) {
-        let lower = merchant.lowercased()
-        for cat in store.categories {
-            if cat.keywords.contains(where: { lower.contains($0) }) {
-                selectedCategoryId = cat.id
-                break
-            }
+        let result = CategoryClassifier.classifyWithSubcategories(
+            merchant: merchant,
+            rawDetails: "",
+            type: selectedType,
+            availableCategories: store.categories,
+            availableSubcategories: store.subcategories,
+            userHistory: store.transactions,
+            p2pRules: store.p2pRules
+        )
+        if let catId = result.categoryId {
+            selectedCategoryId = catId
+            selectedSubcategoryId = result.subcategoryId
         }
     }
-    
+
     private var filteredCategories: [FinancialCategory] {
         store.categories.filter {
             selectedType == .income ? $0.type == .income : ($0.type == .expense || $0.type == .transfer)
         }
     }
-    
+
     private var popularMerchants: [String] {
         ["Magnum", "Yandex Go", "Coffee Boom", "Small", "Алсеко", "Zara", "Wolt", "Еврофарма", "Netflix", "Spotify"]
     }
-    
-    private func typeTitle(for type: TransactionType) -> String {
-        switch appState.selectedLanguage {
-        case .ru: return type.displayNameRu
-        case .kk: return type.displayNameKk
-        case .en: return type.displayNameEn
-        }
-    }
-    
+
     private func typeColor(for type: TransactionType) -> Color {
         switch type {
         case .expense: return LiquidGlassTheme.Colors.crimson
@@ -544,7 +592,7 @@ public struct RapidTransactionSheet: View {
         case .transfer: return LiquidGlassTheme.Colors.cyan
         }
     }
-    
+
     private func typeGradient(for type: TransactionType) -> LinearGradient {
         switch type {
         case .expense:
@@ -555,11 +603,32 @@ public struct RapidTransactionSheet: View {
             return LinearGradient(colors: [LiquidGlassTheme.Colors.cyan, LiquidGlassTheme.Colors.indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
     }
-    
+
     private func formatCompactNumber(_ num: Int) -> String {
-        if num >= 1_000 {
-            return "\(num / 1_000)K"
+        num >= 1_000 ? "\(num / 1_000)K" : "\(num)"
+    }
+
+    private var recipientAccountLabel: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Счет получателя"
+        case .kk: return "Қабылдаушы шоты"
+        case .en: return "Recipient Account"
         }
-        return "\(num)"
+    }
+
+    private var subscriptionLabel: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Регулярная подписка"
+        case .kk: return "Тұрақты жазылым"
+        case .en: return "Recurring Subscription"
+        }
+    }
+
+    private var savedMessage: String {
+        switch appState.selectedLanguage {
+        case .ru: return "Операция сохранена!"
+        case .kk: return "Операция сақталды!"
+        case .en: return "Transaction Saved!"
+        }
     }
 }

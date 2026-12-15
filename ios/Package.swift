@@ -20,6 +20,11 @@ let package = Package(
         .target(
             name: "Dapter",
             path: "Dapter",
+            exclude: [
+                "App/DapterApp.swift",
+                "Info.plist",
+                "Dapter.entitlements"
+            ],
             resources: []
         ),
         .testTarget(

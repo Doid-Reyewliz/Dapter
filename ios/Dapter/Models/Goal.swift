@@ -19,7 +19,7 @@ public struct FinancialGoal: Identifiable, Codable, Hashable, Sendable {
     public var iconName: String
     public var notes: String
     public var isCompleted: Bool
-    
+
     public init(
         id: UUID = UUID(),
         title: String,
@@ -43,23 +43,41 @@ public struct FinancialGoal: Identifiable, Codable, Hashable, Sendable {
         self.notes = notes
         self.isCompleted = isCompleted
     }
-    
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, targetAmount, currentAmount, currency, targetDate, colorHex, iconName, notes, isCompleted
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.title = try container.decode(String.self, forKey: .title)
+        self.targetAmount = try container.decode(Double.self, forKey: .targetAmount)
+        self.currentAmount = try container.decodeIfPresent(Double.self, forKey: .currentAmount) ?? 0.0
+        self.currency = try container.decodeIfPresent(String.self, forKey: .currency) ?? "KZT"
+        self.targetDate = try container.decodeIfPresent(Date.self, forKey: .targetDate)
+        self.colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex) ?? "#06B6D4"
+        self.iconName = try container.decodeIfPresent(String.self, forKey: .iconName) ?? "target"
+        self.notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        self.isCompleted = try container.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
+    }
+
     /// Progress clamped to 0.0 ... 1.0
     public var progress: Double {
         guard targetAmount > 0 else { return 0.0 }
         return min(max(currentAmount / targetAmount, 0.0), 1.0)
     }
-    
+
     /// Remaining amount to save
     public var remainingAmount: Double {
-        max(targetAmount - currentAmount, 0.0)
+        max(MoneyMath.subtract(targetAmount, currentAmount), 0.0)
     }
-    
+
     /// Completion percentage (0 - 100)
     public var percentage: Int {
         Int((progress * 100.0).rounded())
     }
-    
+
     /// Days remaining until deadline
     public var daysRemaining: Int? {
         guard let targetDate = targetDate else { return nil }
@@ -67,24 +85,14 @@ public struct FinancialGoal: Identifiable, Codable, Hashable, Sendable {
         let components = calendar.dateComponents([.day], from: Date(), to: targetDate)
         return max(components.day ?? 0, 0)
     }
-    
+
     /// Formatted current balance
     public var formattedCurrentAmount: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.groupingSeparator = " "
-        formatter.maximumFractionDigits = 0
-        let val = formatter.string(from: NSNumber(value: currentAmount)) ?? "\(Int(currentAmount))"
-        return "\(val) ₸"
+        CurrencyService.shared.format(amount: currentAmount, currency: currency, maximumFractionDigits: 0)
     }
-    
+
     /// Formatted target balance
     public var formattedTargetAmount: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.groupingSeparator = " "
-        formatter.maximumFractionDigits = 0
-        let val = formatter.string(from: NSNumber(value: targetAmount)) ?? "\(Int(targetAmount))"
-        return "\(val) ₸"
+        CurrencyService.shared.format(amount: targetAmount, currency: currency, maximumFractionDigits: 0)
     }
 }

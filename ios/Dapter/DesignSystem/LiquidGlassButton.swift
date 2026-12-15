@@ -20,7 +20,7 @@ public enum LiquidGlassButtonStyleType {
 public struct LiquidGlassPrimaryButtonStyle: ButtonStyle {
     public let gradient: LinearGradient
     public let cornerRadius: CGFloat
-    
+
     public init(
         gradient: LinearGradient = LiquidGlassTheme.Gradients.brandPrimary,
         cornerRadius: CGFloat = LiquidGlassTheme.Radii.button
@@ -28,21 +28,19 @@ public struct LiquidGlassPrimaryButtonStyle: ButtonStyle {
         self.gradient = gradient
         self.cornerRadius = cornerRadius
     }
-    
+
     public func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        
+
         configuration.label
             .font(.system(size: 16, weight: .semibold, design: .rounded))
             .foregroundStyle(Color.white)
             .padding(.horizontal, 20)
-            .frame(height: 52) // Comfortably exceeds 44pt HIG touch target
+            .frame(height: 52)
             .frame(maxWidth: .infinity)
             .background {
                 ZStack {
                     shape.fill(gradient)
-                    
-                    // Specular sheen sweep
                     shape.fill(LiquidGlassTheme.Gradients.glassShine)
                 }
             }
@@ -78,7 +76,7 @@ public struct LiquidGlassPrimaryButtonStyle: ButtonStyle {
 public struct LiquidGlassSecondaryButtonStyle: ButtonStyle {
     public let cornerRadius: CGFloat
     public let strokeColor: Color?
-    
+
     public init(
         cornerRadius: CGFloat = LiquidGlassTheme.Radii.button,
         strokeColor: Color? = nil
@@ -86,10 +84,10 @@ public struct LiquidGlassSecondaryButtonStyle: ButtonStyle {
         self.cornerRadius = cornerRadius
         self.strokeColor = strokeColor
     }
-    
+
     public func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        
+
         configuration.label
             .font(.system(size: 16, weight: .semibold, design: .rounded))
             .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
@@ -111,7 +109,7 @@ public struct LiquidGlassSecondaryButtonStyle: ButtonStyle {
                 }
             }
             .clipShape(shape)
-            .shadow(color: Color.black.opacity(0.20), radius: 10, x: 0, y: 4)
+            .shadow(color: LiquidGlassTheme.Colors.shadowColor, radius: 10, x: 0, y: 4)
             .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
             .animation(LiquidGlassTheme.Motion.springSnappy, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, isPressed in
@@ -126,15 +124,15 @@ public struct LiquidGlassSecondaryButtonStyle: ButtonStyle {
 public struct LiquidGlassPillButtonStyle: ButtonStyle {
     public let isSelected: Bool
     public let accentColor: Color
-    
+
     public init(isSelected: Bool = false, accentColor: Color = LiquidGlassTheme.Colors.cyan) {
         self.isSelected = isSelected
         self.accentColor = accentColor
     }
-    
+
     public func makeBody(configuration: Configuration) -> some View {
         let shape = Capsule()
-        
+
         configuration.label
             .font(.system(size: 14, weight: isSelected ? .semibold : .medium, design: .rounded))
             .foregroundStyle(isSelected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
@@ -145,14 +143,14 @@ public struct LiquidGlassPillButtonStyle: ButtonStyle {
                     if isSelected {
                         shape.fill(
                             LinearGradient(
-                                colors: [accentColor.opacity(0.85), LiquidGlassTheme.Colors.indigo.opacity(0.85)],
+                                colors: [accentColor.opacity(0.90), LiquidGlassTheme.Colors.indigo.opacity(0.90)],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
                         )
                     } else {
                         shape.fill(.ultraThinMaterial)
-                        shape.fill(Color.white.opacity(0.06))
+                        shape.fill(LiquidGlassTheme.Colors.glassFillSubtle)
                     }
                     shape.fill(LiquidGlassTheme.Gradients.glassShine)
                 }
@@ -161,11 +159,16 @@ public struct LiquidGlassPillButtonStyle: ButtonStyle {
                 if isSelected {
                     shape.strokeBorder(Color.white.opacity(0.40), lineWidth: 1.0)
                 } else {
-                    shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
+                    shape.strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8)
                 }
             }
             .clipShape(shape)
-            .shadow(color: isSelected ? accentColor.opacity(0.35) : Color.black.opacity(0.12), radius: isSelected ? 8 : 4, x: 0, y: 2)
+            .shadow(
+                color: isSelected ? accentColor.opacity(0.32) : LiquidGlassTheme.Colors.shadowColor.opacity(0.5),
+                radius: isSelected ? 8 : 4,
+                x: 0,
+                y: 2
+            )
             .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
             .animation(LiquidGlassTheme.Motion.springSnappy, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, isPressed in
@@ -181,7 +184,7 @@ public extension ButtonStyle where Self == LiquidGlassPrimaryButtonStyle {
     static var liquidGlassPrimary: LiquidGlassPrimaryButtonStyle {
         LiquidGlassPrimaryButtonStyle()
     }
-    
+
     static func liquidGlassPrimary(gradient: LinearGradient) -> LiquidGlassPrimaryButtonStyle {
         LiquidGlassPrimaryButtonStyle(gradient: gradient)
     }
@@ -207,7 +210,7 @@ public struct LiquidGlassButton: View {
     public let isFullWidth: Bool
     public let isLoading: Bool
     public let action: () -> Void
-    
+
     public init(
         title: String,
         icon: String? = nil,
@@ -223,7 +226,7 @@ public struct LiquidGlassButton: View {
         self.isLoading = isLoading
         self.action = action
     }
-    
+
     public var body: some View {
         Button(action: {
             guard !isLoading else { return }
@@ -232,18 +235,29 @@ public struct LiquidGlassButton: View {
             HStack(spacing: 8) {
                 if isLoading {
                     ProgressView()
-                        .tint(Color.white)
+                        .tint(styleTint)
                         .scaleEffect(0.9)
                 } else if let icon = icon {
                     Image(systemName: icon)
                         .font(.system(size: 16, weight: .semibold))
                 }
-                
+
                 Text(title)
             }
             .frame(maxWidth: isFullWidth ? .infinity : nil)
         }
         .applyStyle(style)
+    }
+
+    private var styleTint: Color {
+        switch style {
+        case .secondary:
+            return LiquidGlassTheme.Colors.textPrimary
+        case .glassPill(let isSelected):
+            return isSelected ? Color.white : LiquidGlassTheme.Colors.textPrimary
+        default:
+            return Color.white
+        }
     }
 }
 
@@ -271,7 +285,7 @@ public struct LiquidGlassPill: View {
     public let isSelected: Bool
     public let accentColor: Color
     public let action: () -> Void
-    
+
     public init(
         title: String,
         icon: String? = nil,
@@ -285,7 +299,7 @@ public struct LiquidGlassPill: View {
         self.accentColor = accentColor
         self.action = action
     }
-    
+
     public var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {

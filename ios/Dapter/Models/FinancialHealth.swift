@@ -13,7 +13,7 @@ public enum FinancialHealthGrade: String, CaseIterable, Codable, Sendable {
     case good = "good"
     case fair = "fair"
     case attention = "attention"
-    
+
     public var titleRu: String {
         switch self {
         case .excellent: return "Отлично"
@@ -22,7 +22,7 @@ public enum FinancialHealthGrade: String, CaseIterable, Codable, Sendable {
         case .attention: return "Требует внимания"
         }
     }
-    
+
     public var titleKk: String {
         switch self {
         case .excellent: return "Өте жақсы"
@@ -31,7 +31,7 @@ public enum FinancialHealthGrade: String, CaseIterable, Codable, Sendable {
         case .attention: return "Назар аудару керек"
         }
     }
-    
+
     public var titleEn: String {
         switch self {
         case .excellent: return "Excellent"
@@ -40,7 +40,15 @@ public enum FinancialHealthGrade: String, CaseIterable, Codable, Sendable {
         case .attention: return "Attention Needed"
         }
     }
-    
+
+    public func localizedTitle(for language: AppLanguage) -> String {
+        switch language {
+        case .ru: return titleRu
+        case .kk: return titleKk
+        case .en: return titleEn
+        }
+    }
+
     public var colorHex: String {
         switch self {
         case .excellent: return "#10B981" // Emerald
@@ -49,7 +57,7 @@ public enum FinancialHealthGrade: String, CaseIterable, Codable, Sendable {
         case .attention: return "#EF4444" // Crimson
         }
     }
-    
+
     public var iconName: String {
         switch self {
         case .excellent: return "sparkles"
@@ -69,7 +77,7 @@ public struct FinancialHealthScore: Codable, Hashable, Sendable {
     public var emergencyFundMonths: Double // e.g. 4.5 months
     public var detectedLeaksCount: Int
     public var insights: [String]
-    
+
     public init(
         overallScore: Int = 84,
         statusGrade: FinancialHealthGrade = .good,
@@ -77,11 +85,7 @@ public struct FinancialHealthScore: Codable, Hashable, Sendable {
         budgetCompliance: Double = 0.91,
         emergencyFundMonths: Double = 4.2,
         detectedLeaksCount: Int = 2,
-        insights: [String] = [
-            "Норма сбережений составляет 28%, что превышает рекомендуемый порог в 20%.",
-            "Подушка безопасности покрывает более 4 месяцев базовых расходов.",
-            "Обнаружено 2 повторяющихся микро-расхода на сумму ~12 500 ₸/мес."
-        ]
+        insights: [String] = []
     ) {
         self.overallScore = min(max(overallScore, 0), 100)
         self.statusGrade = statusGrade
@@ -91,7 +95,22 @@ public struct FinancialHealthScore: Codable, Hashable, Sendable {
         self.detectedLeaksCount = detectedLeaksCount
         self.insights = insights
     }
-    
+
+    enum CodingKeys: String, CodingKey {
+        case overallScore, statusGrade, savingsRate, budgetCompliance, emergencyFundMonths, detectedLeaksCount, insights
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.overallScore = try container.decodeIfPresent(Int.self, forKey: .overallScore) ?? 80
+        self.statusGrade = try container.decodeIfPresent(FinancialHealthGrade.self, forKey: .statusGrade) ?? .good
+        self.savingsRate = try container.decodeIfPresent(Double.self, forKey: .savingsRate) ?? 0.0
+        self.budgetCompliance = try container.decodeIfPresent(Double.self, forKey: .budgetCompliance) ?? 1.0
+        self.emergencyFundMonths = try container.decodeIfPresent(Double.self, forKey: .emergencyFundMonths) ?? 0.0
+        self.detectedLeaksCount = try container.decodeIfPresent(Int.self, forKey: .detectedLeaksCount) ?? 0
+        self.insights = try container.decodeIfPresent([String].self, forKey: .insights) ?? []
+    }
+
     /// Calculate grade automatically from score
     public static func grade(for score: Int) -> FinancialHealthGrade {
         switch score {

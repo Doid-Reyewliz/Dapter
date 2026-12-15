@@ -17,7 +17,7 @@ public struct LiquidGlassCard<Content: View, HeaderView: View>: View {
     private let action: (() -> Void)?
     @ViewBuilder private let header: () -> HeaderView
     @ViewBuilder private let content: () -> Content
-    
+
     // MARK: - Initializer with Custom Header View
     public init(
         cornerRadius: CGFloat = LiquidGlassTheme.Radii.card,
@@ -36,7 +36,7 @@ public struct LiquidGlassCard<Content: View, HeaderView: View>: View {
         self.header = header
         self.content = content
     }
-    
+
     public var body: some View {
         let cardBody = VStack(alignment: .leading, spacing: 14) {
             if !(HeaderView.self is EmptyView.Type) {
@@ -69,7 +69,7 @@ public struct LiquidGlassCard<Content: View, HeaderView: View>: View {
                     )
             }
         }
-        
+
         Group {
             if let action = action {
                 Button(action: {
@@ -153,7 +153,7 @@ public struct LiquidGlassCardStandardHeader: View {
     public let iconColor: Color?
     public let actionTitle: String?
     public let onAction: (() -> Void)?
-    
+
     public init(
         title: String,
         subtitle: String? = nil,
@@ -169,41 +169,44 @@ public struct LiquidGlassCardStandardHeader: View {
         self.actionTitle = actionTitle
         self.onAction = onAction
     }
-    
+
     public var body: some View {
         HStack(alignment: .center, spacing: 12) {
             // Leading Icon Badge
             if let icon = icon {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(iconColor?.opacity(0.16) ?? Color.white.opacity(0.10))
+                        .fill(iconColor?.opacity(0.16) ?? LiquidGlassTheme.Colors.glassFillSubtle)
                         .frame(width: 36, height: 36)
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(iconColor?.opacity(0.35) ?? Color.white.opacity(0.20), lineWidth: 0.8)
+                                .strokeBorder(
+                                    iconColor?.opacity(0.35) ?? LiquidGlassTheme.Colors.specularHighlightSecondary,
+                                    lineWidth: 0.8
+                                )
                         )
-                    
+
                     Image(systemName: icon)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(iconColor ?? LiquidGlassTheme.Colors.textPrimary)
                 }
             }
-            
+
             // Title & Subtitle
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
-                
+
                 if let subtitle = subtitle {
                     Text(subtitle)
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                 }
             }
-            
+
             Spacer(minLength: 8)
-            
+
             // Trailing Action Button
             if let actionTitle = actionTitle, let onAction = onAction {
                 Button(action: {
@@ -219,10 +222,10 @@ public struct LiquidGlassCardStandardHeader: View {
                     .foregroundStyle(iconColor ?? LiquidGlassTheme.Colors.cyan)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.06))
+                    .background(LiquidGlassTheme.Colors.glassFillSubtle)
                     .clipShape(Capsule())
                     .overlay(
-                        Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
+                        Capsule().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8)
                     )
                 }
                 .buttonStyle(GlassInteractiveButtonStyle(scale: 0.95))
@@ -234,18 +237,18 @@ public struct LiquidGlassCardStandardHeader: View {
 // MARK: - Standalone Liquid Glass Background Surface
 public struct LiquidGlassBackgroundCard: View {
     public let cornerRadius: CGFloat
-    
+
     public init(cornerRadius: CGFloat = LiquidGlassTheme.Radii.card) {
         self.cornerRadius = cornerRadius
     }
-    
+
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         shape
             .fill(.ultraThinMaterial)
             .overlay(
                 shape
-                    .fill(LiquidGlassTheme.Colors.glassFillStandard)
+                    .fill(LiquidGlassTheme.Colors.cardSurface)
             )
             .overlay(
                 shape
@@ -255,8 +258,7 @@ public struct LiquidGlassBackgroundCard: View {
                 shape
                     .strokeBorder(LiquidGlassTheme.Gradients.specularBorder, lineWidth: 1.0)
             )
-            .shadow(color: Color.black.opacity(0.35), radius: 24, x: 0, y: 12)
-            .shadow(color: Color.black.opacity(0.15), radius: 6, x: 0, y: 3)
+            .shadow(color: LiquidGlassTheme.Colors.shadowColor, radius: 24, x: 0, y: 12)
+            .shadow(color: LiquidGlassTheme.Colors.shadowColor.opacity(0.6), radius: 6, x: 0, y: 3)
     }
 }
-

@@ -2,8 +2,9 @@
 //  LeakHunterGlassCard.swift
 //  Dapter (iOS - Liquid Glass Design Language)
 //
-//  Intelligent financial leak detector card displaying active recurring subscriptions,
-//  monthly and annual leak totals, tangible real-world metaphors, and cancellation advice.
+//  Intelligent financial leak detector powered by LeakHunterEngine,
+//  displaying detected subscription cycles, habitual micro-leaks, localized metaphors,
+//  and honest empty states.
 //
 
 import SwiftUI
@@ -11,177 +12,211 @@ import SwiftUI
 public struct LeakHunterGlassCard: View {
     @Environment(FinanceStore.self) private var store
     @Environment(AppState.self) private var appState
-    
-    @State private var showingOptimizeTip: Bool = false
-    
+
     public init() {}
-    
-    private var totalMonthlyLeaks: Double {
-        store.leaks.filter { $0.isActive }.reduce(0.0) { $0 + $1.monthlyAmount }
+
+    private var loc: LocalizedStrings {
+        AppLocalization.strings(for: appState.selectedLanguage)
     }
-    
-    private var totalAnnualLeaks: Double {
-        totalMonthlyLeaks * 12.0
+
+    private var primaryCurrency: String {
+        store.userProfile.primaryCurrency.isEmpty ? "KZT" : store.userProfile.primaryCurrency
     }
-    
-    private var metaphorString: String {
-        HabitualLeak.computeMetaphor(annualAmount: totalAnnualLeaks)
+
+    private var isHidden: Bool {
+        appState.isPrivacyModeEnabled
     }
-    
+
+    private var report: LeakHunterReport {
+        LeakHunterEngine.analyze(
+            transactions: store.transactions,
+            categories: store.categories,
+            language: appState.selectedLanguage
+        )
+    }
+
+    private var storedActiveMonthlyLeaks: Double {
+        store.leaks.filter { $0.isActive }.reduce(0.0) { MoneyMath.add($0, $1.monthlyAmount) }
+    }
+
+    private var totalAnnualPotential: Double {
+        let engineAnnual = report.totalAnnualSavingsPotential
+        let storedAnnual = MoneyMath.multiply(storedActiveMonthlyLeaks, 12.0)
+        return max(engineAnnual, storedAnnual)
+    }
+
     public var body: some View {
-        LiquidGlassCard(
-            title: appState.selectedLanguage == .ru ? "Leak Hunter • Утечки бюджета" : (appState.selectedLanguage == .kk ? "Шығын ағып кетулері" : "Leak Hunter"),
-            subtitle: appState.selectedLanguage == .ru ? "Регулярные подписки и автоплатежи" : "Recurring Subscriptions",
+        let currentReport = report
+        let hasAnyLeaks = !currentReport.subscriptions.isEmpty || !currentReport.habitualLeaks.isEmpty || !store.leaks.isEmpty
+
+        return LiquidGlassCard(
+            title: loc.leakHunterTitle,
+            subtitle: loc.leakHunterDesc,
             icon: "drop.triangle.fill",
             iconColor: LiquidGlassTheme.Colors.crimson,
             cornerRadius: LiquidGlassTheme.Radii.card,
             accentColor: LiquidGlassTheme.Colors.crimson
         ) {
-            VStack(alignment: .leading, spacing: 16) {
-                // Total Leaks Header Metrics
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(appState.selectedLanguage == .ru ? "Ежемесячная утечка" : "Monthly Subscriptions")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                        
-                        Text(CurrencyService.shared.format(amount: totalMonthlyLeaks, currency: "KZT") + " / мес")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(LiquidGlassTheme.Colors.crimson)
-                    }
-                    
-                    Spacer()
-                    
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(appState.selectedLanguage == .ru ? "В год" : "Annual")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                        
-                        Text(CurrencyService.shared.format(amount: totalAnnualLeaks, currency: "KZT") + " / год")
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(LiquidGlassTheme.Colors.amber)
-                    }
-                }
-                
-                // Tangible Real-World Metaphor Callout Chip
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(LiquidGlassTheme.Colors.cyan)
-                    
-                    Text(appState.selectedLanguage == .ru ? "Это равносильно:" : "Equivalent to:")
-                        .font(.system(size: 12, weight: .medium))
+            if !hasAnyLeaks {
+                HStack {
+                    Text("—")
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
                         .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                    
-                    Text(metaphorString)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.white)
+                    Spacer()
+                    Text(loc.noActivityYet)
+                        .font(.system(size: 13))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textTertiary)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8)
-                )
-                
-                // Itemized Subscriptions List
-                VStack(spacing: 8) {
-                    ForEach(store.leaks) { leak in
-                        HStack(spacing: 12) {
-                            // Service Icon
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.white.opacity(0.08))
-                                    .frame(width: 36, height: 36)
-                                
-                                Image(systemName: serviceIcon(for: leak.title))
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(LiquidGlassTheme.Colors.purple)
-                            }
-                            
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(leak.title)
-                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(Color.white)
-                                
-                                Text(leak.serviceCategory)
-                                    .font(.system(size: 11, weight: .regular))
-                                    .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                            }
-                            
-                            Spacer()
-                            
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(leak.formattedMonthlyAmount)
-                                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                                    .monospacedDigit()
-                                    .foregroundStyle(Color.white)
-                                
-                                Text(appState.selectedLanguage == .ru ? "Активна" : "Active")
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(LiquidGlassTheme.Colors.emerald)
-                            }
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Potential Annual Savings
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(loc.potentialAnnualSavings)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+
+                            Text(isHidden ? "••••" : CurrencyService.shared.format(amount: totalAnnualPotential, currency: primaryCurrency, maximumFractionDigits: 0))
+                                .font(.system(size: 22, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(LiquidGlassTheme.Colors.crimson)
+                        }
+
+                        Spacer()
+
+                        Text("\(currentReport.subscriptions.count + store.leaks.count) / \(currentReport.habitualLeaks.count)")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(LiquidGlassTheme.Colors.amber)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(LiquidGlassTheme.Colors.amber.opacity(0.14))
+                            .clipShape(Capsule())
+                    }
+
+                    // Localized Metaphor
+                    if totalAnnualPotential > 0 {
+                        let metaphor = LeakHunterEngine.localizedMetaphor(annualAmount: totalAnnualPotential, language: appState.selectedLanguage)
+                        HStack(spacing: 8) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(LiquidGlassTheme.Colors.cyan)
+                            Text(metaphor)
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Color.white.opacity(0.03))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(LiquidGlassTheme.Colors.glassFillSubtle)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                }
-                
-                // Cancel Recommendation Tip Button
-                Button(action: {
-                    HapticFeedback.light()
-                    withAnimation(LiquidGlassTheme.Motion.springDefault) {
-                        showingOptimizeTip.toggle()
+
+                    // Detected Subscriptions
+                    ForEach(currentReport.subscriptions.prefix(4)) { sub in
+                        HStack(spacing: 12) {
+                            ZStack {
+                                Circle()
+                                    .fill(LiquidGlassTheme.Colors.purple.opacity(0.16))
+                                    .frame(width: 36, height: 36)
+                                Image(systemName: "repeat")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(LiquidGlassTheme.Colors.purple)
+                            }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(sub.merchant)
+                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                                Text("\(sub.cycleDescription) • \(sub.occurrenceCount)×")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                            }
+
+                            Spacer()
+
+                            Text(isHidden ? "••••" : CurrencyService.shared.format(amount: sub.averageAmount, currency: sub.currency, maximumFractionDigits: 0))
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(LiquidGlassTheme.Colors.glassFillSubtle)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "lightbulb.fill")
-                            .font(.system(size: 12))
-                        Text(appState.selectedLanguage == .ru ? "Как сэкономить на подписках?" : "How to optimize subscriptions?")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        Spacer()
-                        Image(systemName: showingOptimizeTip ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 10))
+
+                    // Habitual Micro-Leaks
+                    ForEach(currentReport.habitualLeaks.prefix(4)) { habit in
+                        HStack(spacing: 12) {
+                            ZStack {
+                                Circle()
+                                    .fill(LiquidGlassTheme.Colors.amber.opacity(0.16))
+                                    .frame(width: 36, height: 36)
+                                Image(systemName: "flame.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(LiquidGlassTheme.Colors.amber)
+                            }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(habit.merchant)
+                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                                Text("\(habit.occurrencesPerMonth)× • \(habit.metaphor)")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer()
+
+                            Text(isHidden ? "••••" : CurrencyService.shared.format(amount: habit.monthlyTotal, currency: habit.currency, maximumFractionDigits: 0))
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(LiquidGlassTheme.Colors.crimson)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(LiquidGlassTheme.Colors.glassFillSubtle)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .foregroundStyle(LiquidGlassTheme.Colors.cyan)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                }
-                .buttonStyle(PlainButtonStyle())
-                
-                if showingOptimizeTip {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(appState.selectedLanguage == .ru
-                             ? "• Объедините Яндекс Плюс и Spotify в семейные тарифы для экономии до 50%.\n• Отключите автопродление сервисов, которыми не пользовались больше месяца."
-                             : "• Switch to family plans to save up to 50%.\n• Turn off auto-renew on services unused for 30+ days."
-                        )
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                        .lineSpacing(3)
+
+                    // Stored manual leaks if engine didn't duplicate them
+                    if currentReport.subscriptions.isEmpty {
+                        ForEach(store.leaks) { leak in
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    Circle()
+                                        .fill(LiquidGlassTheme.Colors.purple.opacity(0.16))
+                                        .frame(width: 36, height: 36)
+                                    Image(systemName: "creditcard.fill")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(LiquidGlassTheme.Colors.purple)
+                                }
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(leak.title)
+                                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                                    Text(loc.localizeCategory(leak.serviceCategory))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                                }
+
+                                Spacer()
+
+                                Text(isHidden ? "••••" : CurrencyService.shared.format(amount: leak.monthlyAmount, currency: primaryCurrency, maximumFractionDigits: 0))
+                                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(LiquidGlassTheme.Colors.glassFillSubtle)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
                     }
-                    .padding(12)
-                    .background(Color.white.opacity(0.04))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .transition(.opacity)
                 }
             }
         }
-    }
-    
-    private func serviceIcon(for title: String) -> String {
-        let lower = title.lowercased()
-        if lower.contains("netflix") || lower.contains("кино") { return "tv.fill" }
-        if lower.contains("spotify") || lower.contains("музыка") { return "music.note" }
-        if lower.contains("yandex") { return "play.circle.fill" }
-        if lower.contains("wolt") || lower.contains("доставка") { return "bag.fill" }
-        if lower.contains("gym") || lower.contains("фитнес") { return "figure.run" }
-        return "creditcard.fill"
     }
 }

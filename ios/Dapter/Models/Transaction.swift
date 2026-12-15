@@ -12,9 +12,9 @@ public enum TransactionType: String, CaseIterable, Identifiable, Codable, Sendab
     case expense = "expense"
     case income = "income"
     case transfer = "transfer"
-    
+
     public var id: String { rawValue }
-    
+
     public var displayNameRu: String {
         switch self {
         case .expense: return "Расход"
@@ -22,7 +22,7 @@ public enum TransactionType: String, CaseIterable, Identifiable, Codable, Sendab
         case .transfer: return "Перевод"
         }
     }
-    
+
     public var displayNameKk: String {
         switch self {
         case .expense: return "Шығыс"
@@ -30,7 +30,7 @@ public enum TransactionType: String, CaseIterable, Identifiable, Codable, Sendab
         case .transfer: return "Аударым"
         }
     }
-    
+
     public var displayNameEn: String {
         switch self {
         case .expense: return "Expense"
@@ -38,7 +38,15 @@ public enum TransactionType: String, CaseIterable, Identifiable, Codable, Sendab
         case .transfer: return "Transfer"
         }
     }
-    
+
+    public func localizedName(for language: AppLanguage) -> String {
+        switch language {
+        case .ru: return displayNameRu
+        case .kk: return displayNameKk
+        case .en: return displayNameEn
+        }
+    }
+
     public var sign: String {
         switch self {
         case .expense: return "-"
@@ -56,6 +64,7 @@ public struct Transaction: Identifiable, Codable, Hashable, Sendable {
     public var currency: String
     public var type: TransactionType
     public var categoryId: UUID
+    public var subcategoryId: UUID?
     public var date: Date
     public var accountId: UUID
     public var toAccountId: UUID?
@@ -68,7 +77,10 @@ public struct Transaction: Identifiable, Codable, Hashable, Sendable {
     public var tags: [String]
     public var isExcludedFromAnalytics: Bool
     public var isVerifiedFromStatement: Bool
-    
+    public var splitParentId: UUID?
+    public var isAutoCaptured: Bool
+    public var mccCode: String?
+
     public init(
         id: UUID = UUID(),
         title: String,
@@ -76,6 +88,7 @@ public struct Transaction: Identifiable, Codable, Hashable, Sendable {
         currency: String = "KZT",
         type: TransactionType = .expense,
         categoryId: UUID,
+        subcategoryId: UUID? = nil,
         date: Date = Date(),
         accountId: UUID,
         toAccountId: UUID? = nil,
@@ -87,7 +100,10 @@ public struct Transaction: Identifiable, Codable, Hashable, Sendable {
         balanceAfter: Double? = nil,
         tags: [String] = [],
         isExcludedFromAnalytics: Bool = false,
-        isVerifiedFromStatement: Bool = false
+        isVerifiedFromStatement: Bool = false,
+        splitParentId: UUID? = nil,
+        isAutoCaptured: Bool = false,
+        mccCode: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -95,6 +111,7 @@ public struct Transaction: Identifiable, Codable, Hashable, Sendable {
         self.currency = currency
         self.type = type
         self.categoryId = categoryId
+        self.subcategoryId = subcategoryId
         self.date = date
         self.accountId = accountId
         self.toAccountId = toAccountId
@@ -107,31 +124,53 @@ public struct Transaction: Identifiable, Codable, Hashable, Sendable {
         self.tags = tags
         self.isExcludedFromAnalytics = isExcludedFromAnalytics
         self.isVerifiedFromStatement = isVerifiedFromStatement
+        self.splitParentId = splitParentId
+        self.isAutoCaptured = isAutoCaptured
+        self.mccCode = mccCode
     }
-    
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, amount, currency, type, categoryId, subcategoryId, date, accountId, toAccountId
+        case bankSource, note, isSubscription, rawNotificationText, cardEndingDigits, balanceAfter
+        case tags, isExcludedFromAnalytics, isVerifiedFromStatement, splitParentId, isAutoCaptured, mccCode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.title = try container.decode(String.self, forKey: .title)
+        self.amount = try container.decode(Double.self, forKey: .amount)
+        self.currency = try container.decodeIfPresent(String.self, forKey: .currency) ?? "KZT"
+        self.type = try container.decodeIfPresent(TransactionType.self, forKey: .type) ?? .expense
+        self.categoryId = try container.decode(UUID.self, forKey: .categoryId)
+        self.subcategoryId = try container.decodeIfPresent(UUID.self, forKey: .subcategoryId)
+        self.date = try container.decodeIfPresent(Date.self, forKey: .date) ?? Date()
+        self.accountId = try container.decode(UUID.self, forKey: .accountId)
+        self.toAccountId = try container.decodeIfPresent(UUID.self, forKey: .toAccountId)
+        self.bankSource = try container.decodeIfPresent(String.self, forKey: .bankSource) ?? "Kaspi Bank"
+        self.note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
+        self.isSubscription = try container.decodeIfPresent(Bool.self, forKey: .isSubscription) ?? false
+        self.rawNotificationText = try container.decodeIfPresent(String.self, forKey: .rawNotificationText)
+        self.cardEndingDigits = try container.decodeIfPresent(String.self, forKey: .cardEndingDigits)
+        self.balanceAfter = try container.decodeIfPresent(Double.self, forKey: .balanceAfter)
+        self.tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+        self.isExcludedFromAnalytics = try container.decodeIfPresent(Bool.self, forKey: .isExcludedFromAnalytics) ?? false
+        self.isVerifiedFromStatement = try container.decodeIfPresent(Bool.self, forKey: .isVerifiedFromStatement) ?? false
+        self.splitParentId = try container.decodeIfPresent(UUID.self, forKey: .splitParentId)
+        self.isAutoCaptured = try container.decodeIfPresent(Bool.self, forKey: .isAutoCaptured) ?? false
+        self.mccCode = try container.decodeIfPresent(String.self, forKey: .mccCode)
+    }
+
     /// Merchant convenience accessor
     public var merchant: String {
         get { title }
         set { title = newValue }
     }
-    
+
     /// Formatted signed amount with currency symbol
     public var formattedAmount: String {
         let prefix = type == .expense ? "-" : (type == .income ? "+" : "")
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.groupingSeparator = " "
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 2
-        let numStr = formatter.string(from: NSNumber(value: amount)) ?? String(format: "%.2f", amount)
-        let symbol: String
-        switch currency.uppercased() {
-        case "KZT": symbol = "₸"
-        case "USD": symbol = "$"
-        case "EUR": symbol = "€"
-        case "RUB": symbol = "₽"
-        default: symbol = currency
-        }
-        return "\(prefix)\(numStr) \(symbol)"
+        let formattedAbs = CurrencyService.shared.format(amount: abs(amount), currency: currency)
+        return "\(prefix)\(formattedAbs)"
     }
 }

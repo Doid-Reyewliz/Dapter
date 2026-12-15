@@ -83,25 +83,35 @@ public struct SubscriptionLeak: Identifiable, Codable, Hashable, Sendable {
     public var annualCost: Double {
         monthlyAmount * 12.0
     }
-    
-    /// Formatted monthly amount string
-    public var formattedMonthlyAmount: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.groupingSeparator = " "
-        formatter.maximumFractionDigits = 0
-        let val = formatter.string(from: NSNumber(value: monthlyAmount)) ?? "\(Int(monthlyAmount))"
-        return "\(val) ₸/мес"
+
+    public func formattedMonthlyAmount(for language: AppLanguage, currency: String = "KZT") -> String {
+        let base = CurrencyService.shared.format(amount: monthlyAmount, currency: currency, maximumFractionDigits: 0)
+        switch language {
+        case .ru: return "\(base)/мес"
+        case .kk: return "\(base)/ай"
+        case .en: return "\(base)/mo"
+        }
     }
-    
+
+    public func formattedAnnualCost(for language: AppLanguage, currency: String = "KZT") -> String {
+        let base = CurrencyService.shared.format(amount: annualCost, currency: currency, maximumFractionDigits: 0)
+        switch language {
+        case .ru: return "\(base)/год"
+        case .kk: return "\(base)/жыл"
+        case .en: return "\(base)/yr"
+        }
+    }
+
+    /// Formatted monthly amount string
+    @available(*, deprecated, message: "Use formattedMonthlyAmount(for:currency:) instead")
+    public var formattedMonthlyAmount: String {
+        formattedMonthlyAmount(for: .ru)
+    }
+
     /// Formatted annual cost string
+    @available(*, deprecated, message: "Use formattedAnnualCost(for:currency:) instead")
     public var formattedAnnualCost: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.groupingSeparator = " "
-        formatter.maximumFractionDigits = 0
-        let val = formatter.string(from: NSNumber(value: annualCost)) ?? "\(Int(annualCost))"
-        return "\(val) ₸/год"
+        formattedAnnualCost(for: .ru)
     }
 }
 
@@ -135,19 +145,13 @@ public struct HabitualLeak: Identifiable, Codable, Hashable, Sendable {
         self.currency = currency
         self.metaphor = metaphor
     }
-    
+
+    public static func computeMetaphor(annualAmount: Double, language: AppLanguage) -> String {
+        LeakHunterEngine.localizedMetaphor(annualAmount: annualAmount, language: language)
+    }
+
+    @available(*, deprecated, message: "Use LeakHunterEngine.localizedMetaphor(annualAmount:language:) instead")
     public static func computeMetaphor(annualAmount: Double) -> String {
-        switch annualAmount {
-        case 500_000...:
-            return "Отпуск на море в 5★ отеле 🏖️"
-        case 300_000..<500_000:
-            return "Флагманский смартфон или ноутбук 💻"
-        case 150_000..<300_000:
-            return "Годовой абонемент в топовый фитнес-клуб 🏋️"
-        case 70_000..<150_000:
-            return "Брендовые кроссовки или смарт-часы ⌚"
-        default:
-            return "Несколько хороших книг или ужинов в ресторане 🍽️"
-        }
+        LeakHunterEngine.localizedMetaphor(annualAmount: annualAmount, language: .ru)
     }
 }

@@ -3,7 +3,8 @@
 //  Dapter (iOS - Liquid Glass Design Language)
 //
 //  Custom SwiftUI ViewModifiers implementing optical glass refraction,
-//  specular edge reflections, ambient glows, and spring-tactile press states.
+//  specular edge reflections, ambient glows, spring-tactile press states,
+//  and cross-platform keyboard helpers.
 //
 
 import SwiftUI
@@ -14,7 +15,7 @@ public struct LiquidGlassModifier: ViewModifier {
     public let strokeColor: Color?
     public let isInteractive: Bool
     public let material: Material
-    
+
     public init(
         cornerRadius: CGFloat = LiquidGlassTheme.Radii.card,
         strokeColor: Color? = nil,
@@ -26,28 +27,24 @@ public struct LiquidGlassModifier: ViewModifier {
         self.isInteractive = isInteractive
         self.material = material
     }
-    
+
     public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        
+
         content
             .background {
                 ZStack {
-                    // 1. Apple Ultra-Thin Material for physical refraction of underlying elements
                     shape
                         .fill(material)
-                    
-                    // 2. Tinted frosted surface layer
+
                     shape
                         .fill(isInteractive ? LiquidGlassTheme.Colors.glassFillElevated : LiquidGlassTheme.Colors.glassFillStandard)
-                    
-                    // 3. Directional specular sheen overlay (top-leading to bottom-trailing)
+
                     shape
                         .fill(LiquidGlassTheme.Gradients.glassShine)
                 }
             }
             .overlay {
-                // 4. Directional specular light reflection border
                 if let strokeColor = strokeColor {
                     shape
                         .strokeBorder(strokeColor, lineWidth: 1.0)
@@ -57,9 +54,8 @@ public struct LiquidGlassModifier: ViewModifier {
                 }
             }
             .clipShape(shape)
-            // 5. Multi-stop optical floating shadow
-            .shadow(color: Color.black.opacity(0.28), radius: 18, x: 0, y: 10)
-            .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 2)
+            .shadow(color: LiquidGlassTheme.Colors.shadowColor, radius: 18, x: 0, y: 10)
+            .shadow(color: LiquidGlassTheme.Colors.shadowColor.opacity(0.55), radius: 4, x: 0, y: 2)
     }
 }
 
@@ -67,12 +63,12 @@ public struct LiquidGlassModifier: ViewModifier {
 public struct SpecularBorderModifier: ViewModifier {
     public let cornerRadius: CGFloat
     public let lineWidth: CGFloat
-    
+
     public init(cornerRadius: CGFloat = LiquidGlassTheme.Radii.card, lineWidth: CGFloat = 1.0) {
         self.cornerRadius = cornerRadius
         self.lineWidth = lineWidth
     }
-    
+
     public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
@@ -88,13 +84,13 @@ public struct LiquidGlowModifier: ViewModifier {
     public let color: Color
     public let radius: CGFloat
     public let opacity: Double
-    
+
     public init(color: Color, radius: CGFloat = 16, opacity: Double = 0.3) {
         self.color = color
         self.radius = radius
         self.opacity = opacity
     }
-    
+
     public func body(content: Content) -> some View {
         content
             .shadow(color: color.opacity(opacity), radius: radius, x: 0, y: 0)
@@ -107,12 +103,12 @@ public struct GlassInteractivePressModifier: ViewModifier {
     @State private var isPressed: Bool = false
     public let scale: CGFloat
     public let triggerHaptic: Bool
-    
+
     public init(scale: CGFloat = 0.97, triggerHaptic: Bool = true) {
         self.scale = scale
         self.triggerHaptic = triggerHaptic
     }
-    
+
     public func body(content: Content) -> some View {
         content
             .scaleEffect(isPressed ? scale : 1.0)
@@ -139,12 +135,12 @@ public struct GlassInteractivePressModifier: ViewModifier {
 public struct GlassInteractiveButtonStyle: ButtonStyle {
     public let scale: CGFloat
     public let triggerHaptic: Bool
-    
+
     public init(scale: CGFloat = 0.96, triggerHaptic: Bool = true) {
         self.scale = scale
         self.triggerHaptic = triggerHaptic
     }
-    
+
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? scale : 1.0)
@@ -174,7 +170,7 @@ public extension View {
             material: material
         ))
     }
-    
+
     /// Applies a directional specular highlight border imitating top-left key light illumination.
     func specularBorder(
         cornerRadius: CGFloat = LiquidGlassTheme.Radii.card,
@@ -182,7 +178,7 @@ public extension View {
     ) -> some View {
         modifier(SpecularBorderModifier(cornerRadius: cornerRadius, lineWidth: lineWidth))
     }
-    
+
     /// Adds an ambient optical glow behind the view in the specified brand or category accent.
     func liquidGlow(
         color: Color,
@@ -191,7 +187,7 @@ public extension View {
     ) -> some View {
         modifier(LiquidGlowModifier(color: color, radius: radius, opacity: opacity))
     }
-    
+
     /// Adds tactile spring scaling and glass tap haptics to interactive views.
     func glassInteractivePress(
         scale: CGFloat = 0.97,
@@ -199,7 +195,7 @@ public extension View {
     ) -> some View {
         modifier(GlassInteractivePressModifier(scale: scale, triggerHaptic: triggerHaptic))
     }
-    
+
     /// Convenience modifier for pill-shaped elements (tabs, filters, chips).
     func liquidGlassPill(strokeColor: Color? = nil, isInteractive: Bool = false) -> some View {
         liquidGlass(
@@ -207,5 +203,25 @@ public extension View {
             strokeColor: strokeColor,
             isInteractive: isInteractive
         )
+    }
+
+    /// Cross-platform number pad modifier (guarded for iOS; no-op on macOS).
+    @ViewBuilder
+    func dapterNumberPad() -> some View {
+        #if os(iOS)
+        self.keyboardType(.numberPad)
+        #else
+        self
+        #endif
+    }
+
+    /// Cross-platform decimal pad modifier (guarded for iOS; no-op on macOS).
+    @ViewBuilder
+    func dapterDecimalPad() -> some View {
+        #if os(iOS)
+        self.keyboardType(.decimalPad)
+        #else
+        self
+        #endif
     }
 }

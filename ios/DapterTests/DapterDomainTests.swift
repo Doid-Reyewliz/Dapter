@@ -125,8 +125,65 @@ final class DapterDomainTests: XCTestCase {
         XCTAssertTrue(formatted.contains("₸"))
     }
 
+    private struct StoreSnapshot {
+        let accounts: [Account]
+        let transactions: [Transaction]
+        let categories: [FinancialCategory]
+        let subcategories: [Subcategory]
+        let goals: [FinancialGoal]
+        let budgets: [CategoryBudget]
+        let leaks: [SubscriptionLeak]
+        let debts: [Debt]
+        let recurringRules: [RecurringRule]
+        let impulseCooldowns: [ImpulseCooldown]
+        let p2pRules: [P2PRule]
+        let customParserRules: [CustomParserRule]
+        let deletedTransactionHashes: Set<String>
+        let lastLearnedMove: LearnedCategoryMove?
+        let userProfile: UserProfile
+
+        init(store: FinanceStore) {
+            self.accounts = store.accounts
+            self.transactions = store.transactions
+            self.categories = store.categories
+            self.subcategories = store.subcategories
+            self.goals = store.goals
+            self.budgets = store.budgets
+            self.leaks = store.leaks
+            self.debts = store.debts
+            self.recurringRules = store.recurringRules
+            self.impulseCooldowns = store.impulseCooldowns
+            self.p2pRules = store.p2pRules
+            self.customParserRules = store.customParserRules
+            self.deletedTransactionHashes = store.deletedTransactionHashes
+            self.lastLearnedMove = store.lastLearnedMove
+            self.userProfile = store.userProfile
+        }
+
+        func restore(to store: FinanceStore) {
+            store.accounts = accounts
+            store.transactions = transactions
+            store.categories = categories
+            store.subcategories = subcategories
+            store.goals = goals
+            store.budgets = budgets
+            store.leaks = leaks
+            store.debts = debts
+            store.recurringRules = recurringRules
+            store.impulseCooldowns = impulseCooldowns
+            store.p2pRules = p2pRules
+            store.customParserRules = customParserRules
+            store.deletedTransactionHashes = deletedTransactionHashes
+            store.lastLearnedMove = lastLearnedMove
+            store.userProfile = userProfile
+            store.saveChanges()
+        }
+    }
+
     func testFinanceStoreCRUD() {
         let store = FinanceStore.shared
+        let snapshot = StoreSnapshot(store: store)
+        defer { snapshot.restore(to: store) }
         let initialCount = store.transactions.count
         
         let acc = store.accounts.first!
@@ -156,6 +213,8 @@ final class DapterDomainTests: XCTestCase {
 
     func testBackupExportService() {
         let store = FinanceStore.shared
+        let snapshot = StoreSnapshot(store: store)
+        defer { snapshot.restore(to: store) }
         
         do {
             let json = try store.exportJson()
@@ -189,5 +248,219 @@ final class DapterDomainTests: XCTestCase {
         XCTAssertEqual(ru.totalBalance, "Общий баланс")
         XCTAssertEqual(kk.totalBalance, "Жалпы баланс")
         XCTAssertEqual(en.totalBalance, "Total Balance")
+
+        XCTAssertEqual(ru.navDebts, "Долги")
+        XCTAssertEqual(kk.navDebts, "Қарыздар")
+        XCTAssertEqual(en.navDebts, "Debts")
+        XCTAssertEqual(en.localizeCategory("Продукты и Еда"), "Groceries & Food")
+        XCTAssertEqual(kk.localizeSubcategory("Подписки и стриминг"), "Жазылымдар")
+    }
+
+    func testV2ModelsAndAppTabContracts() {
+        XCTAssertEqual(AppTab.primaryTabs, [.dashboard, .transactions, .analytics, .budgets])
+        XCTAssertEqual(ThemeMode(androidValue: "DARK"), .dark)
+        XCTAssertEqual(ThemeMode(androidValue: "LIGHT"), .light)
+        XCTAssertEqual(ThemeMode(androidValue: "SYSTEM"), .system)
+
+        let fixedDate = Date(timeIntervalSince1970: 1_789_000_000)
+        let debt = Debt(
+            personName: "Алия",
+            initialAmount: 20_000,
+            currentAmount: 5_000,
+            type: .lent,
+            dueDate: fixedDate.addingTimeInterval(86_400),
+            createdAt: fixedDate
+        )
+        XCTAssertEqual(debt.paidAmount, 15_000, accuracy: 0.01)
+        XCTAssertEqual(debt.progress, 0.75, accuracy: 0.001)
+
+        let cooldown = ImpulseCooldown(title: "Watch", targetAmount: 90_000, createdAt: fixedDate, durationHours: 48)
+        XCTAssertEqual(cooldown.expiresAt, fixedDate.addingTimeInterval(48 * 3600))
+        XCTAssertEqual(cooldown.status, .pending)
+
+        XCTAssertFalse(FinancialCategory.defaultSubcategories.isEmpty)
+        XCTAssertTrue(FinancialCategory.defaultSubcategories.contains(where: { $0.id == FinancialCategory.idSubscriptionsSubcategory }))
+    }
+
+    func testFinanceStoreGroupOrphanRepayDebtBudgetAndLearningRegressions() throws {
+        let store = FinanceStore.shared
+        let snapshot = StoreSnapshot(store: store)
+        defer { snapshot.restore(to: store) }
+
+        let acc = Account(
+            name: "Kaspi Gold Test",
+            bankName: "Kaspi Bank",
+            accountNumber: "*4821",
+            balance: 500_000.0,
+            currency: "KZT",
+            isDefault: true
+        )
+        store.accounts = [acc]
+        store.transactions = []
+        store.categories = FinancialCategory.defaultCategories
+        store.subcategories = FinancialCategory.defaultSubcategories
+        store.goals = []
+        store.budgets = []
+        store.leaks = []
+        store.debts = []
+        store.recurringRules = []
+        store.impulseCooldowns = []
+        store.p2pRules = []
+        store.customParserRules = []
+        store.deletedTransactionHashes = []
+        store.lastLearnedMove = nil
+        store.userProfile = UserProfile(primaryCurrency: "KZT", appLanguage: .ru)
+
+        let now = Date()
+
+        // 1. deleteTransaction(id:) clears splitParentId on orphaned children
+        let parentTx = Transaction(
+            title: "Group Dinner",
+            amount: 10_000.0,
+            currency: "KZT",
+            type: .expense,
+            categoryId: FinancialCategory.idFood,
+            date: now,
+            accountId: acc.id
+        )
+        let orphanChild = Transaction(
+            title: "Friend Share",
+            amount: 3_000.0,
+            currency: "KZT",
+            type: .income,
+            categoryId: FinancialCategory.idTransfer,
+            date: now,
+            accountId: acc.id,
+            splitParentId: parentTx.id
+        )
+        store.addTransaction(parentTx)
+        store.addTransaction(orphanChild)
+        store.deleteTransaction(id: parentTx.id)
+        XCTAssertFalse(store.transactions.contains(where: { $0.id == parentTx.id }))
+        let updatedChild = try XCTUnwrap(store.transactions.first(where: { $0.id == orphanChild.id }))
+        XCTAssertNil(updatedChild.splitParentId)
+        store.deleteTransaction(id: orphanChild.id)
+
+        // 2. repayDebt + unlinkLoan ignoring "debt_repayment" transactions
+        let loanTx = Transaction(
+            title: "Перевод Kaspi: Мади",
+            amount: 20_000.0,
+            currency: "KZT",
+            type: .expense,
+            categoryId: FinancialCategory.idTransfer,
+            date: now,
+            accountId: acc.id
+        )
+        store.addTransaction(loanTx)
+        let createdDebts = store.markTransactionsAsLoan([loanTx], type: .lent)
+        let debt = try XCTUnwrap(createdDebts.first)
+        XCTAssertEqual(debt.currentAmount, 20_000.0, accuracy: 0.01)
+
+        store.repayDebt(id: debt.id, amount: 5_000.0, accountId: acc.id)
+        let updatedDebt = try XCTUnwrap(store.debts.first(where: { $0.id == debt.id }))
+        XCTAssertEqual(updatedDebt.currentAmount, 15_000.0, accuracy: 0.01)
+
+        let repaymentTx = try XCTUnwrap(
+            store.transactions.first(where: {
+                $0.tags.contains(where: { $0.caseInsensitiveCompare("debt_repayment") == .orderedSame })
+            })
+        )
+        XCTAssertTrue(repaymentTx.isExcludedFromAnalytics)
+        XCTAssertEqual(MarkTransactionAsLoanEngine.extractDebtId(from: repaymentTx), debt.id)
+
+        store.unlinkLoan(transactionId: repaymentTx.id)
+        let repaymentAfterUnlink = try XCTUnwrap(store.transactions.first(where: { $0.id == repaymentTx.id }))
+        XCTAssertTrue(repaymentAfterUnlink.isExcludedFromAnalytics)
+        XCTAssertTrue(repaymentAfterUnlink.tags.contains(where: { $0.caseInsensitiveCompare("debt_repayment") == .orderedSame }))
+        XCTAssertEqual(MarkTransactionAsLoanEngine.extractDebtId(from: repaymentAfterUnlink), debt.id)
+        XCTAssertEqual(store.debts.first(where: { $0.id == debt.id })?.currentAmount ?? -1.0, 15_000.0, accuracy: 0.01)
+
+        // 3. addTransaction backdated & foreign-currency budget consistency + TransactionGroup net amount
+        let currentMonth = CategoryBudget.currentMonthKey()
+        store.setBudget(CategoryBudget(categoryId: FinancialCategory.idFood, monthlyLimit: 200_000.0, monthKey: currentMonth))
+
+        let priorMonthDate = Calendar.current.date(byAdding: .month, value: -1, to: now) ?? now.addingTimeInterval(-35 * 86_400)
+        let backdatedTx = Transaction(
+            title: "Last Month Groceries",
+            amount: 12_000.0,
+            currency: "KZT",
+            type: .expense,
+            categoryId: FinancialCategory.idFood,
+            date: priorMonthDate,
+            accountId: acc.id
+        )
+        store.addTransaction(backdatedTx)
+        XCTAssertEqual(store.budgets.first(where: { $0.categoryId == FinancialCategory.idFood })?.spentAmount ?? -1.0, 0.0, accuracy: 0.01)
+        XCTAssertEqual(store.monthlyExpense, 0.0, accuracy: 0.01)
+
+        let usdTx = Transaction(
+            title: "Foreign Cafe",
+            amount: 100.0,
+            currency: "USD",
+            type: .expense,
+            categoryId: FinancialCategory.idFood,
+            date: now,
+            accountId: acc.id
+        )
+        store.addTransaction(usdTx)
+        let expectedUsdInKzt = CurrencyService.shared.convert(amount: 100.0, from: "USD", to: "KZT")
+        XCTAssertEqual(store.budgets.first(where: { $0.categoryId == FinancialCategory.idFood })?.spentAmount ?? -1.0, expectedUsdInKzt, accuracy: 0.01)
+        XCTAssertEqual(store.monthlyExpense, expectedUsdInKzt, accuracy: 0.01)
+
+        let groupedParent = Transaction(
+            title: "Shared Dinner",
+            amount: 15_000.0,
+            currency: "KZT",
+            type: .expense,
+            categoryId: FinancialCategory.idFood,
+            date: now,
+            accountId: acc.id
+        )
+        let groupedRefund = Transaction(
+            title: "Split Back",
+            amount: 5_000.0,
+            currency: "KZT",
+            type: .income,
+            categoryId: FinancialCategory.idTransfer,
+            date: now,
+            accountId: acc.id,
+            splitParentId: groupedParent.id
+        )
+        XCTAssertEqual(TransactionGroup.calculateNetAmount(parent: groupedParent, children: [groupedRefund]), 10_000.0, accuracy: 0.01)
+        store.addTransaction(groupedParent)
+        store.addTransaction(groupedRefund)
+        let expectedWithGroup = MoneyMath.add(expectedUsdInKzt, 10_000.0)
+        XCTAssertEqual(store.budgets.first(where: { $0.categoryId == FinancialCategory.idFood })?.spentAmount ?? -1.0, expectedWithGroup, accuracy: 0.01)
+        XCTAssertEqual(store.monthlyExpense, expectedWithGroup, accuracy: 0.01)
+
+        // 4. LearnedCategoryMove exposes editedTxId and movedPastTransactions
+        let pastCoffee = Transaction(
+            title: "Coffee Spot",
+            amount: 1_500.0,
+            currency: "KZT",
+            type: .expense,
+            categoryId: FinancialCategory.idOther,
+            date: now.addingTimeInterval(-3600),
+            accountId: acc.id
+        )
+        let latestCoffee = Transaction(
+            title: "Coffee Spot",
+            amount: 1_800.0,
+            currency: "KZT",
+            type: .expense,
+            categoryId: FinancialCategory.idOther,
+            date: now,
+            accountId: acc.id
+        )
+        store.addTransaction(pastCoffee)
+        store.addTransaction(latestCoffee)
+
+        let move = try XCTUnwrap(
+            store.changeTransactionCategoryWithLearning(txId: latestCoffee.id, categoryId: FinancialCategory.idFood)
+        )
+        XCTAssertEqual(move.editedTxId, latestCoffee.id)
+        XCTAssertEqual(move.movedPastTransactions.map { $0.txId }, [pastCoffee.id])
+        XCTAssertEqual(store.lastLearnedMove?.editedTxId, latestCoffee.id)
+        XCTAssertEqual(store.lastLearnedMove?.movedPastTransactions.map { $0.txId }, [pastCoffee.id])
     }
 }
