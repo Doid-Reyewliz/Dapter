@@ -166,17 +166,18 @@ public final class CurrencyService: @unchecked Sendable {
                 return false
             }
 
-            lock.lock()
-            var updated = cachedRates
-            for curr in SupportedCurrency.allCases where curr != .kzt {
-                if let ratePerKzt = (ratesDict[curr.rawValue] as? NSNumber)?.doubleValue, ratePerKzt > 0.0 {
-                    updated[curr.rawValue] = MoneyMath.divide(1.0, ratePerKzt, scale: 4)
-                }
-            }
             let now = Date().timeIntervalSince1970
-            cachedRates = updated
-            lastUpdatedTimestamp = now
-            lock.unlock()
+            let updated: [String: Double] = lock.withLock {
+                var next = cachedRates
+                for curr in SupportedCurrency.allCases where curr != .kzt {
+                    if let ratePerKzt = (ratesDict[curr.rawValue] as? NSNumber)?.doubleValue, ratePerKzt > 0.0 {
+                        next[curr.rawValue] = MoneyMath.divide(1.0, ratePerKzt, scale: 4)
+                    }
+                }
+                cachedRates = next
+                lastUpdatedTimestamp = now
+                return next
+            }
 
             UserDefaults.standard.set(updated, forKey: Self.cachedRatesKey)
             UserDefaults.standard.set(now, forKey: Self.lastUpdatedKey)

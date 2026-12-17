@@ -354,7 +354,7 @@ public struct SettingsView: View {
                                     .foregroundStyle(selected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
-                                    .background(selected ? LiquidGlassTheme.Gradients.brandPrimary : LiquidGlassTheme.Colors.glassFillSubtle)
+                                    .background(selected ? AnyShapeStyle(LiquidGlassTheme.Gradients.brandPrimary) : AnyShapeStyle(LiquidGlassTheme.Colors.glassFillSubtle))
                                     .clipShape(Capsule())
                             }
                             .buttonStyle(PlainButtonStyle())
@@ -390,7 +390,7 @@ public struct SettingsView: View {
                                 .foregroundStyle(selected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
-                                .background(selected ? LiquidGlassTheme.Gradients.brandPrimary : LiquidGlassTheme.Colors.glassFillSubtle)
+                                .background(selected ? AnyShapeStyle(LiquidGlassTheme.Gradients.brandPrimary) : AnyShapeStyle(LiquidGlassTheme.Colors.glassFillSubtle))
                                 .clipShape(Capsule())
                             }
                             .buttonStyle(PlainButtonStyle())
