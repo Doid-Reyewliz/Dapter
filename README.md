@@ -5,27 +5,30 @@
 <h1 align="center">Dapter</h1>
 
 <p align="center">
-  <b>100% автономное, приватное приложение для учета личных финансов и бюджетирования на Android</b><br/>
-  <i>С автоматическим перехватом банковских уведомлений Казахстана и офлайн-парсингом выписок PDF / CSV</i>
+  <b>100% автономное, приватное приложение для учёта личных финансов и бюджетирования на Android</b><br/>
+  <i>Автоматический перехват уведомлений банков Казахстана, офлайн-парсинг PDF/CSV выписок, сканер ОФД-чеков, умные правила и аналитика Material 3 Expressive</i>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Platform: Android" />
+  <img src="https://img.shields.io/badge/Version-1.2.0-10B981?style=for-the-badge" alt="Version 1.2.0" />
   <img src="https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack_Compose-Material_3_Expressive-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Compose & M3" />
+  <img src="https://img.shields.io/badge/minSdk-24_(Android_7.0%2B)-informational?style=for-the-badge" alt="minSdk 24" />
   <img src="https://img.shields.io/badge/Privacy-100%25_Offline-success?style=for-the-badge&logo=adguard&logoColor=white" alt="100% Offline" />
-  <img src="https://img.shields.io/badge/minSdk-24_(Android_7.0+)-informational?style=for-the-badge" alt="minSdk 24" />
 </p>
+
+> 📱 **Ищете версию для iPhone / iPad?** Нативный клиент на **SwiftUI (iOS 17+, Liquid Glass)** с полным паритетом v1.2.0, виджетом WidgetKit, Apple Shortcuts и сборкой `.ipa` доступен в ветке **[`ios`](../../tree/ios)**.
 
 ---
 
 ## 📖 О проекте
 
-**Dapter** — это современное Android-приложение для управления персональными финансами, созданное с фокусом на **абсолютную приватность данных** и удобство пользователей в Казахстане и странах Центральной Азии.
+**Dapter** (`app.dapter.finance`) — современное Android-приложение для управления личными финансами с фокусом на **абсолютную приватность данных** и экосистему банков Казахстана и Центральной Азии.
 
-В отличие от большинства популярных финансовых приложений, Dapter **не требует регистрации, не имеет облачного бэкенда и не собирает телеметрию**. Все финансовые операции, балансы счетов и выписки хранятся **исключительно локально на вашем устройстве**.
+Dapter **не требует регистрации, не использует облачный бэкенд и не собирает телеметрию**. Все транзакции, балансы, выписки, чеки и зашифрованные бэкапы хранятся исключительно локально на устройстве в базе Room.
 
-Приложение объединяя минималистичную эстетику **Material 3 Expressive** и интерактивные **Bento Grid** аналитические карточки.
+Интерфейс построен на **Material 3 Expressive** с адаптивной Светлой/Тёмной темами, плавной навигацией и интерактивными **Bento Grid** карточками аналитики.
 
 ---
 
@@ -37,175 +40,97 @@
 
 ---
 
-## ✨ Ключевые возможности
+## ✨ Ключевые возможности (v1.2.0)
 
-### ⚡ 1. Автоматический перехват пуш-уведомлений банков
-- **Фоновый перехват на лету**: С помощью `NotificationListenerService` и защищенного `ForegroundService` приложение мгновенно считывает входящие транзакции при совершении покупок или переводах.
-- **BootReceiver**: Сервис автоматически восстанавливает мониторинг после перезагрузки устройства.
-- **Умное распознавание**: Автоматическое извлечение суммы, валюты, типа операции (расход, доход, перевод, кэшбэк), 4 последних цифр карты и актуального остатка на счете.
-- **Встроенная дедупликация**: Исключает повторный учет дублирующихся пушей от банковских приложений.
+### ⚡ 1. Автозахват банковских уведомлений, SMS и свои правила парсинга
+- **Перехват в реальном времени**: `BankNotificationService` (`NotificationListenerService`), `FinFlowForegroundService` и `BootReceiver` фиксируют покупки, переводы, пополнения, кэшбэк, последние 4 цифры карты и актуальный баланс.
+- **Сканер SMS-входящих (`SmsInboxScanner`)**: импорт исторических банковских SMS без облака.
+- **Конструктор правил (`ParserRulesScreen` + `TeachMessageSheet`)**: обучение парсера на любых новых шаблонах сообщений (`CustomRuleEngine`, `MessageTemplate`), адаптивное обучение категориям (`LearnCategoryUseCase`) и P2P-правила.
+- **Дедупликация (`TransactionDeduplicator`)**: склейка дублей между Push, SMS и выписками + tombstone-хеши удалённых операций.
 
-### 🏦 2. Широкая поддержка банков Казахстана
-Система содержит реестр БИК и IBAN-кодов Национального Банка РК (`BankCodeRegistry`) и оптимизированные экстракторы под ключевые банки:
-- **Kaspi Bank** (Kaspi Gold, Kaspi Pay, Kaspi Red)
-- **Freedom Bank** (SuperCard, Цифра Банк, MyFreedom)
-- **Halyk Bank** (Halyk, Homebank)
-- **ForteBank**
-- **Bereke Bank** (ex. Сбербанк Казахстан)
-- **Bank CenterCredit (БЦК / BCC.KZ / StarBanking)**
-- **Jusan Bank**
-- **Eurasian Bank (Smartbank)**
-- **Home Credit Bank (HCB)**
-- **Altyn Bank, Bank RBK, Otbasy Bank, KMF, Kazpost** и более 20 других финансовых институтов.
+### 🏦 2. Поддержка банков Казахстана и офлайн-импорт выписок (PDF & CSV)
+Реестр БИК/IBAN Национального Банка РК (`BankCodeRegistry`) и офлайн-парсинг выписок на устройстве через `pdfbox-android` (UTF-8 / Windows-1251):
+- **Kaspi Bank** (Gold, Pay, Red), **Freedom Bank** (SuperCard, Цифра, MyFreedom), **Halyk Bank** (Homebank), **ForteBank**, **Bereke Bank**, **Bank CenterCredit (BCC.KZ)**, **Jusan Bank**, **Eurasian Bank**, **Home Credit Bank (HCB)**, **Altyn Bank, Bank RBK, Otbasy Bank, KMF, Kazpost** и др.
 
-### 📄 3. 100% Офлайн-парсинг банковских выписок (PDF & CSV)
-- **Полная конфиденциальность**: Обработка PDF-выписок происходит нативно на устройстве через библиотеку `pdfbox-android` в оперативной памяти без обращения к внешним облачным сервисам.
-- **Автоопределение банка**: Алгоритм анализирует заголовок выписки, номер расчетного счета IBAN (`KZ...`) и БИК для выбора нужной стратегии парсинга.
-- **Поддержка форматов**: Специализированные парсеры для выписок Kaspi, Bereke, Freedom, Halyk, HCB, а также универсальный отказоустойчивый CSV/PDF-парсер с поддержкой кодировок UTF-8 и Windows-1251.
+### 🧾 3. Сканер чеков, ОФД QR и точный сплит (`MoneyMath`)
+- **Сканер чеков (`ReceiptScannerScreen`)**: распознавание чеков (`ReceiptImageAnalyzer`) и казахстанских фискальных QR-кодов ОФД (`FiscalQrParser`).
+- **Разделение чеков (`ReceiptSplitter`)**: пресеты и произвольные доли с точной десятичной математикой **`MoneyMath`** (`BigDecimal`, `HALF_UP`, без потери тиынов/копеек).
 
-### 🎯 4. Бюджетирование и Копилка (Финансовые цели)
-- **Лимиты категорий**: Установка месячных бюджетов с наглядным отображением прогресса и предупреждениями о перерасходе.
-- **Копилка (Goals)**: Создание целевых сбережений с установкой дедлайна, целевой суммы и отслеживанием истории пополнений.
+### 🧠 4. Умные финансовые инструменты
+- **Долги и займы (`DebtsScreen`)**: учёт «Мне должны / Я должен», пометка любой транзакции как долга (`MarkTransactionAsLoanUseCase`), частичные и полные возвраты.
+- **Группировка и пакетное редактирование**: объединение операций в группы (`TransactionGroup`), массовое изменение категории/счёта (`BatchEditTransactionsBottomSheet`) и **Inbox Zero** свайп-разбор (`InboxZeroSwipeScreen`).
+- **Бюджеты, Копилка, Подписки и Анти-импульс**: лимиты по категориям с контролем темпа (`BudgetPace`), финансовые цели (`Goals`), календарь регулярных списаний (`SubscriptionCalendarEngine`, `RecurringPaymentWorker`) и вишлист с таймером охлаждения (`ImpulseCooldown`).
+- **Эвристики**: автоматчинг внутренних переводов (`InternalTransferMatcher`), возвратов и кэшбэка (`SplitRefundMatcher`), детектор подписок-утечек (`LeakHunterEngine`), `ConscienceDetectors` и **Time-Cost Lens** (стоимость покупок в часах работы).
 
-### 📊 5. Material 3 Expressive & Bento-аналитика
-- **График недельного ритма (Weekly Rhythm Chart)**: Наглядный динамический обзор активности трат по дням недели.
-- **Карточка финансового здоровья (Financial Health Score)**: Оценка баланса доходов, расходов и соблюдения бюджета.
-- **Суточные привычки трат (Daily Spending Habits)**: Гибкий выбор временных диапазонов и интерактивные диаграммы распределения.
-- **Expressive Calendar Strip**: Горизонтальная интерактивная лента календаря со счетчиком операций на каждый день.
-- **Кастомизация типографики и форм**: Поддержка динамической настройки шрифтов и скруглений интерфейса.
-- **Тактильный отклик (Haptic Feedback)**: Приятная вибрационная обратная связь при взаимодействиях.
+### 📊 5. Глубокая аналитика и Monthly Recap
+- **Financial Health Score**, **прогноз кэшфлоу** (`CashflowForecast`, `SpendOutlook`) и **симулятор сценариев** (`ScenarioSandbox`).
+- **Визуализации**: 26-недельная тепловая карта (`CashFlow26WeekHeatmapCard`), недельный ритм, суточные привычки трат, месячное сравнение и интерактивная лента календаря.
+- **Monthly Recap (`MonthlyRecapScreen`)**: сторис-итоги месяца с экспортом **PNG-постера** (`RecapImageExporter`), **PDF-отчёта** (`RecapPdfExporter`) и карточек для шаринга (`ShareCard`).
 
-### 🌐 6. Мультиязычность
-Интерфейс полностью локализован на три языка:
-- 🇰🇿 **Қазақ тілі**
-- 🇷🇺 **Русский язык**
-- 🇬🇧 **English**
-
-### 💱 7. Мультивалютность и курсы валют
-- Нативная поддержка: **KZT (₸)**, **USD ($)**, **EUR (€)**, **RUB (₽)**, **CNY (¥)**, **GBP (£)**, **TRY (₺)**, **AED (د.إ)**.
-- Офлайн-кэширование обменных курсов с возможностью фонового обновления.
-
-### 🔒 8. Полный суверенитет данных (Backup & Export)
-- **Резервное копирование базы данных**: Экспорт и импорт полной базы данных SQLite/Room в JSON-файл резервной копии.
-- **Экспорт в CSV**: Выгрузка транзакций для анализа в Excel или Google Таблицах.
+### 🔐 6. Безопасность, виджет и системные интеграции
+- **Блокировка приложения**: биометрия (`BiometricAuthManager`) / PIN-код (`LockScreenOverlay`) и режим приватности (встряхивание через `ShakeDetector`).
+- **Шифрованные бэкапы AES-256-GCM**: автоматический и ручной бэкап через SAF с ротацией последних 5 копий (`EncryptedBackupWorker`, `BackupManager`) + экспорт в CSV (`CsvExporter`).
+- **Виджет и быстрый доступ**: домашний виджет **Safe-to-Spend** (`SafeToSpendGlanceWidget` на Jetpack Glance) и плитка быстрых настроек (`QuickExpenseTileService`).
+- **Мультиязычность и мультивалютность**: 🇰🇿 **Қазақша**, 🇷🇺 **Русский**, 🇬🇧 **English** (per-app language `AppCompatDelegate`) и поддержка мировых валют (`CurrencyRateService`).
 
 ---
 
-## 🛠 Технологический стек
+## 🛠 Технологический стек и архитектура
 
-| Область | Технологии / Библиотеки |
-|---|---|
-| **Язык разработки** | [Kotlin 2.0+](https://kotlinlang.org/) |
-| **UI Framework** | [Jetpack Compose](https://developer.android.com/jetpack/compose) (BOM 2024+) |
-| **Дизайн-система** | [Material 3 Expressive](https://m3.material.io/) + Custom Bento Cards |
-| **Архитектура** | MVVM + Clean Architecture + Unidirectional Data Flow (UDF) |
-| **База данных** | [AndroidX Room](https://developer.android.com/training/data-storage/room) + SQLite + KSP |
-| **Асинхронность** | Kotlin Coroutines + StateFlow / SharedFlow |
-| **Парсер PDF** | [pdfbox-android](https://github.com/TomRoush/PdfBox-Android) (100% Offline, Apache-2.0) |
-| **Сетевой стек** | OkHttp + Retrofit + Moshi (используется для обновления курсов валют) |
-| **Изображения** | Coil Compose |
-| **Фоновые службы** | Foreground Service (`dataSync`), `NotificationListenerService`, `BootReceiver` |
-| **Тестирование** | JUnit 4, Robolectric, Roborazzi (Screenshot testing) |
-
----
-
-## 📂 Структура проекта
+- **Язык и UI**: Kotlin 2.0+, Jetpack Compose, Material 3 Expressive (`material3`), Jetpack Glance, Coroutines & Flow
+- **DI и БД**: Koin DI (`AppModule`), Room DB v9 (раздельные `entity/` и `dao/`, безопасные миграции), `BigDecimal` (`MoneyMath`)
+- **Фоновая работа и парсинг**: WorkManager (`EncryptedBackupWorker`, `RecurringPaymentWorker`), `NotificationListenerService`, `pdfbox-android`
+- **Тестирование**: JUnit, Robolectric, Compose UI Tests (`700+` unit-тестов)
 
 ```text
-app/src/main/java/com/example/
-├── FinOfflineApp.kt                 # Application класс и инициализация компонентов
-├── MainActivity.kt                  # Главная Compose Activity и навигация
-├── data/
-│   ├── currency/                    # Сервис курсов валют и конвертации
-│   ├── local/
-│   │   ├── FinDatabase.kt           # Room Database определение и миграции
-│   │   ├── UserProfileManager.kt    # Управление настройками и профилем пользователя
-│   │   ├── dao/                     # Room DAOs (транзакции, категории, счета, цели)
-│   │   └── entity/                  # Room сущности
-│   ├── notification/
-│   │   ├── BankNotificationExtractor.kt      # Движок парсинга push-уведомлений банков
-│   │   ├── BankNotificationService.kt        # NotificationListenerService реализация
-│   │   ├── DapterForegroundService.kt       # Постоянный фоновый сервис мониторинга
-│   │   ├── BootReceiver.kt                   # Автозапуск службы после перезагрузки
-│   │   └── NotificationHelper.kt             # Локальные системные уведомления
-│   └── repository/
-│       └── FinanceRepository.kt     # Единый репозиторий доступа к данным
-├── domain/
-│   ├── backup/                      # Резервное копирование и восстановление БД
-│   ├── export/                      # Экспорт данных в формат CSV
-│   ├── model/                       # Domain модели (Transaction, Account, Goal, Category)
-│   └── parser/
-│       ├── BankCodeRegistry.kt      # Реестр банков Казахстана (БИК, IBAN-коды)
-│       ├── BankStatementParser.kt   # Офлайн-парсеры PDF и CSV выписок
-│       └── CategoryClassifier.kt    # Алгоритм автоматической категоризации расходов
-└── presentation/
-    ├── components/                  # Bento-карточки, M3-чарты, CalendarStrip, Haptic
-    ├── dialogs/                     # Диалоги добавления целей, категорий, кастомизации
-    ├── localization/                # Система переводов (AppLocalization: KK / RU / EN)
-    ├── screens/                     # Экраны: Dashboard, Transactions, Analytics, Budgets, Settings
-    ├── theme/                       # Динамические темы, типографика и палитра M3
-    └── viewmodel/
-        └── MainViewModel.kt         # Центральная ViewModel приложения
+app/src/main/java/app/dapter/finance/
+├── core/            # TransactionDeduplicator, MessageTemplate, SmsInboxScanner, ShakeDetector, motion/UI
+├── data/            # Room FinDatabase (v9), entity/, dao/, repository/, notification/, security/, worker/, currency/
+├── di/              # Koin AppModule
+├── domain/          # backup/, export/ (CSV/PNG/PDF), heuristics/, model/, parser/, recap/, usecase/, util/MoneyMath
+├── presentation/    # screens/, components/, dialogs/, settings/, navigation/, localization/, widget/, tiles/, viewmodel/
+└── ui/theme/        # Material 3 Expressive Color, Type, Shape, Motion, AtmosphericBackground
 ```
 
 ---
 
 ## 🚀 Сборка и запуск
 
-### Системные требования:
-- **Android Studio**: Ladybug (2024.2+) или новее
-- **JDK**: OpenJDK 17 или 21
-- **Android SDK**: `compileSdk 36`, `minSdk 24` (поддержка Android 7.0+)
+### Требования
+- Android Studio Ladybug / Meerkat+ (JDK 11+)
+- Android SDK (`minSdk 24`, `targetSdk 36`)
 
-### Клонирование и компиляция:
-
+### Команды Gradle
 ```bash
-# Клонирование репозитория
-git clone https://github.com/Doid-Reyewliz/Dapter.git
-cd Dapter
-
 # Сборка Debug APK
 ./gradlew assembleDebug
 
-# Запуск тестов
-./gradlew test
+# Запуск unit-тестов
+./gradlew testDebugUnitTest
+
+# Сборка Release APK (требуется keystore или используется debugConfig fallback)
+./gradlew assembleRelease
 ```
 
-### Настройка перехвата уведомлений на устройстве:
-1. Установите собранный APK на телефон.
-2. При первом открытии перейдите в раздел **«Банки»** или **«Настройки»**.
-3. Нажмите кнопку **«Включить перехват уведомлений»** и предоставьте приложению доступ к уведомлениям в настройках Android (`Notification Listener Access`).
-4. Для предотвращения остановки службы системой энергосбережения отключите оптимизацию батареи для Dapter (*Настройки -> Приложения -> Dapter -> Батарея -> Без ограничений*).
-
----
-
-## 🛡 Безопасность и Конфиденциальность
-
-- **Никаких учетных записей**: Приложение работает сразу после установки без регистрации, номеров телефонов или email.
-- **Никакого сбора данных**: Финансовые данные не передаются разработчикам, рекламодателям или сторонним аналитическим системам.
-- **Прозрачность**: Исходный код открыт и доступен для аудита сообществом.
+### Настройка после установки
+1. Выдайте доступ к уведомлениям (*Настройки → Уведомления → Доступ к уведомлениям → Dapter*) для автоматического захвата операций банков.
+2. Отключите оптимизацию батареи для Dapter (*Настройки → Приложения → Dapter → Батарея → Без ограничений*) для стабильной работы в фоне.
 
 ---
 
 ## 🌐 English Summary
 
-**Dapter** is a 100% offline, privacy-focused personal finance and budgeting Android application built with **Jetpack Compose** and **Material 3 Expressive**.
+**Dapter** (`app.dapter.finance`) is a 100% offline, privacy-first personal finance & budgeting app for Android built with **Kotlin**, **Jetpack Compose (Material 3 Expressive)**, **Room**, **Koin**, and **Jetpack Glance**. A native **iOS 17+ SwiftUI (Liquid Glass)** client with full v1.2.0 parity is available on the [`ios`](../../tree/ios) branch.
 
-### Highlights:
-- **Zero Cloud & Zero Telemetry**: All data stays on the user's phone in a local SQLite/Room database.
-- **Live Bank Push Notification Capture**: Automatically extracts transactions from Kazakhstani banks (Kaspi, Freedom, Halyk, Forte, Bereke, BCC, Jusan, Eurasian, etc.) in real time.
-- **Local PDF & CSV Bank Statement Import**: Powered by `pdfbox-android` without uploading files anywhere.
-- **Smart Categorization & Budgeting**: Auto-categorizes expenses, tracks category limits, and supports savings goals (piggy bank).
-- **Expressive Bento UI**: Weekly rhythm charts, daily spending patterns, and interactive calendar strips.
-- **Multilingual & Multicurrency**: Supports Kazakh 🇰🇿, Russian 🇷🇺, English 🇬🇧, and world currencies.
+- **Zero Cloud & Zero Telemetry**: All data stays locally on-device with biometric/PIN lock, Privacy Mode, and AES-256-GCM encrypted backups.
+- **Automated Capture & Offline Statements**: Real-time Kazakhstan bank push/SMS capture, custom parser rules & Teach Message, deduplication, and offline PDF/CSV statement import (`pdfbox-android`).
+- **Smart Finance & Deep Analytics**: OFD QR receipt scanner & exact `BigDecimal` `ReceiptSplitter`, Debts, Transaction Grouping & Batch Edit, Inbox Zero Swipe, Subscription Calendar, Impulse Cooldown, Cashflow Forecast, Scenario Sandbox, 26-Week Heatmap, Leak Hunter, Monthly Recap (PNG/PDF export), Safe-to-Spend Glance Widget, and KK/RU/EN localization.
 
 ---
 
 ## 📄 Лицензия
 
 Распространяется под лицензией [Apache License 2.0](LICENSE) или MIT.
-
----
 
 <p align="center">
   Разработано с заботой о приватности и удобстве пользователей 🇰🇿
