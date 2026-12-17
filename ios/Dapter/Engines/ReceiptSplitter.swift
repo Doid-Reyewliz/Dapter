@@ -127,6 +127,7 @@ public enum ReceiptSplitter {
         if !tags.contains(ruleSplitTag) {
             tags.append(ruleSplitTag)
         }
+        primaryTx.tags = tags
 
         let secondaryTx = Transaction(
             id: UUID(),
@@ -180,6 +181,7 @@ public enum ReceiptSplitter {
         if !tags.contains(ruleSplitTag) {
             tags.append(ruleSplitTag)
         }
+        primaryTx.tags = tags
 
         var children: [Transaction] = []
         for idx in 1..<parts.count {

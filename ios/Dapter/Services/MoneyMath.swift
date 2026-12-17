@@ -39,7 +39,8 @@ public enum MoneyMath {
     }
 
     private static func toDouble(_ decimal: Decimal) -> Double {
-        NSDecimalNumber(decimal: decimal).doubleValue
+        let str = NSDecimalNumber(decimal: decimal).description(withLocale: posixLocale)
+        return Double(str) ?? NSDecimalNumber(decimal: decimal).doubleValue
     }
 
     // MARK: - Rounding

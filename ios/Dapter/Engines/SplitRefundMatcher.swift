@@ -109,7 +109,7 @@ public enum SplitRefundMatcher {
 
                 let eligible: Bool
                 if cached.isCashback {
-                    eligible = inc.accountId == expense.accountId || expense.amount >= 100.0
+                    eligible = inc.accountId == expense.accountId && expense.amount >= 100.0
                 } else {
                     eligible = expense.amount >= minExpenseThreshold
                 }

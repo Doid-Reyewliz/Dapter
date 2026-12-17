@@ -35,4 +35,4 @@ jobs:
       - name: Run Swift Package Tests
         working-directory: ios
         run: |
-          swift test -v
+          swift test

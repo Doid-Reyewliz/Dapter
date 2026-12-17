@@ -444,7 +444,7 @@ public final class TransactionDeduplicator: Sendable {
     }
 
     public static func isSameAmount(_ a1: Double, _ a2: Double) -> Bool {
-        abs(a1 - a2) < amountEpsilon
+        abs(MoneyMath.subtract(a1, a2, scale: 4)) < amountEpsilon
     }
 
     public static func normalizeMerchant(_ merchant: String) -> String {
