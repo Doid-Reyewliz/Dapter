@@ -20,6 +20,9 @@ targets:
     platform: iOS
     sources:
       - path: Dapter
+        excludes:
+          - Info.plist
+          - Dapter.entitlements
     info:
       path: Dapter/Info.plist
     entitlements:
@@ -30,6 +33,7 @@ targets:
         SWIFT_VERSION: "5.9"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
     dependencies:
       - target: DapterWidgetExtension
         embed: true
@@ -39,6 +43,9 @@ targets:
     platform: iOS
     sources:
       - path: DapterWidget
+        excludes:
+          - Info.plist
+          - DapterWidget.entitlements
       - path: Dapter/Models/WidgetSnapshot.swift
       - path: Dapter/Services/MoneyMath.swift
       - path: Dapter/Services/CurrencyService.swift
@@ -53,6 +60,7 @@ targets:
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         SKIP_INSTALL: true
         TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
 
   DapterTests:
     type: bundle.unit-test
@@ -67,3 +75,19 @@ targets:
         GENERATE_INFOPLIST_FILE: true
     dependencies:
       - target: Dapter
+
+schemes:
+  Dapter:
+    build:
+      targets:
+        Dapter: all
+        DapterWidgetExtension: all
+        DapterTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - DapterTests
+    archive:
+      config: Release

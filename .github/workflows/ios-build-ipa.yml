@@ -1,0 +1,80 @@
+name: iOS Build IPA & Xcode Project
+
+on:
+  push:
+    branches: [ main, ios ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-build-ipa.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Generate Xcode Project & Build Unsigned IPA
+    runs-on: macos-15-intel
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift version
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Dapter.xcodeproj
+        working-directory: ios
+        run: |
+          xcodegen generate
+          ls -la Dapter.xcodeproj
+
+      - name: Package Dapter.xcodeproj
+        working-directory: ios
+        run: |
+          zip -r -y ../Dapter-xcodeproj.zip Dapter.xcodeproj
+
+      - name: Build iOS Release App (Unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project Dapter.xcodeproj \
+            -scheme Dapter \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package Unsigned IPA
+        working-directory: ios
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/Dapter.app"
+          test -d "$APP_PATH"
+          rm -rf Payload ../Dapter-1.2.0-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y ../Dapter-1.2.0-unsigned.ipa Payload
+          ls -lh ../Dapter-1.2.0-unsigned.ipa
+
+      - name: Upload Dapter-1.2.0-unsigned.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dapter-iOS-1.2.0-unsigned-ipa
+          path: Dapter-1.2.0-unsigned.ipa
+          retention-days: 30
+
+      - name: Upload Dapter.xcodeproj
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dapter-iOS-XcodeProject
+          path: Dapter-xcodeproj.zip
+          retention-days: 30
