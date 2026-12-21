@@ -14,3 +14,4 @@ debug.keystore
 .agents/
 skills-lock.json
 *.litertlm
+local-models/

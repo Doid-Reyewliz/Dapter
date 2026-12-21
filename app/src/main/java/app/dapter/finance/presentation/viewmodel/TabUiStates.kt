@@ -49,7 +49,7 @@ data class AppChromeState(
     val previousTab: NavTab = NavTab.DASHBOARD,
     val themeMode: String = "SYSTEM",
     val showNavLabels: Boolean = true,
-    val aiMascot: String = "dap",
+    val aiMascot: String = "dapy",
     val hasSelectedDetailTransaction: Boolean = false,
     val showFilterFabMenu: Boolean = false,
     val isParsingStatement: Boolean = false,

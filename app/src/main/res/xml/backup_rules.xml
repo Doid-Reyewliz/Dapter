@@ -7,4 +7,7 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="ai_settings_prefs.xml" />
+    <exclude domain="file" path="models/" />
+    <exclude domain="file" path="auto_backups/" />
+    <exclude domain="external" path="auto_backups/" />
 </full-backup-content>

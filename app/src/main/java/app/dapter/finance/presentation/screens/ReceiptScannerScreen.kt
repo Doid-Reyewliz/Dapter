@@ -60,6 +60,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dapter.finance.core.ai.categorization.AiMerchantCategorizer
+import app.dapter.finance.core.ai.receipt.AiReceiptStructurer
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.parser.CategoryClassifier
@@ -100,6 +102,14 @@ fun ReceiptScannerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val receiptStructurer = remember {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<AiReceiptStructurer>()
+            ?: AiReceiptStructurer()
+    }
+    val aiCategorizer = remember {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<AiMerchantCategorizer>()
+            ?: AiMerchantCategorizer()
+    }
 
     var rawInput by rememberSaveable { mutableStateOf("") }
     var merchant by rememberSaveable { mutableStateOf("Чек покупки") }
@@ -218,6 +228,49 @@ fun ReceiptScannerScreen(
         } else {
             rawInput = result.rawText
             parseInput(result.rawText)
+            // Enrich non-QR OCR receipts with multi-line + on-device AI structuring
+            scope.launch {
+                val structured = runCatching { receiptStructurer.structureOcrReceipt(result.rawText) }.getOrNull()
+                if (structured != null) {
+                    if (structured.merchant.isNotBlank()) {
+                        merchant = structured.merchant
+                    }
+                    if (structured.totalAmount > 0.0) {
+                        amountText = if (structured.totalAmount % 1.0 == 0.0) {
+                            structured.totalAmount.toLong().toString()
+                        } else {
+                            structured.totalAmount.toString()
+                        }
+                    }
+                    if (structured.timestampMillis != null && structured.timestampMillis > 0L) {
+                        parsedTimestamp = structured.timestampMillis
+                    }
+                    if (structured.items.isNotEmpty()) {
+                        lineItems = structured.items.map { ReceiptLineItem(it.name, it.price) }
+                    }
+                    // Refine category with AiMerchantCategorizer if still unassigned
+                    val currentCat = state.categories.firstOrNull { it.id == selectedCategoryId }
+                    if (currentCat == null || AiMerchantCategorizer.isOtherCategory(currentCat)) {
+                        val syntheticTx = Transaction(
+                            id = 0L,
+                            accountId = selectedAccountId ?: 1L,
+                            amount = structured.totalAmount,
+                            currency = "KZT",
+                            type = TransactionType.EXPENSE,
+                            categoryId = selectedCategoryId ?: 15L,
+                            merchant = merchant,
+                            timestamp = parsedTimestamp,
+                            note = result.rawText.take(200),
+                        )
+                        val suggestion = runCatching {
+                            aiCategorizer.suggestCategory(syntheticTx, state.categories, state.subcategories, state.transactions)
+                        }.getOrNull()
+                        if (suggestion != null) {
+                            selectedCategoryId = suggestion.suggestedCategory.id
+                        }
+                    }
+                }
+            }
         }
     }
 

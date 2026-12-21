@@ -43,7 +43,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import app.dapter.finance.core.ai.categorization.AiCategorySuggestion
+import app.dapter.finance.presentation.localization.AppLanguage
+import app.dapter.finance.ui.theme.PillShape
+import app.dapter.finance.ui.theme.isDapterDarkTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -120,7 +125,8 @@ fun InboxZeroSwipeDialog(
     onConfirmCategory: (Transaction) -> Unit,
     onChangeCategory: (Transaction, Category) -> Unit,
     onExcludeTransaction: (Transaction) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSuggestAiCategory: (suspend (Transaction) -> AiCategorySuggestion?)? = null,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -157,7 +163,8 @@ fun InboxZeroSwipeDialog(
                 onConfirm = onConfirmCategory,
                 onChange = onChangeCategory,
                 onExclude = onExcludeTransaction,
-                onClose = onDismiss
+                onClose = onDismiss,
+                onSuggestAiCategory = onSuggestAiCategory,
             )
         }
     }
@@ -171,7 +178,8 @@ fun InboxZeroSwipeContent(
     onConfirm: (Transaction) -> Unit,
     onChange: (Transaction, Category) -> Unit,
     onExclude: (Transaction) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onSuggestAiCategory: (suspend (Transaction) -> AiCategorySuggestion?)? = null,
 ) {
     val haptic = rememberTactileFeedback()
     val view = LocalView.current
@@ -296,11 +304,77 @@ fun InboxZeroSwipeContent(
         Spacer(modifier = Modifier.height(6.dp))
 
         if (currentTx != null) {
+            val strings = LocalAppStrings.current
+            val isDark = isDapterDarkTheme()
+            var aiSuggestion by remember(currentTx.id) { mutableStateOf<AiCategorySuggestion?>(null) }
+            LaunchedEffect(currentTx.id, onSuggestAiCategory) {
+                aiSuggestion = if (onSuggestAiCategory != null) {
+                    runCatching { onSuggestAiCategory(currentTx) }.getOrNull()
+                } else {
+                    null
+                }
+            }
+
             Text(
-                text = "Перетяните в категорию на орбите • вверх: скрыть",
+                text = when (strings.language) {
+                    AppLanguage.KAZAKH -> "Орбитадағы санатқа сүйреңіз • жоғары: жасыру"
+                    AppLanguage.RUSSIAN -> "Перетяните в категорию на орбите • вверх: скрыть"
+                    AppLanguage.ENGLISH -> "Drag to a category on orbit • swipe up to hide"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            // One-tap AI Suggestion Pill (applies category + auto-learns merchant rule via LearnCategoryUseCase)
+            val activeSuggestion = aiSuggestion
+            if (activeSuggestion != null && activeSuggestion.suggestedCategory.id != currentTx.categoryId) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val catColor = CategoryVisualRegistry.getColor(activeSuggestion.suggestedCategory.colorHex)
+                val catBg = CategoryVisualRegistry.getContainerColor(
+                    catColor,
+                    MaterialTheme.colorScheme.surfaceContainer,
+                    isDark,
+                )
+                val localizedCatName = strings.localizeCategory(activeSuggestion.suggestedCategory.name)
+                Surface(
+                    onClick = {
+                        performConfirmHaptic()
+                        settledBurstTick++
+                        onChange(currentTx, activeSuggestion.suggestedCategory)
+                        advanceCard(currentTx.id)
+                    },
+                    shape = PillShape,
+                    color = catBg,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .testTag("inbox_zero_ai_suggestion_pill"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = catColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "AI: $localizedCatName • Қолдану және есте сақтау"
+                                AppLanguage.RUSSIAN -> "ИИ: $localizedCatName • Применить и запомнить"
+                                AppLanguage.ENGLISH -> "AI: $localizedCatName • Apply & learn"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 

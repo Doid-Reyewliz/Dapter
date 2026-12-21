@@ -29,7 +29,11 @@ object ChatMessageFacts {
         "add_transaction",
         "add_transactions",
         "update_transaction",
-        "delete_transaction"
+        "delete_transaction",
+        "add_debt",
+        "set_budget",
+        "add_goal",
+        "add_impulse_cooldown"
     )
 
     private const val WB_START = """(?<![\p{L}\p{N}_])"""
@@ -68,23 +72,27 @@ object ChatMessageFacts {
     )
 
     private val QUESTION_START_REGEX = Regex(
-        pattern = """(?iu)^\s*(?:(?:а|ну|и|но|кстати|hey|so|and|but|ал)[,\s]+)?(?:сколько|какой|какая|какие|каков|покажи|выведи|расскажи|подскажи|проанализируй|была\s+ли|есть\s+ли|хватит\s+ли|можно\s+ли|где|когда|почему|зачем|how\s+much|how\s+many|what\s+(?:is|are|was|were)|show(?:\s+me)?|list|tell\s+me|analyze|did\s+i|can\s+i|қанша|қалай|көрсет|бар\s+ма)${WB_END}"""
+        pattern = """(?iu)^\s*(?:(?:а|ну|и|но|кстати|hey|so|and|but|ал)[,\s]+)?(?:сколько|как(?:\s+(?:мне|нам|лучше|быстрее|можно|проще|правильно))?|какой|какая|какие|каков|покажи|выведи|расскажи|подскажи|посоветуй|проанализируй|сравни(?:ть)?|сравнение|динамик[ау]|была\s+ли|есть\s+ли|хватит(?:\s+ли)?|можно(?:\s+ли)?|с?могу(?:\s+ли)?(?:\s+я)?|потяну(?:\s+ли)?|стоит(?:\s+ли)?|реально(?:\s+ли)?|где|когда|почему|зачем|куда|кто\s+(?:мне\s+)?должен|кому\s+я\s+долж\p{L}*|how\s+(?:much|many|to|can|do|should)|what\s+(?:is|are|was|were|if)|show(?:\s+me)?|list|tell\s+me|analyze|compare|did\s+i|can\s+i|could\s+i|should\s+i|who\s+owes|қанша|қалай|көрсет|салыстыр\p{L}*|бар\s+ма|кім\s+маған\s+қарыз)${WB_END}"""
     )
 
     private val INTERROGATIVE_PHRASE_REGEX = Regex(
-        pattern = """(?iu)${WB_START}(?:сколько(?:\s+(?:я|мы|ты|вы|он|она|они|всего|уже|потратил\p{L}*|ушло|осталось|стоит|было))?|how\s+much|how\s+many|what\s+(?:is|are|was|were)\s+(?:my|the|total|spent|balance|limit)|did\s+i\s+spend|can\s+i\s+afford|қанша(?:\s+(?:жұмсадым|қалды|бар|болды))?|покажи|выведи|расскажи|подскажи|проанализируй|была\s+ли|есть\s+ли|хватит\s+ли|можно\s+ли|бар\s+ма)${WB_END}"""
+        pattern = """(?iu)${WB_START}(?:сколько(?:\s+(?:я|мы|ты|вы|он|она|они|всего|уже|нужно|надо|можно|потратил\p{L}*|ушло|осталось|стоит|было))?|как\s+(?:мне\s+|нам\s+|лучше\s+|быстрее\s+|можно\s+|проще\s+)?(?:накопить|отложить|собрать|сэкономить|сократить|уменьшить|улучшить|изменил\p{L}*)|по\s+сравнению|на\s+сколько\s+(?:больше|меньше)|how\s+(?:much|many|to|can\s+i|do\s+i|should\s+i)|what\s+(?:is|are|was|were)\s+(?:my|the|total|spent|balance|limit)|what\s+if\s+i\s+buy|did\s+i\s+spend|can\s+i\s+(?:afford|buy|get|save)|could\s+i\s+(?:afford|buy)|should\s+i\s+(?:buy|save)|compare(?:d)?|қанша(?:\s+(?:жұмсадым|қалды|бар|болды|жинау|қою))?|қалай(?:\s+(?:жинау|үнемдеу|жинаймын|үнемдеймін|өзгерді))?|салыстыр\p{L}*|покажи|выведи|расскажи|подскажи|посоветуй|проанализируй|сравни(?:ть)?|сравнение|динамик[ау]|была\s+ли|есть\s+ли|хватит(?:\s+ли)?|можно(?:\s+ли)?|с?могу(?:\s+ли)?(?:\s+я)?\s+(?:себе\s+)?(?:позволить|купить|взять|потянуть)|потяну(?:\s+ли)?|стоит(?:\s+ли)?\s+(?:купить|брать|покупать)|бар\s+ма)${WB_END}"""
+    )
+
+    private val ADVISORY_QUESTION_REGEX = Regex(
+        pattern = """(?iu)${WB_START}(?:как\s+(?:мне\s+|нам\s+|лучше\s+|быстрее\s+|можно\s+|проще\s+|правильно\s+)?(?:накопить|отложить|собрать|сэкономить|сократить|уменьшить|улучшить|распределить|планировать)|сколько\s+(?:нужно|надо|стоит|лучше)\s+(?:откладывать|копить|тратить)|посоветуй|что\s+(?:можно\s+)?сократить|как\s+урезать|how\s+(?:to|can\s+i|do\s+i|should\s+i)\s+(?:save|put\s+aside|cut|reduce|budget)|how\s+much\s+(?:should|do)\s+i\s+(?:need\s+to\s+)?save|қалай\s+.*(?:жинау|үнемдеу|жинаймын|үнемдеймін)|(?:жинауға|үнемдеуге)\s+(?:болады|керек))${WB_END}"""
     )
 
     private val COMMAND_MUTATION_VERB_REGEX = Regex(
-        pattern = """(?iu)${WB_START}(?:добавь(?:те)?|добавишь|добавить|запиши(?:те)?|записать|внеси(?:те)?|внести|создай(?:те)?|создать|удали(?:те)?|удалить|убери(?:те)?|убрать|измени(?:те)?|изменить|обнови(?:те)?|обновить|поправь(?:те)?|поправить|add|log|record|create|delete|remove|update|edit|қос|жаз|өшір|өзгерт)${WB_END}"""
+        pattern = """(?iu)${WB_START}(?:добавь(?:те)?|добавишь|добавить|запиши(?:те)?|записать|внеси(?:те)?|внести|создай(?:те)?|создать|удали(?:те)?|удалить|убери(?:те)?|убрать|измени(?:те)?|изменить|обнови(?:те)?|обновить|поправь(?:те)?|поправить|поставь(?:те)?|установи(?:те)?|отложи(?:те)?|add|log|record|create|delete|remove|update|edit|set|postpone|cooldown|қос|жаз|өшір|өзгерт|қой|кейінге\s+қалдыр)${WB_END}"""
     )
 
     private val REPORTED_PAYMENT_VERB_REGEX = Regex(
-        pattern = """(?iu)${WB_START}(?:потратил[аи]?|купил[аи]?|оплатил[аи]?|заплатил[аи]?|перев[её]л[аи]?|получил[аи]?|заработал[аи]?|пополнил[аи]?|списали|spent|paid|bought|earned|received|жұмсадым|төледім|алдым)${WB_END}"""
+        pattern = """(?iu)${WB_START}(?:потратил[аи]?|купил[аи]?|оплатил[аи]?|заплатил[аи]?|перев[её]л[аи]?|получил[аи]?|заработал[аи]?|пополнил[аи]?|списали|дал[аи]?|одолжил[аи]?|занял[аи]?|взял[аи]?\s+в\s+долг|spent|paid|bought|earned|received|lent|borrowed|owed|жұмсадым|төледім|алдым|қарыз\s+(?:бердім|алдым))${WB_END}"""
     )
 
     private val PAYMENT_CONTEXT_REGEX = Regex(
-        pattern = """(?iu)(?:₸|\$|€|₽|${WB_START}(?:kzt|тг|тенге|usd|eur|rub|руб|доллар(?:ов|а)?|евро|кофе|такси|обед|ужин|завтрак|продукты|магазин[еа]?|аптек[аеу]|чек|покупк[аиуе]|расход[ыа]?|доход[ыа]?|перевод[ыа]?|оплат[ауеы]|зарплат[ауы]|аванс|подписк[ауи]|долг[аи]?|coffee|lunch|dinner|taxi|groceries|payment|expense|income|transfer|salary)${WB_END})"""
+        pattern = """(?iu)(?:₸|\$|€|₽|${WB_START}(?:kzt|тг|тенге|usd|eur|rub|руб|доллар(?:ов|а)?|евро|кофе|такси|обед|ужин|завтрак|продукты|магазин[еа]?|аптек[аеу]|чек|покупк[аиуе]|расход[ыа]?|доход[ыа]?|перевод[ыа]?|оплат[ауеы]|зарплат[ауы]|аванс|подписк[ауи]|долг[аиу]?|бюджет[ау]?|лимит[ау]?|цел[ьию]|накоп(?:и(?:ть)?|ление)|пауз[ауе]|анти-?импульс|қарыз|мақсат|coffee|lunch|dinner|taxi|groceries|payment|expense|income|transfer|salary|debt|loan|budget|limit|goal|cooldown)${WB_END})"""
     )
 
     private val NON_PAYMENT_UNIT_REGEX = Regex(
@@ -142,9 +150,9 @@ object ChatMessageFacts {
                     violations += FactViolation.AMOUNT_NOT_IN_MESSAGE
                     reasons += "Сумма $toolAmount отсутствует в сообщении пользователя"
                 }
-            } else if (normalizedTool == "add_transaction" || normalizedTool == "add_transactions") {
+            } else if (normalizedTool in setOf("add_transaction", "add_transactions", "add_debt", "set_budget", "add_goal", "add_impulse_cooldown")) {
                 violations += FactViolation.AMOUNT_NOT_IN_MESSAGE
-                reasons += "Для создания транзакции требуется сумма из сообщения"
+                reasons += "Для создания записи требуется сумма из сообщения"
             }
         } else if (toolAmount != null && !containsMatchingAmount(extractedAmounts, toolAmount)) {
             violations += FactViolation.AMOUNT_NOT_IN_MESSAGE
@@ -209,6 +217,7 @@ object ChatMessageFacts {
         if (STANDALONE_CODE_ONLY_REGEX.matches(trimmed)) return false
         if (GREETING_ONLY_REGEX.matches(trimmed)) return false
         if (NEGATED_USER_COMMAND_REGEX.containsMatchIn(trimmed)) return false
+        if (ADVISORY_QUESTION_REGEX.containsMatchIn(trimmed)) return false
 
         val hasCommandVerb = COMMAND_MUTATION_VERB_REGEX.containsMatchIn(trimmed)
         val hasReportedVerb = REPORTED_PAYMENT_VERB_REGEX.containsMatchIn(trimmed)

@@ -23,10 +23,11 @@ import kotlin.coroutines.coroutineContext
 /** Default inactivity window before local LLM weights are evicted from RAM. */
 const val IDLE_UNLOAD_TIMEOUT_MS: Long = 30_000L
 
-/** Execution backend currently hosting local LLM weights in memory. */
+/** Execution backend currently hosting LLM inference. */
 enum class BackendMode {
     GPU,
     CPU,
+    CLOUD_HYDROGEN,
     UNLOADED,
 }
 
@@ -78,7 +79,7 @@ interface LlmBackendDelegate {
     fun estimatedRamBytes(mode: BackendMode): Long = when (mode) {
         BackendMode.GPU -> DEFAULT_GPU_RAM_BYTES
         BackendMode.CPU -> DEFAULT_CPU_RAM_BYTES
-        BackendMode.UNLOADED -> 0L
+        BackendMode.CLOUD_HYDROGEN, BackendMode.UNLOADED -> 0L
     }
 
     companion object {
@@ -156,7 +157,7 @@ class LocalSandboxLlmDelegate(
     override fun estimatedRamBytes(mode: BackendMode): Long = when (mode) {
         BackendMode.GPU -> gpuAllocatedBytes
         BackendMode.CPU -> cpuAllocatedBytes
-        BackendMode.UNLOADED -> 0L
+        BackendMode.CLOUD_HYDROGEN, BackendMode.UNLOADED -> 0L
     }
 }
 

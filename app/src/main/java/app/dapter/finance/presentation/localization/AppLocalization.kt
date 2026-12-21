@@ -1696,9 +1696,9 @@ class AppStrings(val language: AppLanguage) {
     }
 
     val aiInputPlaceholder: String = when (language) {
-        AppLanguage.KAZAKH -> "Сұрақ немесе шығын жазыңыз…"
-        AppLanguage.RUSSIAN -> "Спросите или запишите трату…"
-        AppLanguage.ENGLISH -> "Ask anything or log expense…"
+        AppLanguage.KAZAKH -> "Сұрақ немесе шығын…"
+        AppLanguage.RUSSIAN -> "Вопрос или трата…"
+        AppLanguage.ENGLISH -> "Ask or log expense…"
     }
 
     val aiQuickPrompts: List<Pair<String, String>> = when (language) {
@@ -1761,6 +1761,26 @@ class AppStrings(val language: AppLanguage) {
             AppLanguage.KAZAKH -> "Транзакцияны өшіру"
             AppLanguage.RUSSIAN -> "Удаление транзакции"
             AppLanguage.ENGLISH -> "Delete transaction"
+        }
+        MutationToolType.ADD_DEBT -> when (language) {
+            AppLanguage.KAZAKH -> "Қарыз қосу"
+            AppLanguage.RUSSIAN -> "Новый долг"
+            AppLanguage.ENGLISH -> "Add debt"
+        }
+        MutationToolType.SET_BUDGET -> when (language) {
+            AppLanguage.KAZAKH -> "Бюджет лимиті"
+            AppLanguage.RUSSIAN -> "Лимит бюджета"
+            AppLanguage.ENGLISH -> "Set budget limit"
+        }
+        MutationToolType.ADD_GOAL -> when (language) {
+            AppLanguage.KAZAKH -> "Жаңа мақсат"
+            AppLanguage.RUSSIAN -> "Новая цель"
+            AppLanguage.ENGLISH -> "Add goal"
+        }
+        MutationToolType.ADD_IMPULSE_COOLDOWN -> when (language) {
+            AppLanguage.KAZAKH -> "Сатып алу кідірісі"
+            AppLanguage.RUSSIAN -> "Пауза покупки"
+            AppLanguage.ENGLISH -> "Impulse cooldown"
         }
     }
 
@@ -1867,9 +1887,9 @@ class AppStrings(val language: AppLanguage) {
     }
 
     fun aiConfirmedMutation(label: String): String = when (language) {
-        AppLanguage.KAZAKH -> "Расталды: ${label.lowercase()} орындалды."
-        AppLanguage.RUSSIAN -> "Подтверждено: ${label.lowercase()} выполнена."
-        AppLanguage.ENGLISH -> "Confirmed: ${label.lowercase()} executed."
+        AppLanguage.KAZAKH -> "Расталды: ${label.lowercase()}."
+        AppLanguage.RUSSIAN -> "Подтверждено: ${label.lowercase()}."
+        AppLanguage.ENGLISH -> "Confirmed: ${label.lowercase()}."
     }
 
     val aiMutationFailedFallback: String = when (language) {
@@ -1879,9 +1899,9 @@ class AppStrings(val language: AppLanguage) {
     }
 
     fun aiRejectedMutation(label: String): String = when (language) {
-        AppLanguage.KAZAKH -> "Қабылданбады: ${label.lowercase()} тоқтатылды, ДҚ өзгермеді."
-        AppLanguage.RUSSIAN -> "Отклонено: ${label.lowercase()} отменена, БД не изменена."
-        AppLanguage.ENGLISH -> "Rejected: ${label.lowercase()} cancelled, DB unchanged."
+        AppLanguage.KAZAKH -> "Бас тартылды: ${label.lowercase()}."
+        AppLanguage.RUSSIAN -> "Отменено: ${label.lowercase()}."
+        AppLanguage.ENGLISH -> "Cancelled: ${label.lowercase()}."
     }
 
     // Cloud Provider Settings Sheet
