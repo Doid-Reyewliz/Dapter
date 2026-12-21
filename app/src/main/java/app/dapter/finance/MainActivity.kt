@@ -410,7 +410,7 @@ fun MainAppContent(
     val aiChatHeaderAction = remember(activeTab, onOpenAiChat) {
         app.dapter.finance.presentation.components.AiChatHeaderAction(
             activeTab = activeTab,
-            visible = false, // Dap AI mascot now lives in the bottom bar right FAB slot
+            visible = false, // Dapy AI mascot now lives in the bottom bar center slot
             onOpenAiChat = onOpenAiChat
         )
     }
@@ -858,7 +858,9 @@ private fun SecondaryScreensOverlay(
                         onTransferRoundUpToGoal = { g, s -> viewModel.transferRoundUpToGoal(g, s) },
                         onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() },
                         onToggleNavLabels = { viewModel.setShowNavLabels(it) },
-                        onSetAiMascot = { viewModel.setAiMascot(it) }
+                        onSetAiMascot = { viewModel.setAiMascot(it) },
+                        onSetAiEngineMode = { viewModel.setAiEngineMode(it) },
+                        onSetGoogleHydrogenApiKey = { viewModel.setGoogleHydrogenApiKey(it) }
                     )
 
                     NavTab.BANKS -> BankIntegrationScreen(
@@ -1013,7 +1015,16 @@ private fun SecondaryScreensOverlay(
                     NavTab.AI_CHAT -> ChatScreen(
                         viewModel = chatViewModel,
                         onBack = { viewModel.selectTab(previousTab) },
-                        mascotType = AiMascotType.fromKey(state.userProfile.aiMascot)
+                        mascotType = AiMascotType.fromKey(state.userProfile.aiMascot),
+                        aiEngineMode = state.userProfile.aiEngineMode,
+                        hasHydrogenApiKey = state.userProfile.googleHydrogenApiKey.isNotBlank(),
+                        onOpenSettings = { viewModel.selectTab(NavTab.SETTINGS) },
+                        onOpenTransactions = { queryHint ->
+                            if (!queryHint.isNullOrBlank()) {
+                                viewModel.setSearchQuery(queryHint)
+                            }
+                            viewModel.selectTab(NavTab.TRANSACTIONS)
+                        },
                     )
 
                     else -> Unit
@@ -1225,7 +1236,8 @@ private fun MainDialogsHost(viewModel: MainViewModel) {
             onConfirmCategory = { tx -> viewModel.triageConfirmCategory(tx) },
             onChangeCategory = { tx, cat -> viewModel.triageChangeCategory(tx, cat) },
             onExcludeTransaction = { tx -> viewModel.triageExcludeTransaction(tx) },
-            onDismiss = { viewModel.setInboxZeroSwipeVisible(false) }
+            onDismiss = { viewModel.setInboxZeroSwipeVisible(false) },
+            onSuggestAiCategory = { tx -> viewModel.suggestAiCategoryForTransaction(tx) },
         )
     }
 

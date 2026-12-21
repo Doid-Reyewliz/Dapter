@@ -51,6 +51,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +69,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.core.ai.insights.AiFinancialInsightEngine
+import app.dapter.finance.core.ai.insights.CachedAiInsight
 import app.dapter.finance.core.sensor.LocalPrivacyModeEnabled
+import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.domain.export.RecapImageExporter
 import app.dapter.finance.domain.export.RecapPdfExporter
 import app.dapter.finance.domain.model.Transaction
@@ -140,6 +144,19 @@ fun MonthlyRecapScreen(
 
     val globalPrivacyMode = LocalPrivacyModeEnabled.current
     var isPrivateMode by rememberSaveable(globalPrivacyMode) { mutableStateOf(globalPrivacyMode) }
+    val strings = LocalAppStrings.current
+    val insightEngine = remember(context) {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<AiFinancialInsightEngine>()
+            ?: AiFinancialInsightEngine(context)
+    }
+    var aiInsight by remember(recapData.monthKey, strings.language) { mutableStateOf<CachedAiInsight?>(null) }
+    LaunchedEffect(recapData.monthKey, recapData.totalTransactionCount, strings.language, state.userProfile.aiMascot) {
+        aiInsight = insightEngine.getRecapInsight(
+            recap = recapData,
+            language = strings.language,
+            mascotKey = state.userProfile.aiMascot,
+        )
+    }
 
     MonthlyRecapContent(
         recapData = recapData,
@@ -162,7 +179,8 @@ fun MonthlyRecapScreen(
         },
         modifier = modifier,
         isPrivateMode = isPrivateMode,
-        onPrivateModeChange = { isPrivateMode = it }
+        onPrivateModeChange = { isPrivateMode = it },
+        aiInsight = aiInsight,
     )
 }
 
@@ -174,7 +192,8 @@ fun MonthlyRecapContent(
     onExportPdf: () -> Unit,
     modifier: Modifier = Modifier,
     isPrivateMode: Boolean = false,
-    onPrivateModeChange: ((Boolean) -> Unit)? = null
+    onPrivateModeChange: ((Boolean) -> Unit)? = null,
+    aiInsight: CachedAiInsight? = null,
 ) {
     val tactile = rememberTactileFeedback()
     val coroutineScope = rememberCoroutineScope()
@@ -370,7 +389,7 @@ fun MonthlyRecapContent(
                         .padding(horizontal = 2.dp)
                 ) {
                     when (page) {
-                        0 -> NetBalanceHeroSlide(recapData, effectivePrivateMode)
+                        0 -> NetBalanceHeroSlide(recapData, effectivePrivateMode, aiInsight)
                         1 -> IncomeHighlightsSlide(recapData, effectivePrivateMode)
                         2 -> SpendingBreakdownSlide(recapData, effectivePrivateMode)
                         3 -> TopCategoriesSlide(recapData, effectivePrivateMode)
@@ -493,7 +512,8 @@ fun MonthlyRecapContent(
 @Composable
 private fun NetBalanceHeroSlide(
     recapData: MonthlyRecapData,
-    isPrivateMode: Boolean
+    isPrivateMode: Boolean,
+    aiInsight: CachedAiInsight? = null,
 ) {
     val isPositive = recapData.netBalance >= 0.0
     val sign = if (isPositive) "+" else "-"
@@ -571,6 +591,40 @@ private fun NetBalanceHeroSlide(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (aiInsight != null && !isPrivateMode) {
+                    Surface(
+                        shape = CardShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = aiInsight.headline,
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            Text(
+                                text = aiInsight.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                }
                 SummaryStatRow(
                     label = "Всего операций за месяц",
                     value = "${recapData.totalTransactionCount}"

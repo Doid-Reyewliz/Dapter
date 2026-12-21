@@ -493,7 +493,7 @@ class LiteRtLmBackendDelegate internal constructor(
     override fun estimatedRamBytes(mode: BackendMode): Long = when (mode) {
         BackendMode.GPU -> LlmBackendDelegate.DEFAULT_GPU_RAM_BYTES
         BackendMode.CPU -> LlmBackendDelegate.DEFAULT_CPU_RAM_BYTES
-        BackendMode.UNLOADED -> 0L
+        BackendMode.CLOUD_HYDROGEN, BackendMode.UNLOADED -> 0L
     }
 
     private fun obtainConversation(
@@ -623,13 +623,32 @@ class LiteRtLmBackendDelegate internal constructor(
 
     /**
      * Resolves an absolute POSIX file path for LiteRT-LM native engine initialization.
-     * Checks raw filesystem paths, assets, and app internal storage.
+     * Priority order (avoiding duplicate copies between APK and user data):
+     * 1. Explicit filesystem path
+     * 2. On-demand downloaded model in `context.noBackupFilesDir/models/`
+     * 3. Legacy extracted model in `context.filesDir/models/` (auto-migrated to `noBackupFilesDir`)
+     * 4. Bundled asset fallback (for offline/test builds that include a `.litertlm` asset)
      */
     private fun resolveModelFilePath(modelPath: String): String? {
         if (modelPath.isNotBlank()) {
             val directFile = File(modelPath)
             if (directFile.exists() && directFile.isFile && directFile.length() > 0L) {
                 return directFile.absolutePath
+            }
+        }
+
+        // 1. Check on-demand downloaded model in noBackupFilesDir/models/ (excluded from Auto Backup)
+        val noBackupModelsDir = File(context.noBackupFilesDir, "models")
+        if (noBackupModelsDir.isDirectory) {
+            val requestedName = modelPath.substringAfterLast('/')
+            val exact = if (requestedName.endsWith(".litertlm", ignoreCase = true)) {
+                File(noBackupModelsDir, requestedName).takeIf { it.isFile && it.length() > 0L }
+            } else null
+            val resolved = exact ?: noBackupModelsDir.listFiles()
+                ?.filter { it.isFile && it.name.endsWith(".litertlm", ignoreCase = true) && it.length() > 0L }
+                ?.maxByOrNull { it.lastModified() }
+            if (resolved != null) {
+                return resolved.absolutePath
             }
         }
 
@@ -641,11 +660,13 @@ class LiteRtLmBackendDelegate internal constructor(
             else -> modelPath
         }
 
+        // 2. Fallback to bundled asset extraction only if the asset is actually packaged in this APK
         val extracted = extractAssetModelIfNeeded(assetPathToTry)
         if (extracted != null && extracted.exists() && extracted.length() > 0L) {
             return extracted.absolutePath
         }
 
+        // 3. Check legacy filesDir location
         if (modelPath.isNotBlank()) {
             val inFilesDir = File(context.filesDir, modelPath)
             if (inFilesDir.exists() && inFilesDir.isFile && inFilesDir.length() > 0L) {
@@ -653,11 +674,16 @@ class LiteRtLmBackendDelegate internal constructor(
             }
         }
 
-        if (lastErrorMessage == null) {
-            val msg = "Unable to resolve local model asset '$assetPathToTry' or file '$modelPath'."
-            lastErrorMessage = msg
-            Log.e(TAG, msg)
+        val legacyModelsDir = File(context.filesDir, "models")
+        val legacyInstalled = legacyModelsDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".litertlm", ignoreCase = true) && it.length() > 0L }
+            ?.maxByOrNull { it.lastModified() }
+        if (legacyInstalled != null) {
+            return legacyInstalled.absolutePath
         }
+
+        lastErrorMessage = MODEL_NOT_INSTALLED_ERROR
+        Log.i(TAG, "Local AI model not installed on device (on-demand download required).")
         return null
     }
 
@@ -980,6 +1006,7 @@ class LiteRtLmBackendDelegate internal constructor(
         private const val DEFAULT_MAX_NUM_TOKENS = 3072
         private const val DEFAULT_MAX_OUTPUT_TOKENS = 320
         const val DEFAULT_MODEL_ASSET_PATH = "models/qwen2.5-1.5b-instruct-q8.litertlm"
+        const val MODEL_NOT_INSTALLED_ERROR = "MODEL_NOT_INSTALLED"
 
         internal fun ensureNativeLibraryLoaded() {
             try {

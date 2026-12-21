@@ -6,8 +6,14 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="ai_settings_prefs.xml" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="file" path="auto_backups/" />
+        <exclude domain="external" path="auto_backups/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="ai_settings_prefs.xml" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="file" path="auto_backups/" />
+        <exclude domain="external" path="auto_backups/" />
     </device-transfer>
 </data-extraction-rules>

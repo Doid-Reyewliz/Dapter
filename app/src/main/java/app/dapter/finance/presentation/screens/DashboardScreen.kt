@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -995,6 +996,84 @@ fun DashboardScreen(
                         totalBalance = state.totalBalance,
                         savingsRate = state.savingsRate
                     )
+                }
+
+                // Daily Cached AI Insight Card (honest zero-state: hidden when no monthly activity)
+                if (state.monthlyExpense > 0.0 || state.monthlyIncome > 0.0) {
+                    item(key = "dashboard_daily_ai_insight", contentType = "daily_ai_insight") {
+                        val dashContext = androidx.compose.ui.platform.LocalContext.current
+                        val insightEngine = remember(dashContext) {
+                            org.koin.core.context.GlobalContext.getOrNull()
+                                ?.getOrNull<app.dapter.finance.core.ai.insights.AiFinancialInsightEngine>()
+                                ?: app.dapter.finance.core.ai.insights.AiFinancialInsightEngine(dashContext)
+                        }
+                        var dailyInsight by remember(strings.language, state.userProfile.aiMascot) {
+                            mutableStateOf<app.dapter.finance.core.ai.insights.CachedAiInsight?>(null)
+                        }
+                        LaunchedEffect(state.monthlyExpense, state.monthlyIncome, strings.language, state.userProfile.aiMascot) {
+                            dailyInsight = insightEngine.getDashboardInsight(
+                                state = state,
+                                language = strings.language,
+                            )
+                        }
+                        val insight = dailyInsight
+                        if (insight != null) {
+                            Surface(
+                                onClick = {
+                                    tactile.onClick()
+                                    onNavigateTab(NavTab.AI_CHAT)
+                                },
+                                shape = app.dapter.finance.ui.theme.BentoCardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                tonalElevation = 0.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dashboard_ai_insight_card"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = insight.headline,
+                                            style = MaterialTheme.typography.titleSmallEmphasized,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = insight.body,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Collapsible Segmented Connected Accounts Stack (top M3 Carousel is primary; tap to expand details)

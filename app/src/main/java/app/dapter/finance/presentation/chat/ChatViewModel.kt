@@ -1,24 +1,47 @@
 package app.dapter.finance.presentation.chat
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.dapter.finance.core.ai.coach.AffordabilityCoachEngine
+import app.dapter.finance.core.ai.coach.AffordabilityReport
+import app.dapter.finance.core.ai.coach.SavingsPlanCoachEngine
+import app.dapter.finance.core.ai.coach.SavingsPlanReport
 import app.dapter.finance.core.ai.context.AiContextRepository
 import app.dapter.finance.core.ai.context.AiFinancialContext
 import app.dapter.finance.core.ai.facts.ChatMessageFacts
 import app.dapter.finance.core.ai.facts.FactCheckResult
 import app.dapter.finance.core.ai.facts.FactViolation
+import app.dapter.finance.core.ai.query.FinancialHistoryQueryEngine
+import app.dapter.finance.core.ai.query.HistoryQueryResult
 import app.dapter.finance.core.ai.runtime.BackendMode
+import app.dapter.finance.core.ai.runtime.GoogleHydrogenClient
 import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.core.ai.runtime.LlmTurn
 import app.dapter.finance.core.ai.runtime.LlmTurnRole
+import app.dapter.finance.core.ai.runtime.LocalAiModelManager
+import app.dapter.finance.core.ai.runtime.LocalAiModelProfile
+import app.dapter.finance.core.ai.runtime.LocalModelState
+import app.dapter.finance.data.local.dao.ChatMessageDao
+import app.dapter.finance.data.local.entity.ChatMessageEntity
 import app.dapter.finance.data.repository.FinanceRepository
+import app.dapter.finance.domain.model.Account
+import app.dapter.finance.domain.model.Budget
 import app.dapter.finance.domain.model.Category
+import app.dapter.finance.domain.model.Debt
+import app.dapter.finance.domain.model.DebtType
+import app.dapter.finance.domain.model.Goal
+import app.dapter.finance.domain.model.ImpulseCooldown
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.parser.CategoryClassifier
 import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.AppStrings
 import app.dapter.finance.presentation.viewmodel.MainUiState
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
@@ -47,7 +70,11 @@ enum class MutationToolType(
 ) {
     ADD_TRANSACTION("add_transaction", "Добавление транзакции"),
     UPDATE_TRANSACTION("update_transaction", "Изменение транзакции"),
-    DELETE_TRANSACTION("delete_transaction", "Удаление транзакции");
+    DELETE_TRANSACTION("delete_transaction", "Удаление транзакции"),
+    ADD_DEBT("add_debt", "Добавление долга"),
+    SET_BUDGET("set_budget", "Лимит бюджета"),
+    ADD_GOAL("add_goal", "Новая цель"),
+    ADD_IMPULSE_COOLDOWN("add_impulse_cooldown", "Пауза покупки");
 
     companion object {
         val MUTATING_TOOL_NAMES: Set<String> = entries.map { it.toolName }.toSet()
@@ -58,6 +85,10 @@ enum class MutationToolType(
                 "add_transaction", "add_transactions" -> ADD_TRANSACTION
                 "update_transaction" -> UPDATE_TRANSACTION
                 "delete_transaction" -> DELETE_TRANSACTION
+                "add_debt" -> ADD_DEBT
+                "set_budget" -> SET_BUDGET
+                "add_goal" -> ADD_GOAL
+                "add_impulse_cooldown" -> ADD_IMPULSE_COOLDOWN
                 else -> null
             }
         }
@@ -84,6 +115,11 @@ data class PendingToolCall(
     val userMessage: String = "",
     val factCheck: FactCheckResult = FactCheckResult(isValid = true),
     val proposedAtMillis: Long = System.currentTimeMillis(),
+    val debtType: DebtType? = null,
+    val dueDateMillis: Long? = null,
+    val cooldownHours: Int = 48,
+    val monthKey: String? = null,
+    val accountName: String = "",
 )
 
 enum class ChatAuthor {
@@ -101,6 +137,10 @@ data class ChatMessage(
     val isStreaming: Boolean = false,
     val backendMode: BackendMode? = null,
     val isConfirmation: Boolean = false,
+    val queryResult: HistoryQueryResult? = null,
+    val affordabilityReport: AffordabilityReport? = null,
+    val savingsPlanReport: SavingsPlanReport? = null,
+    val hasLiveAiCommentary: Boolean = false,
 )
 
 /** Abstraction for committing confirmed mutations (real Room repository or test fake). */
@@ -154,6 +194,61 @@ class RepositoryChatMutationExecutor(
                 repository.deleteTransaction(targetId)
                 targetId
             }
+            MutationToolType.ADD_DEBT -> {
+                val amt = call.amount ?: throw IllegalArgumentException("amount is required for add_debt")
+                val debt = Debt(
+                    id = 0L,
+                    personName = sanitizedMerchant.ifBlank { "Контакт" },
+                    initialAmount = amt,
+                    currentAmount = amt,
+                    type = call.debtType ?: DebtType.LENT,
+                    currency = call.currency.ifBlank { "KZT" },
+                    dueDateMillis = call.dueDateMillis,
+                    createdAt = call.proposedAtMillis,
+                    isSettled = false,
+                    note = sanitizedNote,
+                    linkedAccountId = call.accountId.takeIf { it > 0L },
+                )
+                repository.addDebt(debt)
+            }
+            MutationToolType.SET_BUDGET -> {
+                val amt = call.amount ?: throw IllegalArgumentException("amount is required for set_budget")
+                val month = call.monthKey?.takeIf { it.isNotBlank() }
+                    ?: SimpleDateFormat("yyyy-MM", Locale.US).format(Date(call.proposedAtMillis))
+                val budget = Budget(
+                    id = 0L,
+                    categoryId = call.categoryId.coerceAtLeast(1L),
+                    amountLimit = amt,
+                    rolloverAmount = 0.0,
+                    monthKey = month,
+                )
+                repository.insertOrUpdateBudget(budget)
+            }
+            MutationToolType.ADD_GOAL -> {
+                val amt = call.amount ?: throw IllegalArgumentException("amount is required for add_goal")
+                val goal = Goal(
+                    id = 0L,
+                    title = sanitizedMerchant.ifBlank { "Цель" },
+                    targetAmount = amt,
+                    currentAmount = 0.0,
+                    currency = call.currency.ifBlank { "KZT" },
+                    deadlineMillis = call.dueDateMillis,
+                )
+                repository.insertGoal(goal)
+            }
+            MutationToolType.ADD_IMPULSE_COOLDOWN -> {
+                val amt = call.amount ?: throw IllegalArgumentException("amount is required for add_impulse_cooldown")
+                val cooldown = ImpulseCooldown(
+                    id = 0L,
+                    title = sanitizedMerchant.ifBlank { "Покупка" },
+                    targetAmount = amt,
+                    currency = call.currency.ifBlank { "KZT" },
+                    createdAt = call.proposedAtMillis,
+                    durationHours = call.cooldownHours.coerceIn(1, 720),
+                    note = sanitizedNote,
+                )
+                repository.insertImpulseCooldown(cooldown)
+            }
         }
     }
 }
@@ -169,6 +264,12 @@ private data class ClientMutationIntent(
     val accountId: Long,
     val targetTransactionId: Long?,
     val verifyAmountInMessage: Boolean = true,
+    val debtType: DebtType? = null,
+    val dueDateMillis: Long? = null,
+    val cooldownHours: Int = 48,
+    val monthKey: String? = null,
+    val accountName: String = "",
+    val note: String = "",
 )
 
 /**
@@ -186,13 +287,16 @@ private data class ClientMutationIntent(
 class ChatViewModel(
     private val contextRepository: AiContextRepository = AiContextRepository(),
     llmService: LiteRtLmServiceImpl? = null,
+    private val cloudHydrogenClient: GoogleHydrogenClient = GoogleHydrogenClient(),
     private val factsVerifier: ChatMessageFacts = ChatMessageFacts,
     mutationExecutor: ChatMutationExecutor? = null,
-    repository: FinanceRepository? = null,
+    private val repository: FinanceRepository? = null,
     var uiStateProvider: () -> MainUiState = { MainUiState() },
     private val coroutineScopeOverride: CoroutineScope? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val modelManager: LocalAiModelManager? = null,
+    private val chatMessageDao: ChatMessageDao? = null,
 ) : ViewModel() {
 
     private val effectiveLlmService: LiteRtLmServiceImpl =
@@ -222,8 +326,40 @@ class ChatViewModel(
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 
+    init {
+        if (chatMessageDao != null) {
+            effectiveScope.launch(ioDispatcher) {
+                try {
+                    val saved = chatMessageDao.getRecentMessages(limit = 80)
+                    if (saved.isNotEmpty() && _messages.value.isEmpty()) {
+                        val restored = saved.map { entity ->
+                            ChatMessage(
+                                id = entity.id,
+                                author = runCatching { ChatAuthor.valueOf(entity.author) }.getOrDefault(ChatAuthor.ASSISTANT),
+                                text = entity.text,
+                                timestampMillis = entity.timestampMillis,
+                                isConfirmation = entity.isConfirmation,
+                                backendMode = entity.backendMode?.let { m -> runCatching { BackendMode.valueOf(m) }.getOrNull() },
+                            )
+                        }
+                        _messages.value = restored
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    private val _pendingReviews = MutableStateFlow<List<PendingToolCall>>(emptyList())
+    val pendingReviews: StateFlow<List<PendingToolCall>> = _pendingReviews.asStateFlow()
+
     private val _pendingReview = MutableStateFlow<PendingToolCall?>(null)
     val pendingReview: StateFlow<PendingToolCall?> = _pendingReview.asStateFlow()
+
+    private fun setPendingReviewsList(items: List<PendingToolCall>) {
+        _pendingReviews.value = items
+        _pendingReview.value = items.firstOrNull()
+    }
 
     private val _executedMutationCount = MutableStateFlow(0)
     val executedMutationCount: StateFlow<Int> = _executedMutationCount.asStateFlow()
@@ -241,6 +377,45 @@ class ChatViewModel(
     val allocatedRamBytes: StateFlow<Long> = effectiveLlmService.allocatedRamBytes
     val activeBackend: StateFlow<BackendMode> = effectiveLlmService.activeBackend
 
+    private val defaultInstalledModelState = MutableStateFlow<LocalModelState>(
+        LocalModelState.Installed(
+            fileName = "local-runtime",
+            filePath = "",
+            sizeBytes = 0L,
+            profile = null,
+        )
+    )
+    val localModelState: StateFlow<LocalModelState> =
+        modelManager?.state ?: defaultInstalledModelState.asStateFlow()
+
+    fun refreshLocalModelState() {
+        modelManager?.refreshState()
+    }
+
+    fun downloadLocalModel(profile: LocalAiModelProfile = LocalAiModelProfile.COMPACT_INT4) {
+        modelManager?.downloadModel(profile) { ok ->
+            if (ok) {
+                _lastError.value = null
+            }
+        }
+    }
+
+    fun cancelLocalModelDownload() {
+        modelManager?.cancelDownload()
+    }
+
+    fun importLocalModel(uri: Uri, suggestedName: String? = null) {
+        val manager = modelManager ?: return
+        effectiveScope.launch(ioDispatcher) {
+            val res = manager.importModelFromUri(uri, suggestedName)
+            res.onSuccess {
+                _lastError.value = null
+            }.onFailure { err ->
+                _lastError.value = err.message ?: "Unable to import .litertlm model"
+            }
+        }
+    }
+
     /** Pre-warms the sanitized 8-slice financial context asynchronously without touching network. */
     fun refreshContext(): Job = effectiveScope.launch {
         _latestContext.value = contextRepository.buildContext(uiStateProvider())
@@ -257,6 +432,7 @@ class ChatViewModel(
         jobsToCancel.forEach { it.cancel() }
         if (jobsToCancel.isNotEmpty()) {
             effectiveLlmService.cancelGeneration()
+            cloudHydrogenClient.cancelGeneration()
         }
         _isGenerating.value = false
         finalizeStreamingAssistantOnStop()
@@ -306,11 +482,17 @@ class ChatViewModel(
         snapshot.first.forEach { it.cancel() }
         if (snapshot.first.isNotEmpty()) {
             effectiveLlmService.cancelGeneration()
+            cloudHydrogenClient.cancelGeneration()
         }
         _isGenerating.value = false
         _messages.value = emptyList()
-        _pendingReview.value = null
+        setPendingReviewsList(emptyList())
         _lastError.value = null
+        if (chatMessageDao != null) {
+            effectiveScope.launch(ioDispatcher) {
+                runCatching { chatMessageDao.clearAll() }
+            }
+        }
         return snapshot
     }
 
@@ -393,15 +575,170 @@ class ChatViewModel(
             var streamingMessageId: String? = null
 
             try {
-                val context = contextRepository.buildContext(state)
+                val useCloudHydrogen = state.userProfile.aiEngineMode.equals("CLOUD_HYDROGEN", ignoreCase = true)
+                val hydrogenApiKey = state.userProfile.googleHydrogenApiKey.trim()
+
+                // 0. What-If / Affordability Coach hybrid path (exact math card + live AI commentary when model is ready)
+                val affordability = AffordabilityCoachEngine.evaluate(
+                    userMessage = sanitizedUserText,
+                    state = state,
+                )
+                if (affordability != null) {
+                    deliverHybridStructuredReply(
+                        state = state,
+                        strings = strings,
+                        localHistory = localHistory,
+                        sanitizedUserText = sanitizedUserText,
+                        fallbackSummary = affordability.summaryText,
+                        verifiedFactsBrief = formatAffordabilityFactsBrief(affordability),
+                        useCloudHydrogen = useCloudHydrogen,
+                        hydrogenApiKey = hydrogenApiKey,
+                        enqueuedEpoch = enqueuedEpoch,
+                        turnId = turnId,
+                        baselineMutationCount = baselineMutationCount,
+                        affordabilityReport = affordability,
+                    )
+                    return@withLock
+                }
+
+                // 0.5. Savings Plan Coach hybrid path (exact Room calculations + live AI commentary, never auto-mutates)
+                val fullHistoryForSavings = try {
+                    repository?.getAllTransactionsSync() ?: state.transactions
+                } catch (_: Throwable) {
+                    state.transactions
+                }
+                val savingsPlan = SavingsPlanCoachEngine.evaluate(
+                    userMessage = sanitizedUserText,
+                    state = state,
+                    allTransactions = fullHistoryForSavings,
+                    nowMillis = clock(),
+                )
+                if (savingsPlan != null) {
+                    deliverHybridStructuredReply(
+                        state = state,
+                        strings = strings,
+                        localHistory = localHistory,
+                        sanitizedUserText = sanitizedUserText,
+                        fallbackSummary = savingsPlan.summaryText,
+                        verifiedFactsBrief = formatSavingsPlanFactsBrief(savingsPlan),
+                        useCloudHydrogen = useCloudHydrogen,
+                        hydrogenApiKey = hydrogenApiKey,
+                        enqueuedEpoch = enqueuedEpoch,
+                        turnId = turnId,
+                        baselineMutationCount = baselineMutationCount,
+                        savingsPlanReport = savingsPlan,
+                    )
+                    return@withLock
+                }
+
+                // 1. Exact deterministic history query hybrid path (0% math hallucination + live AI commentary when model is ready)
+                val historyQuery = FinancialHistoryQueryEngine.parseNaturalLanguageQuery(
+                    userMessage = sanitizedUserText,
+                    state = state,
+                    nowMillis = clock(),
+                )
+                if (historyQuery != null) {
+                    val result = FinancialHistoryQueryEngine.execute(
+                        request = historyQuery,
+                        allTransactions = fullHistoryForSavings,
+                        state = state,
+                    )
+                    deliverHybridStructuredReply(
+                        state = state,
+                        strings = strings,
+                        localHistory = localHistory,
+                        sanitizedUserText = sanitizedUserText,
+                        fallbackSummary = result.summaryText,
+                        verifiedFactsBrief = formatHistoryQueryFactsBrief(result),
+                        useCloudHydrogen = useCloudHydrogen,
+                        hydrogenApiKey = hydrogenApiKey,
+                        enqueuedEpoch = enqueuedEpoch,
+                        turnId = turnId,
+                        baselineMutationCount = baselineMutationCount,
+                        queryResult = result,
+                    )
+                    return@withLock
+                }
+
+                // 2. Multi-action & specialized tool fast-path (works instantaneously even without downloaded LLM)
+                val clientIntents = extractClientMutationIntents(sanitizedUserText, state)
+                val isModelReady = canGenerateLiveAiCommentary(useCloudHydrogen, hydrogenApiKey)
+                val isFastTrackAction = clientIntents.isNotEmpty() && (
+                    clientIntents.size > 1 ||
+                        clientIntents.any { it.mutationType != MutationToolType.ADD_TRANSACTION && it.mutationType != MutationToolType.UPDATE_TRANSACTION && it.mutationType != MutationToolType.DELETE_TRANSACTION } ||
+                        !isModelReady
+                    )
+                if (isFastTrackAction) {
+                    val proposed = clientIntents.map { intent ->
+                        buildPendingToolCall(
+                            toolName = intent.mutationType.toolName,
+                            userMessage = userMessage,
+                            amount = intent.amount,
+                            currency = intent.currency,
+                            transactionType = intent.transactionType,
+                            merchant = intent.merchant,
+                            categoryName = intent.categoryName,
+                            categoryId = intent.categoryId,
+                            accountId = intent.accountId,
+                            targetTransactionId = intent.targetTransactionId,
+                            note = intent.note,
+                            verifyAmountInMessage = intent.verifyAmountInMessage,
+                            debtType = intent.debtType,
+                            dueDateMillis = intent.dueDateMillis,
+                            cooldownHours = intent.cooldownHours,
+                            monthKey = intent.monthKey,
+                            accountName = intent.accountName,
+                        )
+                    }
+                    setPendingReviewsList(proposed)
+                    val draftMsg = buildContextualDraftMessage(proposed, strings)
+                    appendMessage(
+                        author = ChatAuthor.ASSISTANT,
+                        text = draftMsg,
+                    )
+                    return@withLock
+                }
+
+                val context = contextRepository.buildContext(
+                    state = state,
+                    isCloudFrontier = useCloudHydrogen,
+                )
                 _latestContext.value = context
                 val localSystemPrompt = context.toSystemPrompt()
 
-                effectiveLlmService.generateResponseStream(
-                    systemPrompt = localSystemPrompt,
-                    history = localHistory,
-                    userMessage = sanitizedUserText,
-                ).collect { delta ->
+                val responseStream = if (useCloudHydrogen) {
+                    if (hydrogenApiKey.isEmpty()) {
+                        val keyRequiredMsg = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Google Hydrogen онлайн режимі таңдалған. Жалғастыру үшін Баптаулар → ЖИ-көмекші бөлімінде API кілтін енгізіңіз немесе жергілікті режимге ауысыңыз."
+                            AppLanguage.RUSSIAN -> "Выбран онлайн-режим Google Hydrogen. Укажите API-ключ в Настройках → ИИ-ассистент или переключитесь на локальную модель."
+                            AppLanguage.ENGLISH -> "Google Hydrogen online mode is active. Add your API key in Settings → AI Assistant or switch back to Local mode."
+                        }
+                        appendMessage(
+                            author = ChatAuthor.SYSTEM,
+                            text = keyRequiredMsg,
+                        )
+                        return@withLock
+                    }
+                    cloudHydrogenClient.generateResponseStream(
+                        apiKey = hydrogenApiKey,
+                        systemPrompt = localSystemPrompt,
+                        history = localHistory,
+                        userMessage = sanitizedUserText,
+                        language = strings.language,
+                    )
+                } else {
+                    effectiveLlmService.generateResponseStream(
+                        systemPrompt = localSystemPrompt,
+                        history = localHistory,
+                        userMessage = sanitizedUserText,
+                    )
+                }
+
+                val activeTurnBackend: () -> BackendMode = {
+                    if (useCloudHydrogen) BackendMode.CLOUD_HYDROGEN else effectiveLlmService.activeBackend.value
+                }
+
+                responseStream.collect { delta ->
                     streamBuffer.append(delta)
                     val rawSoFar = streamBuffer.toString()
                     if (!looksLikePendingToolDirective(rawSoFar)) {
@@ -411,7 +748,7 @@ class ChatViewModel(
                                 existingId = streamingMessageId,
                                 text = cleanPreview,
                                 isStreaming = true,
-                                backendMode = effectiveLlmService.activeBackend.value,
+                                backendMode = activeTurnBackend(),
                             )
                         }
                     }
@@ -422,7 +759,20 @@ class ChatViewModel(
                 }
 
                 val rawReply = stripThinkTags(streamBuffer.toString(), stripTrailingUnclosed = false).trim()
-                val backendUsed = effectiveLlmService.activeBackend.value
+                val backendUsed = activeTurnBackend()
+
+                val queryDirectiveResult = tryExecuteQueryDirective(rawReply, state)
+                if (queryDirectiveResult != null) {
+                    streamingMessageId?.let { removeMessageById(it) }
+                    streamingMessageId = null
+                    appendMessage(
+                        author = ChatAuthor.ASSISTANT,
+                        text = queryDirectiveResult.summaryText,
+                        backendMode = backendUsed,
+                        queryResult = queryDirectiveResult,
+                    )
+                    return@withLock
+                }
 
                 val parsedDirective = parseToolCallDirective(rawReply, userMessage)
                 if (parsedDirective != null) {
@@ -461,21 +811,29 @@ class ChatViewModel(
                             streamingMessageId = null
                         }
 
-                        val clientIntent = extractClientMutationIntent(sanitizedUserText, state)
-                        if (clientIntent != null) {
-                            proposeToolCallInternal(
-                                toolName = clientIntent.mutationType.toolName,
-                                userMessage = userMessage,
-                                amount = clientIntent.amount,
-                                currency = clientIntent.currency,
-                                transactionType = clientIntent.transactionType,
-                                merchant = clientIntent.merchant,
-                                categoryName = clientIntent.categoryName,
-                                categoryId = clientIntent.categoryId,
-                                accountId = clientIntent.accountId,
-                                targetTransactionId = clientIntent.targetTransactionId,
-                                verifyAmountInMessage = clientIntent.verifyAmountInMessage,
-                            )
+                        if (clientIntents.isNotEmpty()) {
+                            val proposed = clientIntents.map { intent ->
+                                buildPendingToolCall(
+                                    toolName = intent.mutationType.toolName,
+                                    userMessage = userMessage,
+                                    amount = intent.amount,
+                                    currency = intent.currency,
+                                    transactionType = intent.transactionType,
+                                    merchant = intent.merchant,
+                                    categoryName = intent.categoryName,
+                                    categoryId = intent.categoryId,
+                                    accountId = intent.accountId,
+                                    targetTransactionId = intent.targetTransactionId,
+                                    note = intent.note,
+                                    verifyAmountInMessage = intent.verifyAmountInMessage,
+                                    debtType = intent.debtType,
+                                    dueDateMillis = intent.dueDateMillis,
+                                    cooldownHours = intent.cooldownHours,
+                                    monthKey = intent.monthKey,
+                                    accountName = intent.accountName,
+                                )
+                            }
+                            setPendingReviewsList(proposed)
                         }
                     }
                 }
@@ -555,6 +913,60 @@ class ChatViewModel(
         verifyAmountInMessage = true,
     )
 
+    private fun buildPendingToolCall(
+        toolName: String,
+        userMessage: String,
+        amount: Double? = null,
+        currency: String = "KZT",
+        transactionType: TransactionType = TransactionType.EXPENSE,
+        merchant: String = "",
+        categoryName: String = "",
+        categoryId: Long = 1L,
+        accountId: Long = 1L,
+        targetTransactionId: Long? = null,
+        note: String = "",
+        isPaymentIntent: Boolean? = null,
+        verifyAmountInMessage: Boolean = true,
+        debtType: DebtType? = null,
+        dueDateMillis: Long? = null,
+        cooldownHours: Int = 48,
+        monthKey: String? = null,
+        accountName: String = "",
+    ): PendingToolCall {
+        effectiveLlmService.onUserInteraction()
+        val mutationType = MutationToolType.fromToolName(toolName)
+            ?: throw IllegalArgumentException("Unsupported mutating tool: '$toolName'")
+
+        val factCheck = factsVerifier.verifyToolCall(
+            userMessage = userMessage,
+            toolName = mutationType.toolName,
+            toolAmount = if (verifyAmountInMessage) amount else null,
+            isPaymentIntent = isPaymentIntent,
+        )
+
+        return PendingToolCall(
+            mutationType = mutationType,
+            toolName = mutationType.toolName,
+            amount = amount,
+            currency = currency.ifBlank { "KZT" },
+            transactionType = transactionType,
+            merchant = AiContextRepository.sanitizeText(merchant),
+            categoryName = AiContextRepository.sanitizeText(categoryName),
+            categoryId = categoryId,
+            accountId = accountId,
+            targetTransactionId = targetTransactionId,
+            note = AiContextRepository.sanitizeText(note),
+            userMessage = AiContextRepository.sanitizeText(userMessage),
+            factCheck = factCheck,
+            proposedAtMillis = clock(),
+            debtType = debtType,
+            dueDateMillis = dueDateMillis,
+            cooldownHours = cooldownHours,
+            monthKey = monthKey,
+            accountName = accountName,
+        )
+    }
+
     private fun proposeToolCallInternal(
         toolName: String,
         userMessage: String,
@@ -570,56 +982,50 @@ class ChatViewModel(
         isPaymentIntent: Boolean? = null,
         verifyAmountInMessage: Boolean = true,
     ): PendingToolCall {
-        effectiveLlmService.onUserInteraction()
-        val mutationType = MutationToolType.fromToolName(toolName)
-            ?: throw IllegalArgumentException("Unsupported mutating tool: '$toolName'")
-
-        val factCheck = factsVerifier.verifyToolCall(
+        val pending = buildPendingToolCall(
+            toolName = toolName,
             userMessage = userMessage,
-            toolName = mutationType.toolName,
-            toolAmount = if (verifyAmountInMessage) amount else null,
-            isPaymentIntent = isPaymentIntent,
-        )
-
-        val pending = PendingToolCall(
-            mutationType = mutationType,
-            toolName = mutationType.toolName,
             amount = amount,
-            currency = currency.ifBlank { "KZT" },
+            currency = currency,
             transactionType = transactionType,
-            merchant = AiContextRepository.sanitizeText(merchant),
-            categoryName = AiContextRepository.sanitizeText(categoryName),
+            merchant = merchant,
+            categoryName = categoryName,
             categoryId = categoryId,
             accountId = accountId,
             targetTransactionId = targetTransactionId,
-            note = AiContextRepository.sanitizeText(note),
-            userMessage = AiContextRepository.sanitizeText(userMessage),
-            factCheck = factCheck,
-            proposedAtMillis = clock(),
+            note = note,
+            isPaymentIntent = isPaymentIntent,
+            verifyAmountInMessage = verifyAmountInMessage,
         )
-        _pendingReview.value = pending
+        setPendingReviewsList(listOf(pending))
         return pending
     }
 
     /**
-     * Explicitly approves and commits the current [pendingReview] mutation to the repository/executor.
+     * Explicitly approves and commits the current [pendingReview] (or specific [reviewId]) mutation.
      */
-    fun confirmPendingReview() {
+    fun confirmPendingReview(reviewId: String? = null) {
         effectiveScope.launch {
-            confirmPendingReviewSuspend()
+            confirmPendingReviewSuspend(reviewId)
         }
     }
 
-    suspend fun confirmPendingReviewSuspend(): Boolean = confirmationMutex.withLock {
+    suspend fun confirmPendingReviewSuspend(reviewId: String? = null): Boolean = confirmationMutex.withLock {
         effectiveLlmService.onUserInteraction()
-        val pending = _pendingReview.value ?: return@withLock false
+        val currentList = _pendingReviews.value
+        val pending = if (reviewId != null) {
+            currentList.firstOrNull { it.id == reviewId }
+        } else {
+            currentList.firstOrNull() ?: _pendingReview.value
+        } ?: return@withLock false
+
         val strings = resolveStrings(uiStateProvider())
         _lastError.value = null
 
         try {
             resolvedExecutor?.execute(pending)
             _executedMutationCount.value = _executedMutationCount.value + 1
-            _pendingReview.value = null
+            setPendingReviewsList(currentList.filterNot { it.id == pending.id })
             appendMessage(
                 author = ChatAuthor.SYSTEM,
                 text = strings.aiConfirmedMutation(strings.aiMutationLabel(pending.mutationType)),
@@ -634,18 +1040,134 @@ class ChatViewModel(
         }
     }
 
+    /** Approves and commits all queued [pendingReviews] sequentially. */
+    fun confirmAllPendingReviews() {
+        effectiveScope.launch {
+            val snapshot = _pendingReviews.value.map { it.id }
+            for (id in snapshot) {
+                confirmPendingReviewSuspend(id)
+            }
+        }
+    }
+
     /**
-     * Rejects and discards the current [pendingReview] without modifying the database.
+     * Rejects and discards the current [pendingReview] (or specific [reviewId]) without modifying the database.
      */
-    fun rejectPendingReview() {
+    fun rejectPendingReview(reviewId: String? = null) {
         effectiveLlmService.onUserInteraction()
-        val pending = _pendingReview.value ?: return
+        val currentList = _pendingReviews.value
+        val pending = if (reviewId != null) {
+            currentList.firstOrNull { it.id == reviewId }
+        } else {
+            currentList.firstOrNull() ?: _pendingReview.value
+        } ?: return
         val strings = resolveStrings(uiStateProvider())
-        _pendingReview.value = null
+        setPendingReviewsList(currentList.filterNot { it.id == pending.id })
         appendMessage(
             author = ChatAuthor.SYSTEM,
             text = strings.aiRejectedMutation(strings.aiMutationLabel(pending.mutationType)),
             isConfirmation = false,
+        )
+    }
+
+    fun rejectAllPendingReviews() {
+        effectiveLlmService.onUserInteraction()
+        val count = _pendingReviews.value.size
+        if (count == 0) return
+        val strings = resolveStrings(uiStateProvider())
+        setPendingReviewsList(emptyList())
+        appendMessage(
+            author = ChatAuthor.SYSTEM,
+            text = when (strings.language) {
+                AppLanguage.KAZAKH -> "$count жоба кері қайтарылды."
+                AppLanguage.RUSSIAN -> "Отклонено $count черновиков."
+                AppLanguage.ENGLISH -> "Dismissed $count drafts."
+            },
+            isConfirmation = false,
+        )
+    }
+
+    /** Creates a 48h Impulse Cooldown draft directly from an [AffordabilityReport]. */
+    fun proposeCooldownFromCoach(report: AffordabilityReport) {
+        val state = uiStateProvider()
+        val strings = resolveStrings(state)
+        val priceToken = if (report.priceKzt % 1.0 == 0.0) {
+            report.priceKzt.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", report.priceKzt)
+        }
+        val pending = buildPendingToolCall(
+            toolName = MutationToolType.ADD_IMPULSE_COOLDOWN.toolName,
+            userMessage = "cooldown ${report.itemTitle} $priceToken 48h",
+            amount = report.priceKzt,
+            currency = report.currency,
+            transactionType = TransactionType.EXPENSE,
+            merchant = report.itemTitle,
+            categoryName = "48h",
+            cooldownHours = 48,
+            isPaymentIntent = true,
+            verifyAmountInMessage = true,
+        )
+        setPendingReviewsList(listOf(pending))
+        appendMessage(
+            author = ChatAuthor.ASSISTANT,
+            text = strings.aiDraftPreparedMessage,
+        )
+    }
+
+    /** Creates a Savings Goal draft directly from a [SavingsPlanReport] when explicitly tapped by the user. */
+    fun proposeGoalFromSavingsPlan(report: SavingsPlanReport) {
+        val state = uiStateProvider()
+        val strings = resolveStrings(state)
+        val amtToken = if (report.targetAmountKzt % 1.0 == 0.0) {
+            report.targetAmountKzt.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", report.targetAmountKzt)
+        }
+        val deadlineMillis = clock() + report.horizonDays.coerceAtLeast(1) * 86_400_000L
+        val pending = buildPendingToolCall(
+            toolName = MutationToolType.ADD_GOAL.toolName,
+            userMessage = "goal ${report.goalTitle} $amtToken",
+            amount = report.targetAmountKzt,
+            currency = report.currency,
+            transactionType = TransactionType.INCOME,
+            merchant = report.goalTitle,
+            categoryName = report.goalTitle,
+            dueDateMillis = deadlineMillis,
+            isPaymentIntent = true,
+            verifyAmountInMessage = true,
+        )
+        setPendingReviewsList(listOf(pending))
+        appendMessage(
+            author = ChatAuthor.ASSISTANT,
+            text = strings.aiDraftPreparedMessage,
+        )
+    }
+
+    /** Creates a Savings Goal draft directly from an [AffordabilityReport]. */
+    fun proposeGoalFromCoach(report: AffordabilityReport) {
+        val state = uiStateProvider()
+        val strings = resolveStrings(state)
+        val priceToken = if (report.priceKzt % 1.0 == 0.0) {
+            report.priceKzt.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", report.priceKzt)
+        }
+        val pending = buildPendingToolCall(
+            toolName = MutationToolType.ADD_GOAL.toolName,
+            userMessage = "goal ${report.itemTitle} $priceToken",
+            amount = report.priceKzt,
+            currency = report.currency,
+            transactionType = TransactionType.INCOME,
+            merchant = report.itemTitle,
+            categoryName = report.itemTitle,
+            isPaymentIntent = true,
+            verifyAmountInMessage = true,
+        )
+        setPendingReviewsList(listOf(pending))
+        appendMessage(
+            author = ChatAuthor.ASSISTANT,
+            text = strings.aiDraftPreparedMessage,
         )
     }
 
@@ -697,6 +1219,7 @@ class ChatViewModel(
         resetToCancel?.cancel()
         if (jobsToCancel.isNotEmpty()) {
             effectiveLlmService.cancelGeneration()
+            cloudHydrogenClient.cancelGeneration()
         }
         effectiveLlmService.onScreenInactive()
         if (ownsLlmService) {
@@ -729,6 +1252,30 @@ class ChatViewModel(
             .takeLast(MAX_HISTORY_TURNS)
     }
 
+    private suspend fun tryExecuteQueryDirective(
+        rawReply: String,
+        state: MainUiState,
+    ): HistoryQueryResult? {
+        val trimmed = rawReply.trimStart()
+        if (!trimmed.startsWith(TOOL_DIRECTIVE_PREFIX)) return null
+        val parts = trimmed.removePrefix(TOOL_DIRECTIVE_PREFIX).split("|")
+        val toolName = parts.getOrNull(0)?.trim()?.lowercase().orEmpty()
+        if (toolName != "query_transactions") return null
+        val fullHistory = try {
+            repository?.getAllTransactionsSync() ?: state.transactions
+        } catch (_: Throwable) {
+            state.transactions
+        }
+        return FinancialHistoryQueryEngine.executeStructuredToolCall(
+            periodArg = parts.getOrNull(1)?.trim().orEmpty(),
+            typeArg = parts.getOrNull(2)?.trim().orEmpty(),
+            filterArg = parts.getOrNull(3)?.trim().orEmpty(),
+            allTransactions = fullHistory,
+            state = state,
+            nowMillis = clock(),
+        )
+    }
+
     private fun parseToolCallDirective(
         rawReply: String,
         originalUserMessage: String,
@@ -754,35 +1301,206 @@ class ChatViewModel(
         )
     }
 
-    private fun extractClientMutationIntent(
+    /**
+     * Extracts one or more explicit mutation intents from natural language (KK / RU / EN):
+     * - Specialized tools: Impulse Cooldown, Budget Limit, Savings Goal, Debt (Lent / Borrowed)
+     * - Multi-transaction phrases (e.g. "кофе 1500 и такси 2200 с Каспи")
+     * - Single transaction add / update / delete
+     */
+    private fun extractClientMutationIntents(
         sanitizedUserText: String,
         state: MainUiState,
-    ): ClientMutationIntent? {
+    ): List<ClientMutationIntent> {
         if (!factsVerifier.isPaymentOrMutationIntent(sanitizedUserText)) {
-            return null
+            return emptyList()
         }
 
+        val currency = detectCurrency(sanitizedUserText, state)
+        val matchedAccount = matchMentionedAccount(sanitizedUserText, state)
+        val primaryAccountId = matchedAccount?.id
+            ?: state.selectedAccountId
+            ?: state.accounts.firstOrNull { !it.isArchived }?.id
+            ?: state.accounts.firstOrNull()?.id
+            ?: 1L
+        val primaryAccountName = matchedAccount?.name
+            ?: state.accounts.firstOrNull { it.id == primaryAccountId }?.name.orEmpty()
+
+        // 1. Impulse Cooldown ("хочу купить наушники 80 000, поставь на паузу 48 часов" / "отложи покупку...")
+        if (IMPULSE_COOLDOWN_INTENT_REGEX.containsMatchIn(sanitizedUserText)) {
+            val hours = extractCooldownHours(sanitizedUserText)
+            val strippedDuration = DURATION_STRIP_REGEX.replace(sanitizedUserText, " ")
+            val amt = factsVerifier.extractAmounts(strippedDuration).firstOrNull {
+                it > 0.0 && it <= ChatMessageFacts.MAX_REASONABLE_AMOUNT
+            }
+            if (amt != null) {
+                val title = cleanSpecializedTitle(strippedDuration, IMPULSE_STRIP_REGEX)
+                    .ifBlank { "Покупка" }
+                return listOf(
+                    ClientMutationIntent(
+                        mutationType = MutationToolType.ADD_IMPULSE_COOLDOWN,
+                        amount = amt,
+                        currency = currency,
+                        transactionType = TransactionType.EXPENSE,
+                        merchant = title,
+                        categoryName = "${hours}h",
+                        categoryId = 1L,
+                        accountId = primaryAccountId,
+                        targetTransactionId = null,
+                        cooldownHours = hours,
+                        accountName = primaryAccountName,
+                    )
+                )
+            }
+        }
+
+        // 2. Budget Limit ("поставь лимит на кафе 40 000" / "бюджет на продукты 100к")
+        if (BUDGET_INTENT_REGEX.containsMatchIn(sanitizedUserText)) {
+            val amt = factsVerifier.extractAmounts(sanitizedUserText).firstOrNull {
+                it > 0.0 && it <= ChatMessageFacts.MAX_REASONABLE_AMOUNT
+            }
+            if (amt != null) {
+                val cleanedForCat = cleanSpecializedTitle(sanitizedUserText, BUDGET_STRIP_REGEX)
+                val cat = matchCategory(
+                    userText = cleanedForCat.ifBlank { sanitizedUserText },
+                    merchant = cleanedForCat,
+                    txType = TransactionType.EXPENSE,
+                    state = state,
+                )
+                val monthKey = state.currentMonthKey.ifBlank {
+                    SimpleDateFormat("yyyy-MM", Locale.US).format(Date(clock()))
+                }
+                return listOf(
+                    ClientMutationIntent(
+                        mutationType = MutationToolType.SET_BUDGET,
+                        amount = amt,
+                        currency = currency,
+                        transactionType = TransactionType.EXPENSE,
+                        merchant = cat?.name ?: cleanedForCat.ifBlank { "Бюджет" },
+                        categoryName = cat?.name.orEmpty(),
+                        categoryId = cat?.id?.coerceAtLeast(1L) ?: 1L,
+                        accountId = primaryAccountId,
+                        targetTransactionId = null,
+                        monthKey = monthKey,
+                        accountName = primaryAccountName,
+                    )
+                )
+            }
+        }
+
+        // 3. Savings Goal ("создай цель ноутбук 450 000" / "хочу накопить на отпуск 500к")
+        if (GOAL_INTENT_REGEX.containsMatchIn(sanitizedUserText)) {
+            val withoutDuration = DURATION_PERIOD_STRIP_REGEX.replace(sanitizedUserText, " ")
+            val amt = factsVerifier.extractAmounts(withoutDuration).firstOrNull {
+                it > 0.0 && it <= ChatMessageFacts.MAX_REASONABLE_AMOUNT
+            }
+            if (amt != null) {
+                val rawTitle = cleanSpecializedTitle(withoutDuration, GOAL_STRIP_REGEX)
+                val title = rawTitle.takeIf { it.length >= 2 }?.replaceFirstChar { it.titlecase() } ?: "Цель"
+                val dueMillis = extractRelativeDueDateMillis(sanitizedUserText, clock())
+                return listOf(
+                    ClientMutationIntent(
+                        mutationType = MutationToolType.ADD_GOAL,
+                        amount = amt,
+                        currency = currency,
+                        transactionType = TransactionType.INCOME,
+                        merchant = title,
+                        categoryName = title,
+                        categoryId = 1L,
+                        accountId = primaryAccountId,
+                        targetTransactionId = null,
+                        dueDateMillis = dueMillis,
+                        accountName = primaryAccountName,
+                    )
+                )
+            }
+        }
+
+        // 4. Debt ("дал Арману 20 000 до пятницы" / "занял у Данияра 15 000" / "Арманға 20 000 қарыз бердім")
+        if (DEBT_INTENT_REGEX.containsMatchIn(sanitizedUserText)) {
+            val amt = factsVerifier.extractAmounts(sanitizedUserText).firstOrNull {
+                it > 0.0 && it <= ChatMessageFacts.MAX_REASONABLE_AMOUNT
+            }
+            if (amt != null) {
+                val debtType = if (DEBT_BORROWED_REGEX.containsMatchIn(sanitizedUserText)) {
+                    DebtType.BORROWED
+                } else {
+                    DebtType.LENT
+                }
+                val dueMillis = extractRelativeDueDateMillis(sanitizedUserText, clock())
+                val person = extractDebtPersonName(sanitizedUserText).ifBlank { "Контакт" }
+                return listOf(
+                    ClientMutationIntent(
+                        mutationType = MutationToolType.ADD_DEBT,
+                        amount = amt,
+                        currency = currency,
+                        transactionType = if (debtType == DebtType.LENT) TransactionType.EXPENSE else TransactionType.INCOME,
+                        merchant = person,
+                        categoryName = debtType.name,
+                        categoryId = 1L,
+                        accountId = primaryAccountId,
+                        targetTransactionId = null,
+                        debtType = debtType,
+                        dueDateMillis = dueMillis,
+                        accountName = primaryAccountName,
+                    )
+                )
+            }
+        }
+
+        // 5. Update / Delete single transaction
         val mutationType = when {
             DELETE_INTENT_REGEX.containsMatchIn(sanitizedUserText) -> MutationToolType.DELETE_TRANSACTION
             UPDATE_INTENT_REGEX.containsMatchIn(sanitizedUserText) -> MutationToolType.UPDATE_TRANSACTION
             else -> MutationToolType.ADD_TRANSACTION
         }
+        if (mutationType == MutationToolType.UPDATE_TRANSACTION ||
+            mutationType == MutationToolType.DELETE_TRANSACTION
+        ) {
+            return listOfNotNull(extractSingleTransactionIntent(sanitizedUserText, state, primaryAccountId, primaryAccountName))
+        }
 
-        val textWithoutExplicitIds = EXPLICIT_TX_ID_REGEX.replace(sanitizedUserText, " ")
+        // 6. Multi-transaction split ("кофе 1500 и такси 2200 с Каспи" / "обед 3500, аптека 4200")
+        val segments = splitMultiTransactionSegments(sanitizedUserText)
+        if (segments.size > 1) {
+            val multiIntents = segments.mapNotNull { seg ->
+                val segAccount = matchMentionedAccount(seg, state) ?: matchedAccount
+                val segAccId = segAccount?.id ?: primaryAccountId
+                val segAccName = segAccount?.name ?: primaryAccountName
+                extractSingleTransactionIntent(seg, state, segAccId, segAccName)
+            }
+            if (multiIntents.size > 1) {
+                return multiIntents
+            }
+        }
+
+        // 7. Standard single transaction
+        return listOfNotNull(extractSingleTransactionIntent(sanitizedUserText, state, primaryAccountId, primaryAccountName))
+    }
+
+    private fun extractSingleTransactionIntent(
+        segmentText: String,
+        state: MainUiState,
+        primaryAccountId: Long,
+        primaryAccountName: String,
+    ): ClientMutationIntent? {
+        val mutationType = when {
+            DELETE_INTENT_REGEX.containsMatchIn(segmentText) -> MutationToolType.DELETE_TRANSACTION
+            UPDATE_INTENT_REGEX.containsMatchIn(segmentText) -> MutationToolType.UPDATE_TRANSACTION
+            else -> MutationToolType.ADD_TRANSACTION
+        }
+
+        val textWithoutExplicitIds = EXPLICIT_TX_ID_REGEX.replace(segmentText, " ")
+            .let { DURATION_PERIOD_STRIP_REGEX.replace(it, " ") }
         val amounts = factsVerifier.extractAmounts(textWithoutExplicitIds)
         val explicitUserAmount = amounts.firstOrNull {
             it > 0.0 && it <= ChatMessageFacts.MAX_REASONABLE_AMOUNT
         }
-        val currency = detectCurrency(sanitizedUserText, state)
-        val primaryAccountId = state.selectedAccountId
-            ?: state.accounts.firstOrNull { !it.isArchived }?.id
-            ?: state.accounts.firstOrNull()?.id
-            ?: 1L
+        val currency = detectCurrency(segmentText, state)
 
         if (mutationType == MutationToolType.UPDATE_TRANSACTION ||
             mutationType == MutationToolType.DELETE_TRANSACTION
         ) {
-            val matchedTx = findTargetTransaction(sanitizedUserText, amounts, state.transactions)
+            val matchedTx = findTargetTransaction(segmentText, amounts, state.transactions)
                 ?: return null
             val resolvedType = matchedTx.type
             val matchedCat = state.categories.firstOrNull { it.id == matchedTx.categoryId }
@@ -797,14 +1515,16 @@ class ChatViewModel(
                 accountId = matchedTx.accountId.coerceAtLeast(1L),
                 targetTransactionId = matchedTx.id,
                 verifyAmountInMessage = explicitUserAmount != null,
+                accountName = state.accounts.firstOrNull { it.id == matchedTx.accountId }?.name.orEmpty(),
             )
         }
 
         val amount = explicitUserAmount ?: return null
-        val txType = detectTransactionType(sanitizedUserText)
-        val merchant = extractMerchantName(sanitizedUserText)
+        val txType = detectTransactionType(segmentText)
+        val merchantText = stripAccountMention(segmentText)
+        val merchant = extractMerchantName(merchantText)
         val matchedCategory = matchCategory(
-            userText = sanitizedUserText,
+            userText = merchantText,
             merchant = merchant,
             txType = txType,
             state = state,
@@ -820,7 +1540,133 @@ class ChatViewModel(
             categoryId = matchedCategory?.id?.coerceAtLeast(1L) ?: 1L,
             accountId = primaryAccountId.coerceAtLeast(1L),
             targetTransactionId = null,
+            accountName = primaryAccountName,
         )
+    }
+
+    private fun splitMultiTransactionSegments(text: String): List<String> {
+        val rawParts = MULTI_TX_SPLIT_REGEX.split(text)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (rawParts.size <= 1) return listOf(text)
+        val validSegments = rawParts.filter { part ->
+            factsVerifier.extractAmounts(part).any { it > 0.0 && it <= ChatMessageFacts.MAX_REASONABLE_AMOUNT }
+        }
+        return if (validSegments.size >= 2) validSegments else listOf(text)
+    }
+
+    private fun matchMentionedAccount(text: String, state: MainUiState): Account? {
+        val lower = text.lowercase()
+        val active = state.accounts.filter { !it.isArchived }.ifEmpty { state.accounts }
+        // 1. Direct match by account name
+        active.firstOrNull { acc ->
+            val n = acc.name.trim().lowercase()
+            n.length >= 3 && lower.contains(n)
+        }?.let { return it }
+        // 2. Match by bank alias (Kaspi / Halyk / Freedom / Forte / Cash)
+        val aliasMap = listOf(
+            "kaspi" to Regex("""(?iu)${WB_START}(?:каспи|kaspi)${WB_END}"""),
+            "halyk" to Regex("""(?iu)${WB_START}(?:халык|халық|halyk)${WB_END}"""),
+            "freedom" to Regex("""(?iu)${WB_START}(?:фридом|freedom)${WB_END}"""),
+            "forte" to Regex("""(?iu)${WB_START}(?:форте|forte)${WB_END}"""),
+            "bcc" to Regex("""(?iu)${WB_START}(?:бцк|bcc|центркредит)${WB_END}"""),
+            "jusan" to Regex("""(?iu)${WB_START}(?:жусан|jusan)${WB_END}"""),
+            "cash" to Regex("""(?iu)${WB_START}(?:наличн\p{L}*|кэш|қолма-қол|cash)${WB_END}"""),
+        )
+        for ((brandKey, regex) in aliasMap) {
+            if (regex.containsMatchIn(lower)) {
+                active.firstOrNull { acc ->
+                    acc.bankBrand.name.equals(brandKey, ignoreCase = true) ||
+                        acc.name.contains(brandKey, ignoreCase = true) ||
+                        (brandKey == "cash" && acc.type == app.dapter.finance.domain.model.AccountType.CASH)
+                }?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun stripAccountMention(text: String): String =
+        ACCOUNT_MENTION_STRIP_REGEX.replace(text, " ").trim()
+
+    private fun extractCooldownHours(text: String): Int {
+        val daysMatch = Regex("""(?iu)(\d{1,2})\s*(?:дн(?:ей|я)|день|күн|days?)""").find(text)
+        if (daysMatch != null) {
+            val d = daysMatch.groupValues[1].toIntOrNull()
+            if (d != null && d in 1..30) return d * 24
+        }
+        val hoursMatch = Regex("""(?iu)(\d{1,3})\s*(?:час(?:ов|а)?|ч\.?|сағ(?:ат)?|hours?|hrs?|h${WB_END})""").find(text)
+        if (hoursMatch != null) {
+            val h = hoursMatch.groupValues[1].toIntOrNull()
+            if (h != null && h in 1..720) return h
+        }
+        return 48
+    }
+
+    private fun extractRelativeDueDateMillis(text: String, nowMillis: Long): Long? {
+        val lower = text.lowercase()
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        when {
+            Regex("""(?iu)${WB_START}(?:завтра|ертең|tomorrow)${WB_END}""").containsMatchIn(lower) -> {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+                return cal.timeInMillis
+            }
+            Regex("""(?iu)${WB_START}(?:через\s+неделю|бір\s+аптадан|next\s+week)${WB_END}""").containsMatchIn(lower) -> {
+                cal.add(Calendar.DAY_OF_YEAR, 7)
+                return cal.timeInMillis
+            }
+            Regex("""(?iu)${WB_START}(?:через\s+месяц|бір\s+айдан|next\s+month)${WB_END}""").containsMatchIn(lower) -> {
+                cal.add(Calendar.MONTH, 1)
+                return cal.timeInMillis
+            }
+        }
+        Regex("""(?iu)(?:через\s+|in\s+)(\d{1,2})\s*(?:дн(?:ей|я)|день|күн|days?)""").find(lower)
+            ?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..365 }?.let { days ->
+                cal.add(Calendar.DAY_OF_YEAR, days)
+                return cal.timeInMillis
+            }
+        val weekdayMap = listOf(
+            Calendar.MONDAY to Regex("""(?iu)${WB_START}(?:понедельник\p{L}*|дүйсенбі\p{L}*|monday)${WB_END}"""),
+            Calendar.TUESDAY to Regex("""(?iu)${WB_START}(?:вторник\p{L}*|сейсенбі\p{L}*|tuesday)${WB_END}"""),
+            Calendar.WEDNESDAY to Regex("""(?iu)${WB_START}(?:сред[ауы]\p{L}*|сәрсенбі\p{L}*|wednesday)${WB_END}"""),
+            Calendar.THURSDAY to Regex("""(?iu)${WB_START}(?:четверг\p{L}*|бейсенбі\p{L}*|thursday)${WB_END}"""),
+            Calendar.FRIDAY to Regex("""(?iu)${WB_START}(?:пятниц[ауы]\p{L}*|жұма\p{L}*|friday)${WB_END}"""),
+            Calendar.SATURDAY to Regex("""(?iu)${WB_START}(?:суббот[ауы]\p{L}*|сенбі\p{L}*|saturday)${WB_END}"""),
+            Calendar.SUNDAY to Regex("""(?iu)${WB_START}(?:воскресень\p{L}*|жексенбі\p{L}*|sunday)${WB_END}"""),
+        )
+        for ((targetDow, regex) in weekdayMap) {
+            if (regex.containsMatchIn(lower)) {
+                var diff = targetDow - cal.get(Calendar.DAY_OF_WEEK)
+                if (diff <= 0) diff += 7
+                cal.add(Calendar.DAY_OF_YEAR, diff)
+                return cal.timeInMillis
+            }
+        }
+        return null
+    }
+
+    private fun extractDebtPersonName(text: String): String {
+        val withoutDates = RELATIVE_DATE_STRIP_REGEX.replace(text, " ")
+        val cleaned = cleanSpecializedTitle(withoutDates, DEBT_STRIP_REGEX)
+        return cleaned.split(" ")
+            .filter { it.length >= 2 }
+            .take(2)
+            .joinToString(" ")
+            .replaceFirstChar { it.titlecase() }
+    }
+
+    private fun cleanSpecializedTitle(raw: String, extraStripRegex: Regex): String {
+        var cleaned = raw
+        cleaned = AMOUNT_STRIP_REGEX.replace(cleaned, " ")
+        cleaned = CURRENCY_STRIP_REGEX.replace(cleaned, " ")
+        cleaned = ACCOUNT_MENTION_STRIP_REGEX.replace(cleaned, " ")
+        cleaned = extraStripRegex.replace(cleaned, " ")
+        cleaned = COMMAND_FILLER_STRIP_REGEX.replace(cleaned, " ")
+        cleaned = cleaned
+            .replace(Regex("""[^\p{L}\p{N}\s\-&'.]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val tokens = cleaned.split(" ").filter { it.isNotBlank() && it.lowercase() !in STOP_PREPOSITIONS }
+        return tokens.joinToString(" ").take(48).trim()
     }
 
     private fun findTargetTransaction(
@@ -1011,8 +1857,21 @@ class ChatViewModel(
             val updated = current.mapNotNull { msg ->
                 if (msg.author == ChatAuthor.ASSISTANT && msg.isStreaming) {
                     changed = true
+                    val hasCard = msg.queryResult != null || msg.affordabilityReport != null || msg.savingsPlanReport != null
                     if (msg.text.isBlank() || looksLikePendingToolDirective(msg.text)) {
-                        null
+                        if (hasCard) {
+                            val fallbackText = msg.affordabilityReport?.summaryText
+                                ?: msg.savingsPlanReport?.summaryText
+                                ?: msg.queryResult?.summaryText
+                                ?: ""
+                            msg.copy(
+                                text = fallbackText,
+                                isStreaming = false,
+                                hasLiveAiCommentary = false,
+                            )
+                        } else {
+                            null
+                        }
                     } else {
                         msg.copy(isStreaming = false)
                     }
@@ -1053,12 +1912,362 @@ class ChatViewModel(
                 )
             }
         }
+        if (!isStreaming && text.isNotBlank()) {
+            persistMessageAsync(
+                ChatMessage(
+                    id = targetId,
+                    author = ChatAuthor.ASSISTANT,
+                    text = text,
+                    timestampMillis = now,
+                    isStreaming = false,
+                    backendMode = backendMode,
+                )
+            )
+        }
         return targetId
     }
 
     private fun removeMessageById(id: String) {
         _messages.update { current ->
             if (current.any { it.id == id }) current.filterNot { it.id == id } else current
+        }
+        if (chatMessageDao != null) {
+            effectiveScope.launch(ioDispatcher) {
+                runCatching { chatMessageDao.deleteById(id) }
+            }
+        }
+    }
+
+    private fun canGenerateLiveAiCommentary(
+        useCloudHydrogen: Boolean,
+        hydrogenApiKey: String,
+    ): Boolean = if (useCloudHydrogen) {
+        hydrogenApiKey.isNotEmpty()
+    } else {
+        if (modelManager != null) {
+            localModelState.value is LocalModelState.Installed
+        } else {
+            !ownsLlmService
+        }
+    }
+
+    private suspend fun deliverHybridStructuredReply(
+        state: MainUiState,
+        strings: AppStrings,
+        localHistory: List<LlmTurn>,
+        sanitizedUserText: String,
+        fallbackSummary: String,
+        verifiedFactsBrief: String,
+        useCloudHydrogen: Boolean,
+        hydrogenApiKey: String,
+        enqueuedEpoch: Long,
+        turnId: Long,
+        baselineMutationCount: Int,
+        queryResult: HistoryQueryResult? = null,
+        affordabilityReport: AffordabilityReport? = null,
+        savingsPlanReport: SavingsPlanReport? = null,
+    ) {
+        if (!canGenerateLiveAiCommentary(useCloudHydrogen, hydrogenApiKey)) {
+            appendMessage(
+                author = ChatAuthor.ASSISTANT,
+                text = fallbackSummary,
+                queryResult = queryResult,
+                affordabilityReport = affordabilityReport,
+                savingsPlanReport = savingsPlanReport,
+                hasLiveAiCommentary = false,
+            )
+            return
+        }
+
+        val context = contextRepository.buildContext(
+            state = state,
+            isCloudFrontier = useCloudHydrogen,
+        )
+        _latestContext.value = context
+
+        val hybridInstruction = when (strings.language) {
+            AppLanguage.KAZAKH -> buildString {
+                appendLine()
+                appendLine("[НАҚТЫ ЕСЕПТЕР]")
+                appendLine(verifiedFactsBrief)
+                appendLine("[/НАҚТЫ ЕСЕПТЕР]")
+                append(
+                    "Осы нақты сандар бар интерактивті карточка жауабыңның астында көрсетіледі. " +
+                        "Карточканы құрғақ қайталама — өз тұлғаңмен тірі, адами пікір жаз: басты қорытындыны, назар аударарлық әдетті немесе динамиканы түсіндір және 1 нақты практикалық кеңес бер. " +
+                        "Тек [НАҚТЫ ЕСЕПТЕР] мен [ДЕРЕКТЕР] сандарына сүйен. Дерекқорға өзгеріс енгізілді деп ешқашан айтпа."
+                )
+            }
+            AppLanguage.RUSSIAN -> buildString {
+                appendLine()
+                appendLine("[ТОЧНЫЕ РАСЧЁТЫ]")
+                appendLine(verifiedFactsBrief)
+                appendLine("[/ТОЧНЫЕ РАСЧЁТЫ]")
+                append(
+                    "Интерактивная карточка с этими цифрами уже показана пользователю сразу под твоим сообщением. " +
+                        "Не пересказывай её сухо строчка в строчку — дай живой, человеческий разбор в своём стиле: что здесь главное, на какую привычку/мерчант/динамику стоит обратить внимание и какой 1 конкретный шаг поможет. " +
+                        "Опирайся строго на цифры из [ТОЧНЫЕ РАСЧЁТЫ] и [ДАННЫЕ], ничего не выдумывай и не используй фразы о том, что ты уже добавил/сохранил/изменил запись в базе."
+                )
+            }
+            AppLanguage.ENGLISH -> buildString {
+                appendLine()
+                appendLine("[VERIFIED FACTS]")
+                appendLine(verifiedFactsBrief)
+                appendLine("[/VERIFIED FACTS]")
+                append(
+                    "An interactive card with these exact numbers is displayed right below your message. " +
+                        "Don't dryly repeat the table—give a natural, human takeaway in your persona: highlight what stands out (merchant, trend, or habit) and suggest 1 practical next step. " +
+                        "Use only the exact figures in [VERIFIED FACTS] and [DATA], and never claim you already added, saved, or modified any database record."
+                )
+            }
+        }
+        val hybridSystemPrompt = context.toSystemPrompt() + "\n" + hybridInstruction
+
+        val activeTurnBackend: () -> BackendMode = {
+            if (useCloudHydrogen) BackendMode.CLOUD_HYDROGEN else effectiveLlmService.activeBackend.value
+        }
+
+        val cardMsgId = UUID.randomUUID().toString()
+        val createdAt = clock()
+        _messages.update { current ->
+            current + ChatMessage(
+                id = cardMsgId,
+                author = ChatAuthor.ASSISTANT,
+                text = "",
+                timestampMillis = createdAt,
+                isStreaming = true,
+                backendMode = activeTurnBackend(),
+                queryResult = queryResult,
+                affordabilityReport = affordabilityReport,
+                savingsPlanReport = savingsPlanReport,
+                hasLiveAiCommentary = true,
+            )
+        }
+
+        val streamBuffer = StringBuilder()
+        try {
+            val responseStream = if (useCloudHydrogen) {
+                cloudHydrogenClient.generateResponseStream(
+                    apiKey = hydrogenApiKey,
+                    systemPrompt = hybridSystemPrompt,
+                    history = localHistory,
+                    userMessage = sanitizedUserText,
+                    language = strings.language,
+                )
+            } else {
+                effectiveLlmService.generateResponseStream(
+                    systemPrompt = hybridSystemPrompt,
+                    history = localHistory,
+                    userMessage = sanitizedUserText,
+                )
+            }
+
+            responseStream.collect { delta ->
+                streamBuffer.append(delta)
+                val rawSoFar = streamBuffer.toString()
+                if (!looksLikePendingToolDirective(rawSoFar)) {
+                    val cleanPreview = sanitizeStreamingText(rawSoFar, stripTrailingUnclosedThink = true)
+                    if (cleanPreview.isNotEmpty()) {
+                        upsertAssistantStreamingMessage(
+                            existingId = cardMsgId,
+                            text = cleanPreview,
+                            isStreaming = true,
+                            backendMode = activeTurnBackend(),
+                        )
+                    }
+                }
+            }
+
+            if (!coroutineContext.isActive || (conversationEpoch == enqueuedEpoch && stoppedTurnId == turnId)) {
+                throw CancellationException("Generation stopped by user")
+            }
+
+            val rawReply = stripThinkTags(streamBuffer.toString(), stripTrailingUnclosed = false).trim()
+            val sanitizedFinal = AiContextRepository.sanitizeAssistantReply(rawReply)
+            val turnExecutedMutation = _executedMutationCount.value > baselineMutationCount
+            val replyCheck = factsVerifier.verifyAssistantReply(
+                assistantReply = sanitizedFinal,
+                executedMutationCount = _executedMutationCount.value,
+                turnExecutedMutation = turnExecutedMutation,
+            )
+
+            if (sanitizedFinal.isNotEmpty() && !looksLikePendingToolDirective(sanitizedFinal) && replyCheck.isValid) {
+                upsertAssistantStreamingMessage(
+                    existingId = cardMsgId,
+                    text = sanitizedFinal,
+                    isStreaming = false,
+                    backendMode = activeTurnBackend(),
+                )
+            } else {
+                finalizeHybridCardFallback(cardMsgId, fallbackSummary)
+            }
+        } catch (ce: CancellationException) {
+            val stoppedByUser = conversationEpoch == enqueuedEpoch && stoppedTurnId == turnId
+            if (stoppedByUser) {
+                val partialClean = sanitizeStreamingText(streamBuffer.toString(), stripTrailingUnclosedThink = false).trim()
+                if (partialClean.isNotEmpty() && !looksLikePendingToolDirective(partialClean)) {
+                    upsertAssistantStreamingMessage(
+                        existingId = cardMsgId,
+                        text = partialClean,
+                        isStreaming = false,
+                        backendMode = activeTurnBackend(),
+                    )
+                } else {
+                    finalizeHybridCardFallback(cardMsgId, fallbackSummary)
+                }
+            } else {
+                finalizeHybridCardFallback(cardMsgId, fallbackSummary)
+            }
+            throw ce
+        } catch (_: Throwable) {
+            // Gracefully preserve the exact verified interactive card if live commentary fails
+            finalizeHybridCardFallback(cardMsgId, fallbackSummary)
+        }
+    }
+
+    private fun finalizeHybridCardFallback(cardMsgId: String, fallbackSummary: String) {
+        var persistedMsg: ChatMessage? = null
+        _messages.update { current ->
+            val idx = current.indexOfFirst { it.id == cardMsgId }
+            if (idx >= 0) {
+                val updated = current[idx].copy(
+                    text = fallbackSummary,
+                    isStreaming = false,
+                    hasLiveAiCommentary = false,
+                )
+                persistedMsg = updated
+                current.toMutableList().apply { this[idx] = updated }
+            } else {
+                current
+            }
+        }
+        persistedMsg?.takeIf { it.text.isNotBlank() }?.let { persistMessageAsync(it) }
+    }
+
+    private fun formatAffordabilityFactsBrief(report: AffordabilityReport): String = buildString {
+        appendLine("Type: Affordability simulation")
+        appendLine("Item: ${report.itemTitle}")
+        appendLine("Price: ${formatCompactKzt(report.priceKzt)}")
+        if (report.installmentMonths != null && report.monthlyPaymentKzt != null) {
+            appendLine("Installment: ${report.installmentMonths} months, ${formatCompactKzt(report.monthlyPaymentKzt)}/mo")
+        }
+        appendLine("Current balance: ${formatCompactKzt(report.currentBalanceKzt)}")
+        appendLine("Balance after purchase: ${formatCompactKzt(report.balanceAfterKzt)}")
+        report.safeToSpendDaysEquivalent?.let { appendLine("Safe-to-spend equivalent: $it days") }
+        if (report.runwayBeforeDays != null && report.runwayAfterDays != null) {
+            appendLine("Cash runway: ${report.runwayBeforeDays} days -> ${report.runwayAfterDays} days")
+        }
+        report.workHoursCost?.let { appendLine("Time cost: ~${it.toInt()} work hours") }
+        appendLine("Verdict: ${report.verdict.name}")
+    }.trim()
+
+    private fun formatSavingsPlanFactsBrief(report: SavingsPlanReport): String = buildString {
+        appendLine("Type: Savings plan")
+        appendLine("Goal: ${report.goalTitle}")
+        appendLine("Target amount: ${formatCompactKzt(report.targetAmountKzt)} in ${report.horizonLabel} (${report.horizonDays} days)")
+        appendLine("Required pace: ${formatCompactKzt(report.requiredPerDayKzt)}/day, ${formatCompactKzt(report.requiredPerWeekKzt)}/week, ${formatCompactKzt(report.requiredPerMonthKzt)}/month")
+        appendLine("Last 30d expenses: ${formatCompactKzt(report.recentMonthlyExpenseKzt)}; income: ${formatCompactKzt(report.recentMonthlyIncomeKzt)}")
+        report.currentMonthlySurplusKzt?.let { appendLine("Current monthly surplus: ${formatCompactKzt(it)}") }
+        appendLine("Verdict: ${report.verdict.name}")
+        if (report.trimSuggestions.isNotEmpty()) {
+            appendLine("Top trim opportunities:")
+            report.trimSuggestions.take(4).forEach { trim ->
+                appendLine("- ${trim.categoryName}: currently ${formatCompactKzt(trim.currentMonthlyKzt)}/mo -> trim ${trim.cutPercent}% (~${formatCompactKzt(trim.suggestedCutKzt)}/mo)")
+            }
+        }
+    }.trim()
+
+    private fun formatHistoryQueryFactsBrief(result: HistoryQueryResult): String = buildString {
+        appendLine("Type: ${result.intent.name}")
+        appendLine("Title: ${result.title}")
+        appendLine("Period: ${result.periodLabel}")
+        if (result.primaryHeroLabel != null && result.primaryHeroValueText != null) {
+            appendLine("${result.primaryHeroLabel}: ${result.primaryHeroValueText}")
+        } else {
+            appendLine("Total: ${formatCompactKzt(result.totalAmountKzt)} (${result.matchCount} operations, avg ${formatCompactKzt(result.averageAmountKzt)})")
+        }
+        if (result.secondaryHeroLabel != null && result.secondaryHeroValueText != null) {
+            appendLine("${result.secondaryHeroLabel}: ${result.secondaryHeroValueText}")
+        }
+        result.comparisonDeltaText?.let { appendLine("Comparison delta: $it") }
+        if (result.topGroups.isNotEmpty()) {
+            appendLine("Breakdown:")
+            result.topGroups.take(6).forEach { g ->
+                val limitPart = g.limitKzt?.let { " / limit ${formatCompactKzt(it)}" } ?: ""
+                val subPart = g.subtitle?.let { " ($it)" } ?: ""
+                val alertPart = if (g.isAlert) " [ALERT]" else ""
+                appendLine("- ${g.label}: ${formatCompactKzt(g.totalKzt)}$limitPart, ${g.count} ops$subPart$alertPart")
+            }
+        }
+        if (result.topItems.isNotEmpty()) {
+            appendLine("Top matching operations:")
+            result.topItems.take(5).forEach { item ->
+                appendLine("- ${item.merchant} [${item.categoryName}]: ${formatCompactKzt(item.amountKzt)}")
+            }
+        }
+    }.trim()
+
+    private fun formatCompactKzt(amount: Double): String {
+        val rounded = kotlin.math.round(amount).toLong()
+        return "${String.format(Locale.US, "%,d", rounded).replace(',', ' ')} ₸"
+    }
+
+    private fun buildContextualDraftMessage(
+        proposed: List<PendingToolCall>,
+        strings: AppStrings,
+    ): String {
+        if (proposed.size > 1) {
+            return when (strings.language) {
+                AppLanguage.KAZAKH -> "Бірден ${proposed.size} жобаны дайындадым — төменде сомалары мен санаттарын тексеріп, растаңыз."
+                AppLanguage.RUSSIAN -> "Собрал сразу ${proposed.size} черновика — проверь суммы и категории ниже и подтверди, если всё верно."
+                AppLanguage.ENGLISH -> "Prepared ${proposed.size} drafts at once—check the amounts and categories below and confirm when ready."
+            }
+        }
+        val item = proposed.firstOrNull() ?: return strings.aiDraftPreparedMessage
+        val amtText = item.amount?.let { formatCompactKzt(it) }.orEmpty()
+        val label = item.merchant.ifBlank { item.categoryName }.trim()
+        val catPart = item.categoryName.takeIf { it.isNotBlank() && !it.equals(label, ignoreCase = true) }
+
+        return when (strings.language) {
+            AppLanguage.KAZAKH -> when (item.mutationType) {
+                MutationToolType.ADD_TRANSACTION -> {
+                    val detail = listOfNotNull(label.takeIf { it.isNotBlank() }, amtText.takeIf { it.isNotBlank() }).joinToString(" — ")
+                    if (detail.isNotBlank()) "Жоба дайын: $detail. Төменде тексеріп, растаңыз." else strings.aiDraftPreparedMessage
+                }
+                MutationToolType.SET_BUDGET -> "«${label.ifBlank { "Бюджет" }}» үшін $amtText лимит жобасы дайын. Төменде растаңыз."
+                MutationToolType.ADD_GOAL -> "«${label.ifBlank { "Мақсат" }}» ($amtText) мақсат жобасы дайын. Төменде тексеріп, растаңыз."
+                MutationToolType.ADD_DEBT -> "Қарыз жобасы дайын ($label $amtText). Төменде тексеріп, растаңыз."
+                MutationToolType.ADD_IMPULSE_COOLDOWN -> "«${label.ifBlank { "Сатып алу" }}» ($amtText) үшін кідіріс жобасы дайын. Төменде растаңыз."
+                else -> strings.aiDraftPreparedMessage
+            }
+            AppLanguage.RUSSIAN -> when (item.mutationType) {
+                MutationToolType.ADD_TRANSACTION -> {
+                    val kind = when (item.transactionType) {
+                        TransactionType.INCOME -> "доход"
+                        TransactionType.TRANSFER -> "перевод"
+                        TransactionType.EXPENSE -> "трату"
+                    }
+                    val target = if (label.isNotBlank()) "«$label»" else ""
+                    val cat = catPart?.let { " ($it)" } ?: ""
+                    "Собрал черновик на $kind $target $amtText$cat. Проверь детали и нажми «Подтвердить» ниже.".replace(Regex("""\s+"""), " ")
+                }
+                MutationToolType.SET_BUDGET -> "Подготовил лимит для категории «${label.ifBlank { "Бюджет" }}» — $amtText в месяц. Проверь и подтверди ниже."
+                MutationToolType.ADD_GOAL -> "Собрал цель «${label.ifBlank { "Накопление" }}» на $amtText. Если всё подходит, подтверди ниже."
+                MutationToolType.ADD_DEBT -> "Подготовил черновик долга${if (label.isNotBlank()) " ($label)" else ""} на $amtText. Проверь и подтверди ниже."
+                MutationToolType.ADD_IMPULSE_COOLDOWN -> "Сделал черновик паузы на покупку «${label.ifBlank { "Покупка" }}» ($amtText). Подтверди ниже, чтобы запустить таймер."
+                else -> strings.aiDraftPreparedMessage
+            }
+            AppLanguage.ENGLISH -> when (item.mutationType) {
+                MutationToolType.ADD_TRANSACTION -> {
+                    val target = if (label.isNotBlank()) "$label " else ""
+                    val cat = catPart?.let { " ($it)" } ?: ""
+                    "Draft ready for $target$amtText$cat. Review and confirm below.".replace(Regex("""\s+"""), " ")
+                }
+                MutationToolType.SET_BUDGET -> "Drafted a monthly limit of $amtText for ${label.ifBlank { "this category" }}. Confirm below if it looks right."
+                MutationToolType.ADD_GOAL -> "Drafted your goal \"${label.ifBlank { "Savings" }}\" for $amtText. Confirm below to save it."
+                MutationToolType.ADD_DEBT -> "Drafted a debt record${if (label.isNotBlank()) " for $label" else ""} ($amtText). Check and confirm below."
+                MutationToolType.ADD_IMPULSE_COOLDOWN -> "Set up a cooldown draft for ${label.ifBlank { "this purchase" }} ($amtText). Confirm below to start the timer."
+                else -> strings.aiDraftPreparedMessage
+            }
         }
     }
 
@@ -1069,6 +2278,10 @@ class ChatViewModel(
         isStreaming: Boolean = false,
         backendMode: BackendMode? = null,
         isConfirmation: Boolean = false,
+        queryResult: HistoryQueryResult? = null,
+        affordabilityReport: AffordabilityReport? = null,
+        savingsPlanReport: SavingsPlanReport? = null,
+        hasLiveAiCommentary: Boolean = false,
     ) {
         val newMsg = ChatMessage(
             author = author,
@@ -1078,8 +2291,33 @@ class ChatViewModel(
             isStreaming = isStreaming,
             backendMode = backendMode,
             isConfirmation = isConfirmation,
+            queryResult = queryResult,
+            affordabilityReport = affordabilityReport,
+            savingsPlanReport = savingsPlanReport,
+            hasLiveAiCommentary = hasLiveAiCommentary,
         )
         _messages.update { current -> current + newMsg }
+        if (!isStreaming && blockedViolation == null && text.isNotBlank()) {
+            persistMessageAsync(newMsg)
+        }
+    }
+
+    private fun persistMessageAsync(msg: ChatMessage) {
+        val dao = chatMessageDao ?: return
+        effectiveScope.launch(ioDispatcher) {
+            runCatching {
+                dao.upsertMessage(
+                    ChatMessageEntity(
+                        id = msg.id,
+                        author = msg.author.name,
+                        text = msg.text,
+                        timestampMillis = msg.timestampMillis,
+                        isConfirmation = msg.isConfirmation,
+                        backendMode = msg.backendMode?.name,
+                    )
+                )
+            }
+        }
     }
 
     companion object {
@@ -1128,6 +2366,49 @@ class ChatViewModel(
         private val COMMAND_FILLER_STRIP_REGEX = Regex(
             """(?iu)${WB_START}(?:добавь(?:те)?|добавишь|добавить|запиши(?:те)?|записать|внеси(?:те)?|внести|создай(?:те)?|создать|удали(?:те)?|удалить|убери(?:те)?|убрать|измени(?:те)?|изменить|обнови(?:те)?|обновить|поправь(?:те)?|поправить|потратил[аи]?|купил[аи]?|оплатил[аи]?|заплатил[аи]?|перев[её]л[аи]?|получил[аи]?|заработал[аи]?|пополнил[аи]?|расход[ыа]?|доход[ыа]?|трату|трата|покупк[аиу]|операци[юяи]|транзакци[юяи]|плат[её]ж|чек|add|log|record|create|spent|paid|bought|expense|income|transaction|қос|жаз|шығын|кіріс|жұмсадым|төледім|алдым)${WB_END}"""
         )
-        private val STOP_PREPOSITIONS = setOf("в", "во", "на", "за", "из", "по", "от", "к", "для", "at", "in", "on", "for", "from", "to", "via")
+        private val STOP_PREPOSITIONS = setOf("в", "во", "на", "за", "из", "по", "от", "к", "для", "с", "со", "у", "до", "at", "in", "on", "for", "from", "to", "via", "with")
+
+        private val MULTI_TX_SPLIT_REGEX = Regex(
+            """(?iu)(?:\s*(?:,|;|\n|\+)\s*|\s+(?:и|плюс|және|and|plus)\s+)"""
+        )
+        private val ACCOUNT_MENTION_STRIP_REGEX = Regex(
+            """(?iu)(?:(?:с|со|на|через|по|from|with|via)\s+)?(?:карты?\s+|счёта?\s+|счета?\s+)?(?:каспи(?:\s+голд)?|kaspi(?:\s+gold)?|халык\p{L}*|халық\p{L}*|halyk(?:\s+bonus)?|фридом\p{L}*|freedom|форте|forte|бцк|bcc|жусан|jusan|наличн\p{L}*|қолма-қол|cash)${WB_END}"""
+        )
+        private val IMPULSE_COOLDOWN_INTENT_REGEX = Regex(
+            """(?iu)${WB_START}(?:отлож(?:и(?:те)?|ить)|пауз[ауе]|анти-?импульс|подума(?:й|ть)\s+перед|кейінге\s+қалдыр|кідіріс|cooldown|cool\s*down|postpone\s+purchase)${WB_END}"""
+        )
+        private val IMPULSE_STRIP_REGEX = Regex(
+            """(?iu)${WB_START}(?:хочу\s+купить|отлож(?:и(?:те)?|ить)|поставь(?:те)?|на\s+паузу|пауз[ауе]|анти-?импульс|покупк[аиу]|кейінге\s+қалдыр|сатып\s+алу|cooldown|cool\s*down|postpone|buy|want\s+to)${WB_END}"""
+        )
+        private val DURATION_STRIP_REGEX = Regex(
+            """(?iu)(?:на\s+)?\d{1,3}\s*(?:час(?:ов|а)?|ч\.?|дн(?:ей|я)|день|сағ(?:ат)?|күн|hours?|hrs?|days?|h${WB_END})"""
+        )
+        private val DURATION_PERIOD_STRIP_REGEX = Regex(
+            """(?iu)(?:за\s+последни[ех]\s+|за\s+|на\s+|соңғы\s+|last\s+|past\s+)?\d{1,3}\s*(?:месяц(?:а|ев)?|мес\.?|недел[ьиюь]|дн(?:ей|я)|день|час(?:ов|а)?|ч\.?|год(?:а|ов)?|лет|ай|апта|күн|сағ(?:ат)?|months?|weeks?|days?|hours?|years?)"""
+        )
+        private val BUDGET_INTENT_REGEX = Regex(
+            """(?iu)${WB_START}(?:лимит[ауы]?|бюджет[ау]?|limit|budget)${WB_END}"""
+        )
+        private val BUDGET_STRIP_REGEX = Regex(
+            """(?iu)${WB_START}(?:поставь(?:те)?|установи(?:те)?|задай(?:те)?|лимит[ауы]?|бюджет[ау]?|в\s+месяц|на\s+месяц|айлық|қой|set|monthly|limit|budget)${WB_END}"""
+        )
+        private val GOAL_INTENT_REGEX = Regex(
+            """(?iu)${WB_START}(?:цел[ьию]|накоп(?:и(?:ть)?|ление)|коп(?:илка|ить)|мақсат|жина(?:у|қ)|goal|save\s+for|savings?\s+goal)${WB_END}"""
+        )
+        private val GOAL_STRIP_REGEX = Regex(
+            """(?iu)${WB_START}(?:создай(?:те)?|поставь(?:те)?|хочу|как|сколько|можно|накоп(?:и(?:ть)?|ление)|коп(?:илка|ить)|цел[ьию]|мақсат|жина(?:у|қ)|қалай|за\s+месяц|в\s+месяц|за\s+неделю|за\s+год|месяц(?:а|ев)?|недел[юьи]|год(?:а|ов)?|ай(?:да|ға)?|goal|save|savings|create|want\s+to|in\s+a\s+month|per\s+month|month|year)${WB_END}"""
+        )
+        private val DEBT_INTENT_REGEX = Regex(
+            """(?iu)${WB_START}(?:в\s+долг|долг[аиу]?|одолжил[аи]?|занял[аи]?|дал[аи]?\s+(?:в\s+долг|\p{Lu})|қарыз|lent|borrowed|loan|debt|owed)${WB_END}"""
+        )
+        private val DEBT_BORROWED_REGEX = Regex(
+            """(?iu)${WB_START}(?:занял[аи]?\s+у|взял[аи]?\s+в\s+долг|я\s+должен|я\s+должна|қарыз\s+алдым|мен\s+қарызбын|borrowed|i\s+owe)${WB_END}"""
+        )
+        private val DEBT_STRIP_REGEX = Regex(
+            """(?iu)${WB_START}(?:дал[аи]?|одолжил[аи]?|занял[аи]?|взял[аи]?|в\s+долг|долг[аиу]?|мне\s+должен|я\s+должен|я\s+должна|қарыз|бердім|алдым|lent|borrowed|loan|debt|owed|owe|i)${WB_END}"""
+        )
+        private val RELATIVE_DATE_STRIP_REGEX = Regex(
+            """(?iu)(?:(?:до|через|by|in|until)\s+)?(?:завтра|ертең|tomorrow|неделю|месяц|next\s+week|next\s+month|\d{1,2}\s*(?:дн(?:ей|я)|день|күн|days?)|понедельник\p{L}*|вторник\p{L}*|сред[ауы]\p{L}*|четверг\p{L}*|пятниц[ауы]\p{L}*|суббот[ауы]\p{L}*|воскресень\p{L}*|дүйсенбі\p{L}*|сейсенбі\p{L}*|сәрсенбі\p{L}*|бейсенбі\p{L}*|жұма\p{L}*|сенбі\p{L}*|жексенбі\p{L}*|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"""
+        )
     }
 }

@@ -3,6 +3,11 @@ package app.dapter.finance.presentation.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,12 +63,15 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Rule
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +79,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -78,9 +87,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,17 +104,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import app.dapter.finance.core.ai.runtime.GoogleHydrogenClient
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.AiMascotType
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
-import app.dapter.finance.presentation.components.DapAiMascot
-import app.dapter.finance.presentation.components.DapMascotMood
+import app.dapter.finance.presentation.components.DapyAiMascot
+import app.dapter.finance.presentation.components.DapyMascotMood
 import app.dapter.finance.presentation.components.rememberAiMascotChatTheme
 import app.dapter.finance.presentation.components.ExpressiveAlertDialog
 import app.dapter.finance.presentation.components.ExpressiveDialog
@@ -125,8 +138,13 @@ import app.dapter.finance.ui.theme.SubCardShape
 import app.dapter.finance.ui.theme.expenseColor
 import app.dapter.finance.ui.theme.incomeColor
 import app.dapter.finance.ui.theme.listItemPositionShape
+import app.dapter.finance.ui.theme.mintBadgeColor
+import app.dapter.finance.ui.theme.onMintBadgeColor
+import app.dapter.finance.ui.theme.onPeachBadgeColor
+import app.dapter.finance.ui.theme.peachBadgeColor
 import app.dapter.finance.ui.theme.resolveListItemPosition
 import app.dapter.finance.ui.theme.tabularMoney
+import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 
@@ -158,6 +176,8 @@ fun SettingsScreen(
     onAutoRecategorize: () -> Unit = {},
     onToggleNavLabels: (Boolean) -> Unit = {},
     onSetAiMascot: (String) -> Unit = {},
+    onSetAiEngineMode: (String) -> Unit = {},
+    onSetGoogleHydrogenApiKey: (String) -> Unit = {},
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -171,6 +191,18 @@ fun SettingsScreen(
     var isRestoring by remember { mutableStateOf(false) }
     val tactile = rememberTactileFeedback()
     val context = LocalContext.current
+    val settingsScope = rememberCoroutineScope()
+    val hydrogenClient = remember { GoogleHydrogenClient() }
+    var hydrogenKeyDraft by remember { mutableStateOf(state.userProfile.googleHydrogenApiKey) }
+    var hydrogenKeyVisible by remember { mutableStateOf(false) }
+    var isTestingHydrogen by remember { mutableStateOf(false) }
+    var hydrogenTestStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    LaunchedEffect(state.userProfile.googleHydrogenApiKey) {
+        if (hydrogenKeyDraft != state.userProfile.googleHydrogenApiKey) {
+            hydrogenKeyDraft = state.userProfile.googleHydrogenApiKey
+        }
+    }
 
     val isDark = when (state.userProfile.themeMode) {
         "DARK" -> true
@@ -536,25 +568,326 @@ fun SettingsScreen(
             }
         }
 
-        // 3b. Section: AI ASSISTANT MASCOT
+        // 3b. Section: AI ASSISTANT (Engine Mode + Mascot)
         item {
             SettingsSectionHeader(
                 title = when (strings.language) {
-                    AppLanguage.KAZAKH -> "ЖИ-КӨМЕКШІ МАСКОТЫ"
-                    AppLanguage.RUSSIAN -> "МАСКОТ ИИ-АССИСТЕНТА"
-                    AppLanguage.ENGLISH -> "AI ASSISTANT MASCOT"
+                    AppLanguage.KAZAKH -> "ЖИ-КӨМЕКШІ"
+                    AppLanguage.RUSSIAN -> "ИИ-АССИСТЕНТ"
+                    AppLanguage.ENGLISH -> "AI ASSISTANT"
                 }
             )
         }
 
         item {
+            val selectedEngine = state.userProfile.aiEngineMode.ifBlank { "LOCAL" }
+            val isHydrogenSelected = selectedEngine == "CLOUD_HYDROGEN"
+            val hasSavedKey = state.userProfile.googleHydrogenApiKey.isNotBlank()
             val selectedMascot = AiMascotType.fromKey(state.userProfile.aiMascot)
-            SettingsTonalCard(containerColor = cardBg) {
-                Column(
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                // 1. AI Engine Switcher: Local vs Online Google Hydrogen
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(0, 2), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp)
+                        .testTag("ai_engine_card")
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SettingsIconBox(
+                                icon = if (isHydrogenSelected) Icons.Default.CloudDone else Icons.Default.Memory,
+                                backgroundColor = iconBoxBg,
+                                iconTint = iconTint
+                            )
+
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "ЖИ режимі"
+                                        AppLanguage.RUSSIAN -> "Режим ИИ"
+                                        AppLanguage.ENGLISH -> "AI Engine"
+                                    },
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (isHydrogenSelected) {
+                                        when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Онлайн • Google Hydrogen"
+                                            AppLanguage.RUSSIAN -> "Онлайн • Google Hydrogen"
+                                            AppLanguage.ENGLISH -> "Online • Google Hydrogen"
+                                        }
+                                    } else {
+                                        when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Жергілікті • Құрылғыда офлайн жұмыс"
+                                            AppLanguage.RUSSIAN -> "Локально • Офлайн на устройстве"
+                                            AppLanguage.ENGLISH -> "Local • Runs offline on device"
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subtitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (isHydrogenSelected) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = PillShape,
+                                    color = if (hasSavedKey) MaterialTheme.mintBadgeColor else MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = if (hasSavedKey) MaterialTheme.onMintBadgeColor else MaterialTheme.colorScheme.onSecondaryContainer,
+                                ) {
+                                    Text(
+                                        text = if (hasSavedKey) {
+                                            when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Кілт бар"
+                                                AppLanguage.RUSSIAN -> "Ключ ок"
+                                                AppLanguage.ENGLISH -> "Key set"
+                                            }
+                                        } else {
+                                            when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Кілт қажет"
+                                                AppLanguage.RUSSIAN -> "Нужен ключ"
+                                                AppLanguage.ENGLISH -> "Need key"
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_engine_button_group")
+                        ) {
+                            M3ExpressiveConnectedButtonGroup(
+                                items = listOf(
+                                    M3ButtonGroupItem(
+                                        value = "LOCAL",
+                                        label = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Жергілікті"
+                                            AppLanguage.RUSSIAN -> "Локальный"
+                                            AppLanguage.ENGLISH -> "Local"
+                                        },
+                                        icon = Icons.Default.Memory,
+                                        testTag = "ai_engine_local"
+                                    ),
+                                    M3ButtonGroupItem(
+                                        value = "CLOUD_HYDROGEN",
+                                        label = "Google Hydrogen",
+                                        icon = Icons.Default.CloudDone,
+                                        testTag = "ai_engine_hydrogen"
+                                    )
+                                ),
+                                selectedValue = selectedEngine,
+                                onValueSelected = { modeValue ->
+                                    tactile.onToggle()
+                                    hydrogenTestStatus = null
+                                    onSetAiEngineMode(modeValue)
+                                },
+                                height = 48.dp,
+                                showCheckmarkOnSelected = false
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = isHydrogenSelected,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = hydrogenKeyDraft,
+                                    onValueChange = { updated ->
+                                        hydrogenKeyDraft = updated
+                                        hydrogenTestStatus = null
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("hydrogen_api_key_input"),
+                                    singleLine = true,
+                                    shape = CardShape,
+                                    label = {
+                                        Text(
+                                            text = when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Google AI Studio API кілті"
+                                                AppLanguage.RUSSIAN -> "API-ключ Google AI Studio"
+                                                AppLanguage.ENGLISH -> "Google AI Studio API Key"
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    placeholder = {
+                                        Text(
+                                            text = "AIza...",
+                                            maxLines = 1
+                                        )
+                                    },
+                                    visualTransformation = if (hydrogenKeyVisible) {
+                                        VisualTransformation.None
+                                    } else {
+                                        PasswordVisualTransformation()
+                                    },
+                                    trailingIcon = {
+                                        IconButton(onClick = { hydrogenKeyVisible = !hydrogenKeyVisible }) {
+                                            Icon(
+                                                imageVector = if (hydrogenKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    }
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val trimmedDraft = hydrogenKeyDraft.trim()
+                                    val hasUnsavedChanges = trimmedDraft != state.userProfile.googleHydrogenApiKey
+                                    Button(
+                                        onClick = {
+                                            tactile.onSuccess()
+                                            onSetGoogleHydrogenApiKey(trimmedDraft)
+                                            hydrogenTestStatus = true to when (strings.language) {
+                                                AppLanguage.KAZAKH -> if (trimmedDraft.isNotEmpty()) "Кілт сақталды" else "Кілт тазартылды"
+                                                AppLanguage.RUSSIAN -> if (trimmedDraft.isNotEmpty()) "Ключ сохранён" else "Ключ очищен"
+                                                AppLanguage.ENGLISH -> if (trimmedDraft.isNotEmpty()) "API key saved" else "API key cleared"
+                                            }
+                                        },
+                                        enabled = hasUnsavedChanges || (trimmedDraft.isNotEmpty() && !hasSavedKey),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("hydrogen_save_key_btn")
+                                    ) {
+                                        Text(
+                                            text = when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Сақтау"
+                                                AppLanguage.RUSSIAN -> "Сохранить"
+                                                AppLanguage.ENGLISH -> "Save"
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            tactile.onClick()
+                                            val keyToTest = trimmedDraft
+                                            if (keyToTest != state.userProfile.googleHydrogenApiKey) {
+                                                onSetGoogleHydrogenApiKey(keyToTest)
+                                            }
+                                            isTestingHydrogen = true
+                                            hydrogenTestStatus = null
+                                            settingsScope.launch {
+                                                val result = hydrogenClient.testConnection(
+                                                    apiKey = keyToTest,
+                                                    language = strings.language
+                                                )
+                                                isTestingHydrogen = false
+                                                hydrogenTestStatus = result.fold(
+                                                    onSuccess = { msg -> true to msg },
+                                                    onFailure = { err -> false to (err.message ?: "Connection failed") }
+                                                )
+                                            }
+                                        },
+                                        enabled = trimmedDraft.isNotEmpty() && !isTestingHydrogen,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("hydrogen_test_btn")
+                                    ) {
+                                        if (isTestingHydrogen) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            Text(
+                                                text = when (strings.language) {
+                                                    AppLanguage.KAZAKH -> "Тексеру"
+                                                    AppLanguage.RUSSIAN -> "Проверить"
+                                                    AppLanguage.ENGLISH -> "Test"
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                hydrogenTestStatus?.let { (isSuccess, statusMsg) ->
+                                    Surface(
+                                        shape = CardShape,
+                                        color = if (isSuccess) MaterialTheme.mintBadgeColor else MaterialTheme.peachBadgeColor,
+                                        contentColor = if (isSuccess) MaterialTheme.onMintBadgeColor else MaterialTheme.onPeachBadgeColor,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = statusMsg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Онлайн режимде тек карта нөмірлері мен SMS кодтарсыз қаржылық жиынтық жіберіледі."
+                                        AppLanguage.RUSSIAN -> "В онлайн-режиме отправляются только обезличенные сводки без номеров карт и SMS-кодов."
+                                        AppLanguage.ENGLISH -> "Online mode only sends anonymized summaries without card numbers or SMS codes."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subtitleColor
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 2. AI Assistant Mascot Picker
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(1, 2), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
+                    ) {
                     Text(
                         text = when (strings.language) {
                             AppLanguage.KAZAKH -> "Көмекші кейіпкерін таңдаңыз"
@@ -583,13 +916,13 @@ fun SettingsScreen(
 
                     val mascotOptions = listOf(
                         Triple(
-                            AiMascotType.DAP,
+                            AiMascotType.DAPY,
                             when (strings.language) {
-                                AppLanguage.KAZAKH -> "Дэп"
-                                AppLanguage.RUSSIAN -> "Дэп"
-                                AppLanguage.ENGLISH -> "Dap"
+                                AppLanguage.KAZAKH -> "Дэпи"
+                                AppLanguage.RUSSIAN -> "Дэпи"
+                                AppLanguage.ENGLISH -> "Dapy"
                             },
-                            Pair(Color(0xFF2347B5), Color(0xFF7F57F4))
+                            Pair(Color(0xFF557EEB), Color(0xFFA8AAFC))
                         ),
                         Triple(
                             AiMascotType.OCTO,
@@ -643,10 +976,10 @@ fun SettingsScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    DapAiMascot(
+                                    DapyAiMascot(
                                         size = 64.dp,
                                         mascotType = type,
-                                        mood = if (isSelected) DapMascotMood.HAPPY else DapMascotMood.IDLE,
+                                        mood = if (isSelected) DapyMascotMood.HAPPY else DapyMascotMood.IDLE,
                                         showShadow = true,
                                         interactive = false,
                                     )
@@ -686,6 +1019,7 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -1695,6 +2029,16 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+
+        // 7.5. Section: STORAGE & ON-DEMAND AI MODEL
+        item {
+            app.dapter.finance.presentation.settings.StorageSettingsSection()
+        }
+
+        // 7.6. Section: LOCAL BLIND MCP BRIDGE
+        item {
+            app.dapter.finance.presentation.settings.McpBridgeSettingsSection()
         }
 
         // 8. Section: DATA MANAGEMENT (Delete All Data)

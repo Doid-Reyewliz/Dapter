@@ -14,6 +14,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import app.dapter.finance.DapterApp
+import app.dapter.finance.core.domain.deduplication.TransactionDeduplicator
+import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.domain.backup.BackupManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -90,26 +92,32 @@ class EncryptedBackupWorker(
         val backupPassword = AutoBackupKeyManager.getOrCreateSecret(app)
 
         try {
-            // 1. Create encrypted backup JSON payload
+            // 1. Run periodic storage maintenance (prune stale raw notification text & compact SQLite WAL)
+            try {
+                FinDatabase.runStorageMaintenance(app.database)
+                TransactionDeduplicator.fromSharedPreferences(app).pruneExpiredTombstones()
+            } catch (maintenanceError: Throwable) {
+                Log.w(TAG, "Storage maintenance warning: ${maintenanceError.message}")
+            }
+
+            // 2. Build compact GZIP + AES-GCM encrypted backup payload in memory (no leak into public Downloads/)
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val fileName = "Dapter_AutoBackup_$timeStamp.json"
 
             val profile = app.userProfileManager.profileFlow.value
-            val exportRes = BackupManager.createBackup(
+            val payloadRes = BackupManager.buildBackupPayload(
                 context = app,
                 database = app.database,
                 profile = profile,
                 password = backupPassword
             )
 
-            if (exportRes.isFailure) {
-                Log.e(TAG, "Failed to create encrypted backup payload", exportRes.exceptionOrNull())
+            if (payloadRes.isFailure) {
+                Log.e(TAG, "Failed to build encrypted backup payload", payloadRes.exceptionOrNull())
                 return@withContext Result.retry()
             }
 
-            val exportedPath = exportRes.getOrNull() ?: ""
-            val exportedFile = File(exportedPath)
-            val bytes = if (exportedFile.exists()) exportedFile.readBytes() else "{}".toByteArray(StandardCharsets.UTF_8)
+            val bytes = payloadRes.getOrThrow()
 
             if (!targetFolderUriStr.isNullOrBlank()) {
                 val folderUri = Uri.parse(targetFolderUriStr)
@@ -141,11 +149,21 @@ class EncryptedBackupWorker(
                 }
                 Log.d(TAG, "Auto backup completed to SAF: $fileName, total copies: ${minOf(backupFiles.size, MAX_COPIES)}")
             } else {
-                // Default local auto-backup directory (no extra SAF permission required)
-                val baseDir = app.getExternalFilesDir("auto_backups") ?: File(app.filesDir, "auto_backups")
+                // Default local auto-backup directory inside noBackupFilesDir (excluded from Android Auto Backup)
+                val baseDir = File(app.noBackupFilesDir, "auto_backups")
                 if (!baseDir.exists()) baseDir.mkdirs()
                 val localCopy = File(baseDir, fileName)
                 localCopy.writeBytes(bytes)
+
+                // Clean up legacy unrotated / empty auto_backups directories if present
+                listOfNotNull(
+                    app.getExternalFilesDir("auto_backups"),
+                    File(app.filesDir, "auto_backups")
+                ).forEach { legacyDir ->
+                    if (legacyDir.exists() && legacyDir != baseDir) {
+                        legacyDir.deleteRecursively()
+                    }
+                }
 
                 val localBackups = baseDir.listFiles()
                     ?.filter { it.name.startsWith("Dapter_AutoBackup_") && it.name.endsWith(".json") }
@@ -158,7 +176,7 @@ class EncryptedBackupWorker(
                         Log.d(TAG, "Rotated old local backup copy: ${oldFile.name}")
                     }
                 }
-                Log.d(TAG, "Auto backup completed locally: ${localCopy.absolutePath}, total copies: ${minOf(localBackups.size, MAX_COPIES)}")
+                Log.d(TAG, "Auto backup completed locally: ${localCopy.absolutePath}, size=${bytes.size}B, copies=${minOf(localBackups.size, MAX_COPIES)}")
             }
 
             prefs.edit().putLong(KEY_LAST_BACKUP_TIMESTAMP, System.currentTimeMillis()).apply()

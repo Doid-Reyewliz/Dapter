@@ -89,4 +89,24 @@ interface TransactionDao {
 
     @Query("DELETE FROM transactions")
     suspend fun deleteAllTransactions()
+
+    /**
+     * Nulls out verbose raw SMS/Push notification text on statement-verified transactions or
+     * transactions older than [cutoffMillis] to keep SQLite database size compact.
+     */
+    @Query(
+        "UPDATE transactions SET rawNotificationText = NULL " +
+            "WHERE rawNotificationText IS NOT NULL AND (isVerifiedFromStatement = 1 OR timestamp < :cutoffMillis)"
+    )
+    suspend fun pruneStaleRawNotificationText(cutoffMillis: Long): Int
+
+    /**
+     * Caps unusually long raw notification payloads to [maxLength] characters while retaining
+     * short-term parsing/reconciliation context.
+     */
+    @Query(
+        "UPDATE transactions SET rawNotificationText = SUBSTR(rawNotificationText, 1, :maxLength) " +
+            "WHERE rawNotificationText IS NOT NULL AND LENGTH(rawNotificationText) > :maxLength"
+    )
+    suspend fun truncateOversizedRawNotificationText(maxLength: Int = 256): Int
 }

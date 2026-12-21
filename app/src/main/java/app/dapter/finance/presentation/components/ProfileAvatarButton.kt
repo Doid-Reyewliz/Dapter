@@ -72,9 +72,9 @@ fun AiChatHeaderButton(
                 .background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center
         ) {
-            DapAiMascot(
+            DapyAiMascot(
                 size = size * 0.80f,
-                mood = DapMascotMood.IDLE,
+                mood = DapyMascotMood.IDLE,
                 showShadow = false,
                 interactive = false,
                 contentDescription = strings.aiChatTitle,

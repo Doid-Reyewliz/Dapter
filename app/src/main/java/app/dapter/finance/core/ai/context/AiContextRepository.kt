@@ -171,7 +171,8 @@ class AiContextRepository(
 
     suspend fun buildContext(
         state: MainUiState,
-        language: String = state.userProfile.appLanguage
+        language: String = state.userProfile.appLanguage,
+        isCloudFrontier: Boolean = false
     ): AiFinancialContext = coroutineScope {
         val startNanos = System.nanoTime()
         val nowMillis = clock()
@@ -222,6 +223,7 @@ class AiContextRepository(
         val anomalies = anomaliesDeferred.await()
         val monthlyHistory = monthlyHistoryDeferred.await()
 
+        val persona = AiMascotPersona.fromKey(state.userProfile.aiMascot)
         val prompt = renderSystemPrompt(
             accountsSummary = accountsSummary,
             monthlyBudgetStatus = monthlyBudgetStatus,
@@ -232,7 +234,9 @@ class AiContextRepository(
             safeToSpend = safeToSpend,
             anomalies = anomalies,
             monthlyHistory = monthlyHistory,
-            language = resolvedLanguage
+            language = resolvedLanguage,
+            mascotPersona = persona,
+            isCloudFrontier = isCloudFrontier
         )
 
         val elapsedMs = ((System.nanoTime() - startNanos) / 1_000_000L).coerceAtLeast(0L)
@@ -610,9 +614,12 @@ class AiContextRepository(
         safeToSpend: SafeToSpendSnapshotSlice,
         anomalies: AnomaliesAndPaceSlice,
         monthlyHistory: List<MonthlyHistorySlice> = emptyList(),
-        language: AppLanguage
+        language: AppLanguage,
+        mascotPersona: AiMascotPersona = AiMascotPersona.DAPY,
+        isCloudFrontier: Boolean = false
     ): String {
-        val sb = StringBuilder(896)
+        val sb = StringBuilder(960)
+        sb.appendLine(mascotPersona.systemStyleInstruction(language))
         val promptRecent = recentTransactions.take(PROMPT_RECENT_TX_LIMIT)
         val largestRecentExpense = promptRecent
             .filter { it.type == TransactionType.EXPENSE }
@@ -697,12 +704,16 @@ class AiContextRepository(
                     })
                 }
                 sb.appendLine("[/ДЕРЕКТЕР]")
+                val lengthHintKk = if (isCloudFrontier) {
+                    "2–5 табиғи сөйлеммен (қажет болса қысқа тармақтармен)"
+                } else {
+                    "2–4 табиғи сөйлеммен"
+                }
                 sb.appendLine(
-                    "Нұсқау: қазақ тілінде өз сөзіңізбен қысқа (1–3 сөйлем) жауап беріңіз, жоғарыдағы деректерді толық көшірмеңіз. " +
-                        "«Бүгін қанша жұмсауға болады» немесе күндік лимит сұрағына жалпы теңгерімді, шоттарды және шығыстарды тізбей, тек бүгінгі лимит сомасын (қаласаңыз қалған күндерді) айтыңыз. " +
-                        "Теңгерім туралы сұраққа жалпы сома мен шоттардың сомасын минус белгісіз атаңыз, лимит пен санаттарды қоспаңыз. " +
-                        "Ең ірі соңғы шығыс туралы сұраққа тек ең ірі соңғы шығыстың сомасы мен орнын айтыңыз. " +
-                        "Операцияны жазу, өзгерту немесе өшіру сұралса, ескі операцияларды қайталамай «Операция жобасы дайындалды, растауды күтуде» деп жазыңыз."
+                    "Нұсқау: қазақ тілінде тірі, адами тілмен $lengthHintKk жауап бер — [ДЕРЕКТЕР] блогын құрғақ көшірме және бірдей шаблон сөздерді қайталама. " +
+                        "Тек [ДЕРЕКТЕР] немесе [НАҚТЫ ЕСЕПТЕР] ішіндегі сандарға сүйен, ешқандай санды ойдан шығарма; дерек жетіспесе, ашық айт. " +
+                        "Қолданушы сұрағына тікелей жауап беріп, сандардың артындағы мағынаны түсіндір және 1 нақты пайдалы ой не қадам ұсын. " +
+                        "Операцияны сақтау/өзгерту/өшіру сұралса, оны «сақтадым/қостым/өшірдім» деп ешқашан айтпа — жоба дайындалғанын және растау керек екенін табиғи түрде айт."
                 )
             }
 
@@ -789,14 +800,18 @@ class AiContextRepository(
                     })
                 }
                 sb.appendLine("[/ДАННЫЕ]")
+                val lengthHintRu = if (isCloudFrontier) {
+                    "развёрнуто, но без воды (обычно 2–5 живых предложений, при необходимости с парой коротких пунктов)"
+                } else {
+                    "ёмко и естественно (2–4 живых предложения)"
+                }
                 sb.appendLine(
-                    "Инструкция: отвечайте кратко (1–3 предложения) живым русским языком, НЕ копируя блок данных. " +
-                        "Используйте ТОЛЬКО точные суммы из [ДАННЫЕ] строго для запрошенного показателя; никогда не подставляйте лимит на сегодня вместо расхода категории и не повторяйте одну и ту же цифру для разных метрик. " +
-                        "Если конкретной категории или детальной разбивки по ней за прошлые месяцы нет в [ДАННЫЕ], честно скажите об этом и приведите только имеющиеся суммы из [ДАННЫЕ]. " +
-                        "На вопрос «сколько можно потратить сегодня» или о лимите на день назовите только сумму лимита на сегодня (и при желании число оставшихся дней), не перечисляя общий баланс, счета и расходы. " +
-                        "На вопрос о балансе назовите общую сумму и суммы по счетам в KZT без знака минус, не упоминая лимит, категории, темп и операции. " +
-                        "На вопрос о самой крупной из недавних трат назовите только сумму и место крупнейшего недавнего расхода. " +
-                        "На просьбу записать, изменить или удалить операцию ответьте только: «Черновик операции подготовлен и ожидает подтверждения», не цитируя прошлые операции."
+                    "Инструкция: отвечай на живом, разговорном русском языке $lengthHintRu. " +
+                        "НЕ звучи как сухой шаблонный бот: меняй формулировки, не копируй блок [ДАННЫЕ] целиком и не начинай каждый ответ одинаково. " +
+                        "Опирайся ТОЛЬКО на точные цифры из [ДАННЫЕ] и [ТОЧНЫЕ РАСЧЁТЫ] — ничего не выдумывай и не путай разные метрики (например, дневной лимит с расходом категории). " +
+                        "Если данных по какой-то категории или периоду нет, спокойно скажи об этом и опирайся на то, что есть. " +
+                        "Кроме сухого ответа на вопрос, добавляй короткий человеческий вывод: что в цифрах бросается в глаза (мерчант, динамика, привычка) и какой практичный шаг можно сделать. " +
+                        "Никогда не пиши в прошедшем времени, что ты уже «добавил», «сохранил», «создал», «изменил» или «удалил» запись в базе — изменения применяются только после подтверждения пользователем."
                 )
             }
 
@@ -883,12 +898,17 @@ class AiContextRepository(
                     })
                 }
                 sb.appendLine("[/DATA]")
+                val lengthHintEn = if (isCloudFrontier) {
+                    "naturally and insightfully (usually 2–5 conversational sentences, using short bullets only when helpful)"
+                } else {
+                    "naturally and concisely (2–4 sentences)"
+                }
                 sb.appendLine(
-                    "Instructions: answer concisely (1-3 sentences) in natural English without copying the data block. " +
-                        "For \"how much can I spend today\" or daily limit questions, state only the safe-today limit amount (and optionally days left) without listing total balance, accounts, or expenses. " +
-                        "For balance questions, state the total balance and positive account balances in their currency without minus signs, omitting limits, categories, pace, and transactions. " +
-                        "For the largest recent expense question, state only the amount and merchant of the largest recent expense. " +
-                        "If asked to record, edit, or delete a transaction, reply only: \"A transaction draft is ready for confirmation\", without citing past transactions."
+                    "Instructions: reply $lengthHintEn in natural English. " +
+                        "Avoid robotic templates or copying the [DATA] block verbatim—vary your phrasing like a real human coach. " +
+                        "Use ONLY exact figures from [DATA] and [VERIFIED FACTS]; never invent numbers or mix up metrics (such as daily safe-to-spend vs category totals). " +
+                        "If specific data isn't present, say so honestly. Beyond stating the number, share a brief human takeaway—a notable merchant, trend, or one practical next step. " +
+                        "Never claim you already added, saved, created, updated, or deleted anything in the database—mutations only happen after user confirmation."
                 )
             }
         }
@@ -1020,6 +1040,14 @@ class AiContextRepository(
             """(?iu)(?:покупка|списание|пополнение|перевод|оплата|төлем|аударым|purchase|withdrawal|deposit|otp|код[${HWS}]++подтверждения|verification[${HWS}]++code|растау[${HWS}]++код(?:ы(?:ңыз|ң)?)?|никому[${HWS}]++не[${HWS}]++сообщайте|do[${HWS}]++not[${HWS}]++share|ешкімге[${HWS}]++айтпаңыз)[^\n]{0,200}?(?:${SMS_BALANCE_KEYWORD_PATTERN}${SMS_BALANCE_QUALIFIER_PATTERN}(?:[${HWS}]*+[:=\-]?[${HWS}]*+${BALANCE_AMOUNT_PATTERN})?|balance${SMS_BALANCE_QUALIFIER_PATTERN}(?:[${HWS}]*+[:=\-]?[${HWS}]*+${BALANCE_AMOUNT_PATTERN})?|(?<!\()(?:карта|card)[${HWS}]*+\*+\d{4}|cvv2?|cvc2?)"""
         )
 
+        /**
+         * Narrower SMS-leak pattern for [sanitizeAssistantReply] so natural conversational
+         * sentences mentioning both "покупка"/"оплата" and "баланс"/"остаток" are never truncated.
+         */
+        private val ASSISTANT_SMS_LEAK_REGEX = Regex(
+            """(?iu)(?:покупка|списание|пополнение|перевод|оплата|төлем|аударым|purchase|withdrawal|deposit|otp|код[${HWS}]++подтверждения|verification[${HWS}]++code|растау[${HWS}]++код(?:ы(?:ңыз|ң)?)?|никому[${HWS}]++не[${HWS}]++сообщайте|do[${HWS}]++not[${HWS}]++share|ешкімге[${HWS}]++айтпаңыз)[^\n]{0,200}?(?:${SMS_BALANCE_KEYWORD_PATTERN}${SMS_BALANCE_QUALIFIER_PATTERN}[${HWS}]*+[:=][${HWS}]*+${BALANCE_AMOUNT_PATTERN}|balance${SMS_BALANCE_QUALIFIER_PATTERN}[${HWS}]*+[:=][${HWS}]*+${BALANCE_AMOUNT_PATTERN}|(?<!\()(?:карта|card)[${HWS}]*+\*+\d{4}|cvv2?|cvc2?)"""
+        )
+
         private val OTP_CVV_PIN_FORWARD_REGEX = Regex(
             """(?iu)${WB_START}${ChatMessageFacts.OTP_KEYWORD_PATTERN}${WB_END}[:=\-#№/(\[)\]«»"'—–${HWS}]++(?:[\p{L}_]{1,24}[:=\-#№/(\[)\]«»"'—–${HWS}]++){0,6}(\d{3,8}(?:[${HWS}-]\d{3})?)${WB_END}(?![${HWS}]*(?:₸|\$|€|₽|£|kzt|usd|eur|rub|gbp|тг|тенге|теңге)${WB_END})(?:[${HWS}]*+[)\]»"'])?"""
         )
@@ -1041,7 +1069,7 @@ class AiContextRepository(
         private val MULTI_SPACE_REGEX = Regex("""[ \t]{2,}""")
         private val PROMPT_CONTROL_CHARS_REGEX = Regex("""[\r\n\t]+""")
         private val PROMPT_DELIMITER_REGEX = Regex(
-            """(?iu)(?:\[/?(?:ДАННЫЕ|ДЕРЕКТЕР|DATA)\]|TOOL_CALL\s*\||</?think>|<start_of_turn>|<end_of_turn>|<\|im_(?:start|end)\|>)"""
+            """(?iu)(?:\[/?(?:ДАННЫЕ|ДЕРЕКТЕР|DATA|ТОЧНЫЕ\s+РАСЧ[ЁЕ]ТЫ|НАҚТЫ\s+ЕСЕПТЕР|VERIFIED\s+FACTS)\]|TOOL_CALL\s*\||</?think>|<start_of_turn>|<end_of_turn>|<\|im_(?:start|end)\|>)"""
         )
         private val AUTO_CAPTURED_NOTE_REGEX = Regex(
             """(?iu)\(?\s*auto[\s-]*captured\s+from\s+[^)\n;]*\)?"""
@@ -1105,7 +1133,7 @@ class AiContextRepository(
             cleaned = OTP_CVV_PIN_REVERSE_REGEX.replace(cleaned, REDACTED_MASK)
             cleaned = BARE_OTP_FORWARD_REGEX.replace(cleaned, REDACTED_MASK)
             cleaned = BARE_OTP_REVERSE_REGEX.replace(cleaned, REDACTED_MASK)
-            cleaned = SMS_BODY_SIGNATURE_REGEX.replace(cleaned) { match ->
+            cleaned = ASSISTANT_SMS_LEAK_REGEX.replace(cleaned) { match ->
                 if (match.value.contains(PAN_MASK)) PAN_MASK else ""
             }
             cleaned = SMS_BALANCE_FRAGMENT_REGEX.replace(cleaned, "")
@@ -1126,7 +1154,7 @@ class AiContextRepository(
             cleaned = OTP_CVV_PIN_REVERSE_REGEX.replace(cleaned, REDACTED_MASK)
             cleaned = BARE_OTP_FORWARD_REGEX.replace(cleaned, REDACTED_MASK)
             cleaned = BARE_OTP_REVERSE_REGEX.replace(cleaned, REDACTED_MASK)
-            cleaned = SMS_BODY_SIGNATURE_REGEX.replace(cleaned) { match ->
+            cleaned = ASSISTANT_SMS_LEAK_REGEX.replace(cleaned) { match ->
                 if (match.value.contains(PAN_MASK)) PAN_MASK else ""
             }
             cleaned = PROMPT_DELIMITER_REGEX.replace(cleaned, " ")

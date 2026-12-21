@@ -8,6 +8,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.dapter.finance.data.local.dao.AccountDao
 import app.dapter.finance.data.local.dao.BudgetDao
 import app.dapter.finance.data.local.dao.CategoryDao
+import app.dapter.finance.data.local.dao.ChatMessageDao
 import app.dapter.finance.data.local.dao.CustomParserRuleDao
 import app.dapter.finance.data.local.dao.DebtDao
 import app.dapter.finance.data.local.dao.GoalDao
@@ -20,6 +21,7 @@ import app.dapter.finance.data.local.dao.UserSettingsDao
 import app.dapter.finance.data.local.entity.AccountEntity
 import app.dapter.finance.data.local.entity.BudgetEntity
 import app.dapter.finance.data.local.entity.CategoryEntity
+import app.dapter.finance.data.local.entity.ChatMessageEntity
 import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.data.local.entity.DebtEntity
 import app.dapter.finance.data.local.entity.GoalEntity
@@ -50,9 +52,10 @@ import app.dapter.finance.data.notification.BankNotificationExtractor
         P2PRuleEntity::class,
         ImpulseCooldownEntity::class,
         DebtEntity::class,
-        CustomParserRuleEntity::class
+        CustomParserRuleEntity::class,
+        ChatMessageEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -68,6 +71,7 @@ abstract class FinDatabase : RoomDatabase() {
     abstract fun impulseCooldownDao(): ImpulseCooldownDao
     abstract fun debtDao(): DebtDao
     abstract fun customParserRuleDao(): CustomParserRuleDao
+    abstract fun chatMessageDao(): ChatMessageDao
 
     companion object {
         @Volatile
@@ -211,6 +215,22 @@ abstract class FinDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `chat_messages` (
+                        `id` TEXT NOT NULL,
+                        `author` TEXT NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `timestampMillis` INTEGER NOT NULL,
+                        `isConfirmation` INTEGER NOT NULL,
+                        `backendMode` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun getCurrentInstance(): FinDatabase? = INSTANCE
 
         fun getInstance(context: Context): FinDatabase {
@@ -228,7 +248,7 @@ abstract class FinDatabase : RoomDatabase() {
                     FinDatabase::class.java,
                     "finoffline.db"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .build()
                 INSTANCE = instance
                 scope.launch(Dispatchers.IO) {
@@ -236,6 +256,74 @@ abstract class FinDatabase : RoomDatabase() {
                 }
                 instance
             }
+        }
+
+        data class StorageMaintenanceResult(
+            val prunedRawTexts: Int,
+            val truncatedRawTexts: Int,
+            val vacuumed: Boolean
+        )
+
+        /**
+         * Prunes stale verbose `rawNotificationText` fields (> 60 days or already verified from a
+         * bank statement), enables SQLite incremental auto-vacuum if not yet configured, reclaims
+         * unused database pages, and truncates the WAL journal file.
+         */
+        suspend fun runStorageMaintenance(
+            database: FinDatabase,
+            rawTextRetentionDays: Long = 60L,
+            nowMillis: Long = System.currentTimeMillis()
+        ): StorageMaintenanceResult {
+            val cutoffMillis = nowMillis - rawTextRetentionDays * 24L * 60L * 60L * 1000L
+            val txDao = database.transactionDao()
+            val pruned = try {
+                txDao.pruneStaleRawNotificationText(cutoffMillis)
+            } catch (e: Exception) {
+                Log.w("FinDatabase", "Failed to prune stale rawNotificationText: ${e.message}")
+                0
+            }
+            val truncated = try {
+                txDao.truncateOversizedRawNotificationText(256)
+            } catch (e: Exception) {
+                Log.w("FinDatabase", "Failed to truncate oversized rawNotificationText: ${e.message}")
+                0
+            }
+
+            try {
+                val chatDao = database.chatMessageDao()
+                chatDao.pruneOlderThan(nowMillis - 30L * 24L * 60L * 60L * 1000L)
+                chatDao.trimToLimit(100)
+            } catch (_: Exception) {
+            }
+
+            var vacuumed = false
+            try {
+                val sqlDb = database.openHelper.writableDatabase
+                var autoVacuumMode = 0
+                sqlDb.query("PRAGMA auto_vacuum").use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        autoVacuumMode = cursor.getInt(0)
+                    }
+                }
+                if (autoVacuumMode != 2) {
+                    // Enable INCREMENTAL auto-vacuum once (takes effect after VACUUM)
+                    sqlDb.execSQL("PRAGMA auto_vacuum = INCREMENTAL")
+                    sqlDb.execSQL("VACUUM")
+                    vacuumed = true
+                } else {
+                    sqlDb.execSQL("PRAGMA incremental_vacuum")
+                    vacuumed = true
+                }
+                sqlDb.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+            } catch (e: Exception) {
+                Log.w("FinDatabase", "SQLite vacuum/checkpoint warning: ${e.message}")
+            }
+
+            return StorageMaintenanceResult(
+                prunedRawTexts = pruned,
+                truncatedRawTexts = truncated,
+                vacuumed = vacuumed
+            )
         }
 
         private fun defKeywords(name: String): String =

@@ -14,13 +14,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Handshake
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Label
+import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -43,12 +49,16 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.core.ai.facts.FactCheckResult
 import app.dapter.finance.core.ai.facts.FactViolation
+import app.dapter.finance.domain.model.DebtType
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.util.MoneyMath
 import app.dapter.finance.presentation.chat.MutationToolType
 import app.dapter.finance.presentation.chat.PendingToolCall
 import app.dapter.finance.presentation.components.rememberTactileFeedback
+import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.LocalAppStrings
+import java.text.SimpleDateFormat
+import java.util.Date
 import app.dapter.finance.ui.theme.BentoCardShape
 import app.dapter.finance.ui.theme.CardShape
 import app.dapter.finance.ui.theme.DapterTheme
@@ -94,7 +104,15 @@ fun AddReviewCard(
             TransactionType.EXPENSE -> MaterialTheme.expenseColor
             TransactionType.TRANSFER -> MaterialTheme.colorScheme.primary
         }
-        MutationToolType.UPDATE_TRANSACTION -> MaterialTheme.colorScheme.primary
+        MutationToolType.UPDATE_TRANSACTION,
+        MutationToolType.SET_BUDGET,
+        MutationToolType.ADD_IMPULSE_COOLDOWN -> MaterialTheme.colorScheme.primary
+        MutationToolType.ADD_GOAL -> MaterialTheme.incomeColor
+        MutationToolType.ADD_DEBT -> if (pendingToolCall.debtType == DebtType.BORROWED) {
+            MaterialTheme.expenseColor
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
         MutationToolType.DELETE_TRANSACTION -> MaterialTheme.expenseColor
     }
 
@@ -115,7 +133,20 @@ fun AddReviewCard(
                 mutationBadgeFg = MaterialTheme.colorScheme.onPrimaryContainer
             }
         }
-        MutationToolType.UPDATE_TRANSACTION -> {
+        MutationToolType.UPDATE_TRANSACTION,
+        MutationToolType.SET_BUDGET,
+        MutationToolType.ADD_IMPULSE_COOLDOWN -> {
+            mutationBadgeBg = MaterialTheme.colorScheme.primaryContainer
+            mutationBadgeFg = MaterialTheme.colorScheme.onPrimaryContainer
+        }
+        MutationToolType.ADD_GOAL -> {
+            mutationBadgeBg = MaterialTheme.mintBadgeColor
+            mutationBadgeFg = MaterialTheme.onMintBadgeColor
+        }
+        MutationToolType.ADD_DEBT -> if (pendingToolCall.debtType == DebtType.BORROWED) {
+            mutationBadgeBg = MaterialTheme.peachBadgeColor
+            mutationBadgeFg = MaterialTheme.onPeachBadgeColor
+        } else {
             mutationBadgeBg = MaterialTheme.colorScheme.primaryContainer
             mutationBadgeFg = MaterialTheme.colorScheme.onPrimaryContainer
         }
@@ -129,6 +160,10 @@ fun AddReviewCard(
         MutationToolType.ADD_TRANSACTION -> Icons.Rounded.Add
         MutationToolType.UPDATE_TRANSACTION -> Icons.Rounded.Edit
         MutationToolType.DELETE_TRANSACTION -> Icons.Rounded.Delete
+        MutationToolType.ADD_DEBT -> Icons.Rounded.Handshake
+        MutationToolType.SET_BUDGET -> Icons.Rounded.PieChart
+        MutationToolType.ADD_GOAL -> Icons.Rounded.Flag
+        MutationToolType.ADD_IMPULSE_COOLDOWN -> Icons.Rounded.HourglassTop
     }
 
     Surface(
@@ -179,13 +214,6 @@ fun AddReviewCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = pendingToolCall.toolName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
 
@@ -227,23 +255,155 @@ fun AddReviewCard(
                 }
             }
 
-            // Merchant & Category details
+            // Contextual details tailored to each tool type
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                ReviewDetailRow(
-                    icon = Icons.Rounded.Storefront,
-                    label = strings.aiReviewMerchantLabel,
-                    value = pendingToolCall.merchant.ifBlank { strings.aiReviewNotSpecified },
-                )
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-                ReviewDetailRow(
-                    icon = Icons.Rounded.Label,
-                    label = strings.aiReviewCategoryLabel,
-                    value = pendingToolCall.categoryName.ifBlank { strings.aiReviewNoCategory },
-                )
+                val lang = strings.language
+                val locale = Locale.forLanguageTag(lang.code)
+                when (pendingToolCall.mutationType) {
+                    MutationToolType.ADD_DEBT -> {
+                        ReviewDetailRow(
+                            icon = Icons.Rounded.Handshake,
+                            label = when (lang) {
+                                AppLanguage.KAZAKH -> "Контакт"
+                                AppLanguage.RUSSIAN -> "Контакт"
+                                AppLanguage.ENGLISH -> "Person"
+                            },
+                            value = pendingToolCall.merchant.ifBlank { strings.aiReviewNotSpecified },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        ReviewDetailRow(
+                            icon = Icons.Rounded.Label,
+                            label = when (lang) {
+                                AppLanguage.KAZAKH -> "Түрі"
+                                AppLanguage.RUSSIAN -> "Тип"
+                                AppLanguage.ENGLISH -> "Direction"
+                            },
+                            value = if (pendingToolCall.debtType == DebtType.BORROWED) {
+                                when (lang) {
+                                    AppLanguage.KAZAKH -> "Мен қарызбын"
+                                    AppLanguage.RUSSIAN -> "Я должен"
+                                    AppLanguage.ENGLISH -> "I borrowed"
+                                }
+                            } else {
+                                when (lang) {
+                                    AppLanguage.KAZAKH -> "Маған қарыз"
+                                    AppLanguage.RUSSIAN -> "Мне должны"
+                                    AppLanguage.ENGLISH -> "I lent"
+                                }
+                            },
+                        )
+                        if (pendingToolCall.dueDateMillis != null) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ReviewDetailRow(
+                                icon = Icons.Rounded.Schedule,
+                                label = when (lang) {
+                                    AppLanguage.KAZAKH -> "Мерзімі"
+                                    AppLanguage.RUSSIAN -> "Срок"
+                                    AppLanguage.ENGLISH -> "Due date"
+                                },
+                                value = SimpleDateFormat("d MMM yyyy", locale).format(Date(pendingToolCall.dueDateMillis)),
+                            )
+                        }
+                    }
+
+                    MutationToolType.SET_BUDGET -> {
+                        ReviewDetailRow(
+                            icon = Icons.Rounded.Label,
+                            label = strings.aiReviewCategoryLabel,
+                            value = pendingToolCall.categoryName.ifBlank { strings.aiReviewNoCategory },
+                        )
+                        if (!pendingToolCall.monthKey.isNullOrBlank()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ReviewDetailRow(
+                                icon = Icons.Rounded.Schedule,
+                                label = when (lang) {
+                                    AppLanguage.KAZAKH -> "Кезең"
+                                    AppLanguage.RUSSIAN -> "Период"
+                                    AppLanguage.ENGLISH -> "Month"
+                                },
+                                value = pendingToolCall.monthKey,
+                            )
+                        }
+                    }
+
+                    MutationToolType.ADD_GOAL -> {
+                        ReviewDetailRow(
+                            icon = Icons.Rounded.Flag,
+                            label = when (lang) {
+                                AppLanguage.KAZAKH -> "Мақсат"
+                                AppLanguage.RUSSIAN -> "Название цели"
+                                AppLanguage.ENGLISH -> "Goal"
+                            },
+                            value = pendingToolCall.merchant.ifBlank { strings.aiReviewNotSpecified },
+                        )
+                        if (pendingToolCall.dueDateMillis != null) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ReviewDetailRow(
+                                icon = Icons.Rounded.Schedule,
+                                label = when (lang) {
+                                    AppLanguage.KAZAKH -> "Мерзімі"
+                                    AppLanguage.RUSSIAN -> "Дедлайн"
+                                    AppLanguage.ENGLISH -> "Deadline"
+                                },
+                                value = SimpleDateFormat("d MMM yyyy", locale).format(Date(pendingToolCall.dueDateMillis)),
+                            )
+                        }
+                    }
+
+                    MutationToolType.ADD_IMPULSE_COOLDOWN -> {
+                        ReviewDetailRow(
+                            icon = Icons.Rounded.Storefront,
+                            label = when (lang) {
+                                AppLanguage.KAZAKH -> "Сатып алу"
+                                AppLanguage.RUSSIAN -> "Покупка"
+                                AppLanguage.ENGLISH -> "Item"
+                            },
+                            value = pendingToolCall.merchant.ifBlank { strings.aiReviewNotSpecified },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        ReviewDetailRow(
+                            icon = Icons.Rounded.HourglassTop,
+                            label = when (lang) {
+                                AppLanguage.KAZAKH -> "Кідіріс"
+                                AppLanguage.RUSSIAN -> "Пауза"
+                                AppLanguage.ENGLISH -> "Cooldown"
+                            },
+                            value = when (lang) {
+                                AppLanguage.KAZAKH -> "${pendingToolCall.cooldownHours} сағ"
+                                AppLanguage.RUSSIAN -> "${pendingToolCall.cooldownHours} ч"
+                                AppLanguage.ENGLISH -> "${pendingToolCall.cooldownHours}h"
+                            },
+                        )
+                    }
+
+                    else -> {
+                        ReviewDetailRow(
+                            icon = Icons.Rounded.Storefront,
+                            label = strings.aiReviewMerchantLabel,
+                            value = pendingToolCall.merchant.ifBlank { strings.aiReviewNotSpecified },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        ReviewDetailRow(
+                            icon = Icons.Rounded.Label,
+                            label = strings.aiReviewCategoryLabel,
+                            value = pendingToolCall.categoryName.ifBlank { strings.aiReviewNoCategory },
+                        )
+                        if (pendingToolCall.accountName.isNotBlank()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ReviewDetailRow(
+                                icon = Icons.Rounded.AccountBalanceWallet,
+                                label = when (lang) {
+                                    AppLanguage.KAZAKH -> "Шот"
+                                    AppLanguage.RUSSIAN -> "Счёт"
+                                    AppLanguage.ENGLISH -> "Account"
+                                },
+                                value = pendingToolCall.accountName,
+                            )
+                        }
+                    }
+                }
             }
 
             // Detailed Fact-Check Banner when any violation exists
@@ -479,7 +639,11 @@ private fun formatReviewAmount(
         "${MoneyMath.formatMoney(intPart)},$fracPart"
     }
     val prefix = when {
-        mutationType == MutationToolType.DELETE_TRANSACTION -> ""
+        mutationType == MutationToolType.DELETE_TRANSACTION ||
+            mutationType == MutationToolType.SET_BUDGET ||
+            mutationType == MutationToolType.ADD_GOAL ||
+            mutationType == MutationToolType.ADD_IMPULSE_COOLDOWN ||
+            mutationType == MutationToolType.ADD_DEBT -> ""
         type == TransactionType.INCOME -> "+"
         type == TransactionType.EXPENSE -> "−"
         else -> ""

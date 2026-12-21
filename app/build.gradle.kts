@@ -37,9 +37,13 @@ android {
 
   buildTypes {
     release {
-      isCrunchPngs = false
+      isCrunchPngs = true
       isMinifyEnabled = true
       isShrinkResources = true
+      ndk {
+        // Real Android devices run ARM; strip x86/x86_64 emulator native libs (~48 MB) from release builds
+        abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       signingConfig = if (file(keystorePath).exists()) {
@@ -50,6 +54,11 @@ android {
     }
     debug { signingConfig = signingConfigs.getByName("debugConfig") }
   }
+  bundle {
+    abi { enableSplit = true }
+    density { enableSplit = true }
+    language { enableSplit = true }
+  }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
@@ -59,7 +68,40 @@ android {
     buildConfig = true
   }
   androidResources {
+    localeFilters += listOf("kk", "ru", "en")
     noCompress += listOf("litertlm", "bin")
+  }
+  packaging {
+    resources {
+      excludes += listOf(
+        // BouncyCastle post-quantum crypto lookup tables (~8 MB uncompressed, unused by PDF statement reader)
+        "org/bouncycastle/pqc/**",
+        // Unused CJK PDFBox CMap tables (Kazakhstan statements use Latin/Cyrillic)
+        "com/tom_roush/fontbox/resources/cmap/UniCNS*",
+        "com/tom_roush/fontbox/resources/cmap/UniGB*",
+        "com/tom_roush/fontbox/resources/cmap/UniJIS*",
+        "com/tom_roush/fontbox/resources/cmap/UniKS*",
+        "com/tom_roush/fontbox/resources/cmap/CNS*",
+        "com/tom_roush/fontbox/resources/cmap/GB*",
+        "com/tom_roush/fontbox/resources/cmap/ETen*",
+        "com/tom_roush/fontbox/resources/cmap/KSC*",
+        "com/tom_roush/fontbox/resources/cmap/B5*",
+        "com/tom_roush/fontbox/resources/cmap/90ms*",
+        "com/tom_roush/fontbox/resources/cmap/90pv*",
+        "com/tom_roush/fontbox/resources/cmap/Adobe-CNS*",
+        "com/tom_roush/fontbox/resources/cmap/Adobe-GB*",
+        "com/tom_roush/fontbox/resources/cmap/Adobe-Japan*",
+        "com/tom_roush/fontbox/resources/cmap/Adobe-Korea*",
+        // Build & debug metadata
+        "DebugProbesKt.bin",
+        "META-INF/DEPENDENCIES",
+        "META-INF/LICENSE*",
+        "META-INF/NOTICE*",
+        "META-INF/*.kotlin_module",
+        "META-INF/AL2.0",
+        "META-INF/LGPL2.1"
+      )
+    }
   }
   testOptions { 
     unitTests { 
@@ -226,7 +268,6 @@ dependencies {
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.graphics.shapes)
-  implementation(libs.haze)
   implementation(libs.androidx.compose.ui.text.google.fonts)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)

@@ -1,5 +1,8 @@
 package app.dapter.finance.presentation.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -37,24 +41,39 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -65,6 +84,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,7 +94,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -90,15 +115,29 @@ import app.dapter.finance.core.ai.context.MonthlyBudgetStatusSlice
 import app.dapter.finance.core.ai.context.SafeToSpendSnapshotSlice
 import app.dapter.finance.core.ai.facts.FactCheckResult
 import app.dapter.finance.core.ai.facts.FactViolation
+import app.dapter.finance.core.ai.coach.AffordabilityReport
+import app.dapter.finance.core.ai.coach.AffordabilityVerdict
+import app.dapter.finance.core.ai.coach.SavingsPlanReport
+import app.dapter.finance.core.ai.coach.SavingsPlanVerdict
+import app.dapter.finance.core.ai.context.AiMascotPersona
+import app.dapter.finance.core.ai.query.HistoryQueryIntent
+import app.dapter.finance.core.ai.query.HistoryQueryResult
 import app.dapter.finance.core.ai.runtime.BackendMode
+import app.dapter.finance.core.ai.runtime.LocalAiModelProfile
+import app.dapter.finance.core.ai.runtime.LocalModelState
+import app.dapter.finance.data.local.AppStorageManager
+import app.dapter.finance.presentation.localization.AppLanguage
+import app.dapter.finance.ui.theme.BentoCardShape
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import app.dapter.finance.domain.model.BurnStatus
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.util.MoneyMath
 import app.dapter.finance.presentation.chat.components.AddReviewCard
 import app.dapter.finance.presentation.components.AiMascotChatTheme
 import app.dapter.finance.presentation.components.AiMascotType
-import app.dapter.finance.presentation.components.DapAiMascot
-import app.dapter.finance.presentation.components.DapMascotMood
+import app.dapter.finance.presentation.components.DapyAiMascot
+import app.dapter.finance.presentation.components.DapyMascotMood
 import app.dapter.finance.presentation.components.M3MiniLoadingIndicator
 import app.dapter.finance.presentation.components.rememberAiMascotChatTheme
 import app.dapter.finance.presentation.components.rememberTactileFeedback
@@ -109,6 +148,7 @@ import app.dapter.finance.ui.theme.DapterTheme
 import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 import app.dapter.finance.ui.theme.HeroCardShape
 import app.dapter.finance.ui.theme.PillShape
+import app.dapter.finance.ui.theme.expenseColor
 import app.dapter.finance.ui.theme.expressiveBounce
 import app.dapter.finance.ui.theme.isDapterDarkTheme
 import app.dapter.finance.ui.theme.mintBadgeColor
@@ -132,6 +172,11 @@ object ChatScreenTags {
     const val BACK_BUTTON: String = "ai_chat_back_button"
     const val BLOCKED_VIOLATION_BADGE: String = "ai_chat_blocked_violation_badge"
     const val RESET_CHAT_BUTTON: String = "ai_chat_reset_button"
+    const val MIC_BUTTON: String = "ai_chat_mic_button"
+    const val CONFIRM_ALL_BUTTON: String = "ai_chat_confirm_all_button"
+    const val QUERY_RESULT_CARD: String = "ai_chat_query_result_card"
+    const val SAVINGS_PLAN_CARD: String = "ai_chat_savings_plan_card"
+    const val HYDROGEN_KEY_BANNER: String = "ai_chat_hydrogen_key_banner"
 }
 
 private data class QuickFinancePrompt(
@@ -148,10 +193,15 @@ fun ChatScreen(
     viewModel: ChatViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    mascotType: AiMascotType = AiMascotType.DAP,
+    mascotType: AiMascotType = AiMascotType.DAPY,
+    aiEngineMode: String = "LOCAL",
+    hasHydrogenApiKey: Boolean = false,
+    onOpenSettings: () -> Unit = {},
+    onOpenTransactions: (String?) -> Unit = {},
 ) {
     val messages by viewModel.messages.collectAsState()
     val pendingReview by viewModel.pendingReview.collectAsState()
+    val pendingReviews by viewModel.pendingReviews.collectAsState()
     val isGenerating by viewModel.isGenerating.collectAsState()
     val activeBackend by viewModel.activeBackend.collectAsState()
     val isModelLoadedInRam by viewModel.isModelLoadedInRam.collectAsState()
@@ -159,9 +209,19 @@ fun ChatScreen(
     val lastError by viewModel.lastError.collectAsState()
     val latestContext by viewModel.latestContext.collectAsState()
     val executedMutationCount by viewModel.executedMutationCount.collectAsState()
+    val localModelState by viewModel.localModelState.collectAsState()
+
+    val modelImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.importLocalModel(uri, uri.lastPathSegment)
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refreshContext()
+        viewModel.refreshLocalModelState()
     }
 
     LaunchedEffect(executedMutationCount) {
@@ -194,6 +254,22 @@ fun ChatScreen(
         modifier = modifier,
         onResetChat = { viewModel.resetConversation() },
         mascotType = mascotType,
+        aiEngineMode = aiEngineMode,
+        hasHydrogenApiKey = hasHydrogenApiKey,
+        onOpenSettings = onOpenSettings,
+        localModelState = localModelState,
+        onDownloadModel = { profile -> viewModel.downloadLocalModel(profile) },
+        onCancelModelDownload = { viewModel.cancelLocalModelDownload() },
+        onImportModelClick = { modelImportLauncher.launch(arrayOf("*/*")) },
+        pendingReviews = pendingReviews,
+        onConfirmReviewById = { id -> viewModel.confirmPendingReview(id) },
+        onRejectReviewById = { id -> viewModel.rejectPendingReview(id) },
+        onConfirmAllReviews = { viewModel.confirmAllPendingReviews() },
+        onRejectAllReviews = { viewModel.rejectAllPendingReviews() },
+        onOpenTransactions = onOpenTransactions,
+        onCoachCooldown = { report -> viewModel.proposeCooldownFromCoach(report) },
+        onCoachGoal = { report -> viewModel.proposeGoalFromCoach(report) },
+        onSavingsPlanGoal = { report -> viewModel.proposeGoalFromSavingsPlan(report) },
     )
 }
 
@@ -217,12 +293,52 @@ fun ChatScreenContent(
     onUserInteraction: () -> Unit = {},
     modifier: Modifier = Modifier,
     onResetChat: () -> Unit = {},
-    mascotType: AiMascotType = AiMascotType.DAP,
+    mascotType: AiMascotType = AiMascotType.DAPY,
+    aiEngineMode: String = "LOCAL",
+    hasHydrogenApiKey: Boolean = false,
+    onOpenSettings: () -> Unit = {},
+    localModelState: LocalModelState = LocalModelState.Installed("local", "", 0L, null),
+    onDownloadModel: (LocalAiModelProfile) -> Unit = {},
+    onCancelModelDownload: () -> Unit = {},
+    onImportModelClick: () -> Unit = {},
+    pendingReviews: List<PendingToolCall> = listOfNotNull(pendingReview),
+    onConfirmReviewById: (String) -> Unit = { onConfirmPendingReview() },
+    onRejectReviewById: (String) -> Unit = { onRejectPendingReview() },
+    onConfirmAllReviews: () -> Unit = { onConfirmPendingReview() },
+    onRejectAllReviews: () -> Unit = { onRejectPendingReview() },
+    onOpenTransactions: (String?) -> Unit = {},
+    onCoachCooldown: (AffordabilityReport) -> Unit = {},
+    onCoachGoal: (AffordabilityReport) -> Unit = {},
+    onSavingsPlanGoal: (SavingsPlanReport) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
     val listState = rememberLazyListState()
     var inputText by rememberSaveable { mutableStateOf("") }
+    var voiceError by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val voiceController = rememberVoiceInputController(
+        language = strings.language,
+        onPartialResult = { partial ->
+            voiceError = null
+            inputText = partial
+            onUserInteraction()
+        },
+        onFinalResult = { spoken ->
+            voiceError = null
+            inputText = spoken
+            onUserInteraction()
+        },
+        onError = { err ->
+            voiceError = err
+        },
+    )
+
+    val effectivePendingReviews = if (pendingReviews.isNotEmpty()) {
+        pendingReviews
+    } else {
+        listOfNotNull(pendingReview)
+    }
 
     val quickPrompts = strings.aiQuickPrompts.map { (label, msg) ->
         QuickFinancePrompt(label = label, message = msg)
@@ -244,13 +360,14 @@ fun ChatScreenContent(
     val showGeneratingIndicator = isGenerating && !hasActiveStreamingText
 
     val totalFeedItems = (if (messages.isEmpty()) 1 else messages.size) +
-        (if (pendingReview != null) 1 else 0) +
+        effectivePendingReviews.size +
+        (if (effectivePendingReviews.size > 1) 1 else 0) +
         (if (showGeneratingIndicator) 1 else 0)
 
     val lastMessageLength = messages.lastOrNull()?.text?.length ?: 0
 
-    LaunchedEffect(messages.size, lastMessageLength, pendingReview?.id, showGeneratingIndicator) {
-        if (totalFeedItems > 0 && (messages.isNotEmpty() || pendingReview != null || showGeneratingIndicator)) {
+    LaunchedEffect(messages.size, lastMessageLength, effectivePendingReviews.size, effectivePendingReviews.firstOrNull()?.id, showGeneratingIndicator) {
+        if (totalFeedItems > 0 && (messages.isNotEmpty() || effectivePendingReviews.isNotEmpty() || showGeneratingIndicator)) {
             if (hasActiveStreamingText) {
                 listState.scrollToItem(totalFeedItems - 1)
             } else {
@@ -260,12 +377,13 @@ fun ChatScreenContent(
     }
 
     val chatTheme = rememberAiMascotChatTheme(mascotType)
-    val isNewChat = messages.isEmpty() && pendingReview == null && !isGenerating
-    val dapMood = when {
-        hasActiveStreamingText -> DapMascotMood.SPEAKING
-        isGenerating -> DapMascotMood.THINKING
-        !isNewChat -> DapMascotMood.HAPPY
-        else -> DapMascotMood.IDLE
+    val isNewChat = messages.isEmpty() && effectivePendingReviews.isEmpty() && !isGenerating
+    val dapyMood = when {
+        effectivePendingReviews.isNotEmpty() -> DapyMascotMood.MAKING_CHANGES
+        hasActiveStreamingText -> DapyMascotMood.SPEAKING
+        isGenerating -> DapyMascotMood.THINKING
+        !isNewChat -> DapyMascotMood.HAPPY
+        else -> DapyMascotMood.IDLE
     }
 
     Box(
@@ -292,10 +410,10 @@ fun ChatScreenContent(
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
-            DapChatHeaderStage(
+            DapyChatHeaderStage(
                 isNewChat = isNewChat,
                 mascotType = mascotType,
-                mascotMood = dapMood,
+                mascotMood = dapyMood,
                 onResetChat = {
                     tactile.onClick()
                     onUserInteraction()
@@ -307,23 +425,59 @@ fun ChatScreenContent(
                 },
             )
 
+            val isCloudHydrogenMode = aiEngineMode.equals("CLOUD_HYDROGEN", ignoreCase = true)
+            val showPinnedModelBanner = !isCloudHydrogenMode && (
+                localModelState is LocalModelState.Downloading ||
+                    (isNewChat && localModelState !is LocalModelState.Installed)
+                )
             AnimatedVisibility(
-                visible = lastError != null,
+                visible = showPinnedModelBanner,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                OnDemandAiModelBanner(
+                    state = localModelState,
+                    language = strings.language,
+                    onDownloadModel = onDownloadModel,
+                    onCancelDownload = onCancelModelDownload,
+                    onImportModelClick = onImportModelClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isCloudHydrogenMode && !hasHydrogenApiKey,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                HydrogenApiKeyPromptBanner(
+                    language = strings.language,
+                    onOpenSettings = onOpenSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+
+            val displayedError = lastError ?: voiceError
+            AnimatedVisibility(
+                visible = displayedError != null,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
                 ChatErrorBanner(
-                    errorText = lastError.orEmpty().ifBlank { strings.aiEngineErrorFallback },
+                    errorText = displayedError.orEmpty().ifBlank { strings.aiEngineErrorFallback },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
             }
 
             if (isNewChat) {
-                val greetingSubtitle = when (strings.language) {
-                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Қаржы бойынша не көмектесейін?"
-                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Чем помочь по финансам?"
-                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "How can I help with your finances?"
+                val persona = remember(mascotType) {
+                    AiMascotPersona.fromKey(mascotType.name.lowercase())
                 }
+                val greetingSubtitle = persona.greetingSubtitle(strings.language)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -404,28 +558,69 @@ fun ChatScreenContent(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
+                    if (!isCloudHydrogenMode && localModelState !is LocalModelState.Installed && localModelState !is LocalModelState.Downloading) {
+                        item(key = "on_demand_model_banner") {
+                            OnDemandAiModelBanner(
+                                state = localModelState,
+                                language = strings.language,
+                                onDownloadModel = onDownloadModel,
+                                onCancelDownload = onCancelModelDownload,
+                                onImportModelClick = onImportModelClick,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+
                     items(
                         items = messages,
                         key = { it.id },
                     ) { message ->
-                        ChatMessageBubble(message = message, chatTheme = chatTheme)
+                        ChatMessageBubble(
+                            message = message,
+                            chatTheme = chatTheme,
+                            onOpenTransactions = onOpenTransactions,
+                            onCoachCooldown = onCoachCooldown,
+                            onCoachGoal = onCoachGoal,
+                            onSavingsPlanGoal = onSavingsPlanGoal,
+                        )
                     }
 
-                    if (pendingReview != null) {
-                        item(key = "pending_review_${pendingReview.id}") {
-                            AddReviewCard(
-                                pendingToolCall = pendingReview,
-                                onConfirm = {
-                                    onUserInteraction()
-                                    onConfirmPendingReview()
-                                },
-                                onReject = {
-                                    onUserInteraction()
-                                    onRejectPendingReview()
-                                },
+                    if (effectivePendingReviews.size > 1) {
+                        item(key = "pending_reviews_batch_header") {
+                            MultiReviewBatchHeader(
+                                count = effectivePendingReviews.size,
+                                language = strings.language,
                                 isExecuting = isGenerating,
+                                onConfirmAll = {
+                                    tactile.onSuccess()
+                                    onUserInteraction()
+                                    onConfirmAllReviews()
+                                },
+                                onRejectAll = {
+                                    tactile.onDelete()
+                                    onUserInteraction()
+                                    onRejectAllReviews()
+                                },
                             )
                         }
+                    }
+
+                    items(
+                        items = effectivePendingReviews,
+                        key = { "pending_review_${it.id}" },
+                    ) { reviewItem ->
+                        AddReviewCard(
+                            pendingToolCall = reviewItem,
+                            onConfirm = {
+                                onUserInteraction()
+                                onConfirmReviewById(reviewItem.id)
+                            },
+                            onReject = {
+                                onUserInteraction()
+                                onRejectReviewById(reviewItem.id)
+                            },
+                            isExecuting = isGenerating,
+                        )
                     }
 
                     if (showGeneratingIndicator) {
@@ -439,23 +634,36 @@ fun ChatScreenContent(
             ChatBottomComposer(
                 inputText = inputText,
                 isGenerating = isGenerating,
+                isListeningVoice = voiceController.isListening,
                 showSendOrb = !isNewChat || inputText.isNotBlank(),
                 chatTheme = chatTheme,
                 onInputChange = { updated ->
+                    voiceError = null
                     inputText = updated
                     onUserInteraction()
                 },
-                onSend = submitMessage,
+                onToggleVoice = {
+                    tactile.onClick()
+                    voiceError = null
+                    onUserInteraction()
+                    voiceController.toggleListening()
+                },
+                onSend = {
+                    if (voiceController.isListening) {
+                        voiceController.stopListening()
+                    }
+                    submitMessage()
+                },
             )
         }
     }
 }
 
 @Composable
-private fun DapChatHeaderStage(
+private fun DapyChatHeaderStage(
     isNewChat: Boolean,
     mascotType: AiMascotType,
-    mascotMood: DapMascotMood,
+    mascotMood: DapyMascotMood,
     onResetChat: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -502,7 +710,7 @@ private fun DapChatHeaderStage(
                 .padding(top = mascotTopPadding.coerceAtLeast(0.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            DapAiMascot(
+            DapyAiMascot(
                 size = mascotSize.coerceAtLeast(0.dp),
                 mascotType = mascotType,
                 mood = mascotMood,
@@ -536,7 +744,7 @@ private fun DapChatHeaderStage(
 
 @Composable
 private fun ChatTopBar(
-    mascotMood: DapMascotMood,
+    mascotMood: DapyMascotMood,
     onResetChat: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -583,7 +791,7 @@ private fun ChatTopBar(
                         .background(MaterialTheme.colorScheme.secondaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
-                    DapAiMascot(
+                    DapyAiMascot(
                         size = 28.dp,
                         mood = mascotMood,
                         showShadow = false,
@@ -637,6 +845,7 @@ private fun BackendStatusPill(
         targetValue = when (activeBackend) {
             BackendMode.GPU -> MaterialTheme.mintBadgeColor
             BackendMode.CPU -> MaterialTheme.colorScheme.secondaryContainer
+            BackendMode.CLOUD_HYDROGEN -> MaterialTheme.colorScheme.primaryContainer
             BackendMode.UNLOADED -> MaterialTheme.colorScheme.surfaceContainerHighest
         },
         animationSpec = ExpressiveMotionTokens.effectsTween(),
@@ -646,6 +855,7 @@ private fun BackendStatusPill(
         targetValue = when (activeBackend) {
             BackendMode.GPU -> MaterialTheme.onMintBadgeColor
             BackendMode.CPU -> MaterialTheme.colorScheme.onSecondaryContainer
+            BackendMode.CLOUD_HYDROGEN -> MaterialTheme.colorScheme.onPrimaryContainer
             BackendMode.UNLOADED -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = ExpressiveMotionTokens.effectsTween(),
@@ -654,6 +864,7 @@ private fun BackendStatusPill(
     val icon = when (activeBackend) {
         BackendMode.GPU -> Icons.Rounded.Bolt
         BackendMode.CPU -> Icons.Rounded.Memory
+        BackendMode.CLOUD_HYDROGEN -> Icons.Rounded.Cloud
         BackendMode.UNLOADED -> Icons.Rounded.CloudOff
     }
 
@@ -663,10 +874,10 @@ private fun BackendStatusPill(
         null
     }
 
-    val label = if (activeBackend != BackendMode.UNLOADED && ramMb != null) {
-        "${activeBackend.name} • $ramMb MB"
-    } else {
-        activeBackend.name
+    val label = when {
+        activeBackend == BackendMode.CLOUD_HYDROGEN -> "Hydrogen"
+        activeBackend != BackendMode.UNLOADED && ramMb != null -> "${activeBackend.name} • $ramMb MB"
+        else -> activeBackend.name
     }
 
     Surface(
@@ -791,9 +1002,9 @@ private fun EmptyChatWelcomeCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                DapAiMascot(
+                DapyAiMascot(
                     size = 96.dp,
-                    mood = DapMascotMood.IDLE,
+                    mood = DapyMascotMood.IDLE,
                     showShadow = true,
                     interactive = true,
                     contentDescription = strings.aiAssistantAuthor,
@@ -858,10 +1069,47 @@ private fun EmptyChatWelcomeCard(
 private fun ChatMessageBubble(
     message: ChatMessage,
     chatTheme: AiMascotChatTheme,
+    onOpenTransactions: (String?) -> Unit = {},
+    onCoachCooldown: (AffordabilityReport) -> Unit = {},
+    onCoachGoal: (AffordabilityReport) -> Unit = {},
+    onSavingsPlanGoal: (SavingsPlanReport) -> Unit = {},
 ) {
     when (message.author) {
         ChatAuthor.USER -> UserMessageBubble(message = message, chatTheme = chatTheme)
-        ChatAuthor.ASSISTANT -> AssistantMessageBubble(message = message, chatTheme = chatTheme)
+        ChatAuthor.ASSISTANT -> {
+            val coach = message.affordabilityReport
+            val savings = message.savingsPlanReport
+            val qr = message.queryResult
+            val hasCard = coach != null || savings != null || qr != null
+            val showLiveBubble = message.hasLiveAiCommentary && message.text.isNotBlank()
+            if (hasCard) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (showLiveBubble) {
+                        AssistantMessageBubble(message = message, chatTheme = chatTheme)
+                    }
+                    when {
+                        coach != null -> AffordabilityCoachCard(
+                            report = coach,
+                            onCreateCooldown = { onCoachCooldown(coach) },
+                            onCreateGoal = { onCoachGoal(coach) },
+                        )
+                        savings != null -> SavingsPlanCoachCard(
+                            report = savings,
+                            onCreateGoal = { onSavingsPlanGoal(savings) },
+                        )
+                        qr != null -> HistoryQueryResultCard(
+                            result = qr,
+                            onOpenTransactions = onOpenTransactions,
+                        )
+                    }
+                }
+            } else {
+                AssistantMessageBubble(message = message, chatTheme = chatTheme)
+            }
+        }
         ChatAuthor.SYSTEM -> SystemMessageBubble(message = message)
     }
 }
@@ -922,15 +1170,17 @@ private fun AssistantMessageBubble(
             contentColor = chatTheme.assistantBubbleText,
             border = BorderStroke(1.dp, chatTheme.assistantBubbleBorder),
         ) {
+            val formattedText = remember(message.text) { formatAssistantBubbleText(message.text) }
             Row(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = message.text,
+                    text = formattedText,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 21.sp,
                     ),
                     color = chatTheme.assistantBubbleText,
                     modifier = Modifier.weight(1f, fill = false),
@@ -942,6 +1192,39 @@ private fun AssistantMessageBubble(
                     )
                 }
             }
+        }
+    }
+}
+
+private val INLINE_MARKDOWN_REGEX = Regex("""\*\*(.+?)\*\*|\*([^*\n]+?)\*""")
+private val LEADING_BULLET_REGEX = Regex("""(?m)^\s*[-*]\s+""")
+private val LEADING_HEADING_REGEX = Regex("""(?m)^\s*#{1,4}\s+""")
+
+private fun formatAssistantBubbleText(raw: String): AnnotatedString {
+    val normalized = LEADING_HEADING_REGEX.replace(
+        LEADING_BULLET_REGEX.replace(raw, "• "),
+        "",
+    )
+    return buildAnnotatedString {
+        var cursor = 0
+        for (match in INLINE_MARKDOWN_REGEX.findAll(normalized)) {
+            if (match.range.first > cursor) {
+                append(normalized.substring(cursor, match.range.first))
+            }
+            val boldGroup = match.groups[1]?.value
+            val italicGroup = match.groups[2]?.value
+            when {
+                boldGroup != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(boldGroup)
+                }
+                italicGroup != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                    append(italicGroup)
+                }
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < normalized.length) {
+            append(normalized.substring(cursor))
         }
     }
 }
@@ -1089,9 +1372,11 @@ private fun GeneratingIndicatorBubble(
 private fun ChatBottomComposer(
     inputText: String,
     isGenerating: Boolean,
+    isListeningVoice: Boolean,
     showSendOrb: Boolean,
     chatTheme: AiMascotChatTheme,
     onInputChange: (String) -> Unit,
+    onToggleVoice: () -> Unit,
     onSend: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -1104,8 +1389,49 @@ private fun ChatBottomComposer(
             .imePadding()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Offline-first Voice Input circular button
+        val micBg by animateColorAsState(
+            targetValue = if (isListeningVoice) {
+                MaterialTheme.colorScheme.errorContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            label = "micBg",
+        )
+        val micFg by animateColorAsState(
+            targetValue = if (isListeningVoice) {
+                MaterialTheme.colorScheme.onErrorContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            label = "micFg",
+        )
+        Surface(
+            onClick = onToggleVoice,
+            enabled = !isGenerating,
+            shape = CircleShape,
+            color = micBg,
+            contentColor = micFg,
+            modifier = Modifier
+                .size(48.dp)
+                .expressiveBounce()
+                .testTag(ChatScreenTags.MIC_BUTTON),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (isListeningVoice) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    contentDescription = when (strings.language) {
+                        AppLanguage.KAZAKH -> if (isListeningVoice) "Тоқтату" else "Дауыспен енгізу"
+                        AppLanguage.RUSSIAN -> if (isListeningVoice) "Остановить запись" else "Голосовой ввод"
+                        AppLanguage.ENGLISH -> if (isListeningVoice) "Stop listening" else "Voice input"
+                    },
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+
         OutlinedTextField(
             value = inputText,
             onValueChange = onInputChange,
@@ -1114,7 +1440,15 @@ private fun ChatBottomComposer(
                 .testTag(ChatScreenTags.INPUT_FIELD),
             placeholder = {
                 Text(
-                    text = strings.aiInputPlaceholder,
+                    text = if (isListeningVoice) {
+                        when (strings.language) {
+                            AppLanguage.KAZAKH -> "Тыңдап тұрмын..."
+                            AppLanguage.RUSSIAN -> "Слушаю..."
+                            AppLanguage.ENGLISH -> "Listening..."
+                        }
+                    } else {
+                        strings.aiInputPlaceholder
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1124,8 +1458,8 @@ private fun ChatBottomComposer(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = chatTheme.inputBg,
                 unfocusedContainerColor = chatTheme.inputBg,
-                focusedBorderColor = chatTheme.inputFocusedBorder,
-                unfocusedBorderColor = chatTheme.inputBorder,
+                focusedBorderColor = if (isListeningVoice) MaterialTheme.colorScheme.error else chatTheme.inputFocusedBorder,
+                unfocusedBorderColor = if (isListeningVoice) MaterialTheme.colorScheme.error else chatTheme.inputBorder,
             ),
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
@@ -1301,3 +1635,1211 @@ private fun previewContext(): AiFinancialContext = AiFinancialContext(
     buildDurationMs = 12L,
     systemPrompt = "",
 )
+
+@Composable
+private fun HydrogenApiKeyPromptBanner(
+    language: AppLanguage,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.testTag(ChatScreenTags.HYDROGEN_KEY_BANNER),
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Cloud,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when (language) {
+                        AppLanguage.KAZAKH -> "Google Hydrogen API кілті қажет"
+                        AppLanguage.RUSSIAN -> "Нужен API-ключ Google Hydrogen"
+                        AppLanguage.ENGLISH -> "Google Hydrogen API key needed"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = when (language) {
+                        AppLanguage.KAZAKH -> "Онлайн-чат үшін Баптауларда кілт енгізіңіз"
+                        AppLanguage.RUSSIAN -> "Укажите ключ в Настройках для онлайн-чата"
+                        AppLanguage.ENGLISH -> "Add your key in Settings for online replies"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FilledTonalButton(onClick = onOpenSettings) {
+                Text(
+                    text = when (language) {
+                        AppLanguage.KAZAKH -> "Баптаулар"
+                        AppLanguage.RUSSIAN -> "Настройки"
+                        AppLanguage.ENGLISH -> "Settings"
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnDemandAiModelBanner(
+    state: LocalModelState,
+    language: AppLanguage,
+    onDownloadModel: (LocalAiModelProfile) -> Unit,
+    onCancelDownload: () -> Unit,
+    onImportModelClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val locale = Locale.forLanguageTag(language.code)
+    Surface(
+        modifier = modifier,
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when (language) {
+                            AppLanguage.KAZAKH -> "Офлайн AI моделін жүктеу"
+                            AppLanguage.RUSSIAN -> "Скачать офлайн AI-модель"
+                            AppLanguage.ENGLISH -> "Download Offline AI Model"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = when (language) {
+                            AppLanguage.KAZAKH -> "Қолданба өлшемін азайту үшін модель бөлек жүктеледі"
+                            AppLanguage.RUSSIAN -> "Модель скачивается отдельно, чтобы приложение оставалось лёгким"
+                            AppLanguage.ENGLISH -> "Downloaded separately to keep the app lightweight"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            when (state) {
+                is LocalModelState.Downloading -> {
+                    val progress = state.progress
+                    if (progress > 0f) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${AppStorageManager.formatBytes(state.downloadedBytes, locale)} / ${AppStorageManager.formatBytes(state.totalBytes, locale)}",
+                            style = MaterialTheme.typography.labelMedium.tabularMoney(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(onClick = onCancelDownload) {
+                            Text(
+                                text = when (language) {
+                                    AppLanguage.KAZAKH -> "Болдырмау"
+                                    AppLanguage.RUSSIAN -> "Отмена"
+                                    AppLanguage.ENGLISH -> "Cancel"
+                                },
+                            )
+                        }
+                    }
+                }
+                is LocalModelState.Error -> {
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = { onDownloadModel(LocalAiModelProfile.COMPACT_INT4) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = when (language) {
+                                    AppLanguage.KAZAKH -> "Қайталау (~328 МБ)"
+                                    AppLanguage.RUSSIAN -> "Повторить (~328 МБ)"
+                                    AppLanguage.ENGLISH -> "Retry (~328 MB)"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        FilledTonalButton(onClick = onImportModelClick) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = { onDownloadModel(LocalAiModelProfile.COMPACT_INT4) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = when (language) {
+                                    AppLanguage.KAZAKH -> "Жылдам (~328 МБ)"
+                                    AppLanguage.RUSSIAN -> "Лёгкая (~328 МБ)"
+                                    AppLanguage.ENGLISH -> "Compact (~328 MB)"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { onDownloadModel(LocalAiModelProfile.FULL_Q8) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = when (language) {
+                                    AppLanguage.KAZAKH -> "Толық (1.5 ГБ)"
+                                    AppLanguage.RUSSIAN -> "Полная (1.5 ГБ)"
+                                    AppLanguage.ENGLISH -> "Full (1.5 GB)"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onImportModelClick,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when (language) {
+                                AppLanguage.KAZAKH -> "Құрылғыдан .litertlm таңдау"
+                                AppLanguage.RUSSIAN -> "Выбрать файл .litertlm с устройства"
+                                AppLanguage.ENGLISH -> "Import .litertlm from device"
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiReviewBatchHeader(
+    count: Int,
+    language: AppLanguage,
+    isExecuting: Boolean,
+    onConfirmAll: () -> Unit,
+    onRejectAll: () -> Unit,
+) {
+    Surface(
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = when (language) {
+                    AppLanguage.KAZAKH -> "$count жоба дайын"
+                    AppLanguage.RUSSIAN -> "Черновиков: $count"
+                    AppLanguage.ENGLISH -> "$count drafts ready"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = onRejectAll,
+                enabled = !isExecuting,
+            ) {
+                Text(
+                    text = when (language) {
+                        AppLanguage.KAZAKH -> "Бәрін өшіру"
+                        AppLanguage.RUSSIAN -> "Отклонить все"
+                        AppLanguage.ENGLISH -> "Dismiss all"
+                    },
+                    maxLines = 1,
+                )
+            }
+            Button(
+                onClick = onConfirmAll,
+                enabled = !isExecuting,
+                modifier = Modifier.testTag(ChatScreenTags.CONFIRM_ALL_BUTTON),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DoneAll,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = when (language) {
+                        AppLanguage.KAZAKH -> "Бәрін растау"
+                        AppLanguage.RUSSIAN -> "Подтвердить все"
+                        AppLanguage.ENGLISH -> "Confirm all"
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryQueryResultCard(
+    result: HistoryQueryResult,
+    onOpenTransactions: (String?) -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val language = strings.language
+    val locale = Locale.forLanguageTag(language.code)
+    val dateFmt = SimpleDateFormat("d MMM", locale)
+
+    Surface(
+        shape = BentoCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(ChatScreenTags.QUERY_RESULT_CARD),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Header: Icon + Title + Period Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QueryStats,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = result.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = result.periodLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Surface(
+                    shape = PillShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ) {
+                    Text(
+                        text = result.badgeText ?: when (language) {
+                            AppLanguage.KAZAKH -> "${result.matchCount} оп."
+                            AppLanguage.RUSSIAN -> "${result.matchCount} оп."
+                            AppLanguage.ENGLISH -> "${result.matchCount} tx"
+                        },
+                        style = MaterialTheme.typography.labelMedium.tabularMoney(),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            // Hero total / comparison summary
+            if (result.matchCount > 0 || result.primaryHeroValueText != null) {
+                Surface(
+                    shape = CardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = result.primaryHeroLabel ?: when (language) {
+                                        AppLanguage.KAZAKH -> "Барлығы"
+                                        AppLanguage.RUSSIAN -> "Итого"
+                                        AppLanguage.ENGLISH -> "Total"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = result.primaryHeroValueText ?: "${MoneyMath.formatMoney(result.totalAmountKzt)} ₸",
+                                    style = MaterialTheme.typography.headlineSmall.tabularMoney(),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (result.secondaryHeroValueText != null || result.matchCount > 1 || result.intent == HistoryQueryIntent.COMPARE_MONTHS) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = result.secondaryHeroLabel ?: if (result.intent == HistoryQueryIntent.COMPARE_MONTHS) {
+                                            when (language) {
+                                                AppLanguage.KAZAKH -> "Айына орташа"
+                                                AppLanguage.RUSSIAN -> "В мес. в среднем"
+                                                AppLanguage.ENGLISH -> "Monthly avg"
+                                            }
+                                        } else {
+                                            when (language) {
+                                                AppLanguage.KAZAKH -> "Орташа"
+                                                AppLanguage.RUSSIAN -> "В среднем"
+                                                AppLanguage.ENGLISH -> "Average"
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = result.secondaryHeroValueText ?: "${MoneyMath.formatMoney(result.averageAmountKzt)} ₸",
+                                        style = MaterialTheme.typography.titleSmall.tabularMoney(),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!result.comparisonDeltaText.isNullOrBlank()) {
+                            val isExpenseType = result.transactionType != TransactionType.INCOME
+                            val (deltaBg, deltaFg) = when (result.comparisonDeltaPositive) {
+                                true -> if (isExpenseType) {
+                                    MaterialTheme.peachBadgeColor to MaterialTheme.onPeachBadgeColor
+                                } else {
+                                    MaterialTheme.mintBadgeColor to MaterialTheme.onMintBadgeColor
+                                }
+                                false -> if (isExpenseType) {
+                                    MaterialTheme.mintBadgeColor to MaterialTheme.onMintBadgeColor
+                                } else {
+                                    MaterialTheme.peachBadgeColor to MaterialTheme.onPeachBadgeColor
+                                }
+                                null -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+                            }
+                            Surface(
+                                shape = PillShape,
+                                color = deltaBg,
+                                contentColor = deltaFg,
+                            ) {
+                                Text(
+                                    text = result.comparisonDeltaText,
+                                    style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = result.summaryText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // Monthly comparison breakdown, Budget bars, Snapshot groups, Top Groups, or Top Matching Transactions
+            if (result.intent == HistoryQueryIntent.COMPARE_MONTHS && result.topGroups.isNotEmpty()) {
+                val maxBucket = result.topGroups.maxOfOrNull { it.totalKzt }?.takeIf { it > 0.0 } ?: 1.0
+                val lastIdx = result.topGroups.lastIndex
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    result.topGroups.forEachIndexed { idx, group ->
+                        val fraction = (group.totalKzt / maxBucket).toFloat().coerceIn(0f, 1f)
+                        val isHighlighted = result.highlightLastGroup && idx == lastIdx
+                        val barColor = when {
+                            isHighlighted -> MaterialTheme.colorScheme.primary
+                            result.highlightLastGroup -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (group.count > 0) "${group.label} (${group.count})" else group.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${MoneyMath.formatMoney(group.totalKzt)} ₸",
+                                    style = MaterialTheme.typography.labelLarge.tabularMoney(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (group.totalKzt > 0.0) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(PillShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            ) {
+                                if (fraction > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(fraction)
+                                            .height(6.dp)
+                                            .clip(PillShape)
+                                            .background(barColor),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (result.intent == HistoryQueryIntent.BUDGET_STATUS && result.topGroups.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    result.topGroups.forEach { group ->
+                        val limit = group.limitKzt?.takeIf { it > 0.0 } ?: 1.0
+                        val fraction = (group.totalKzt / limit).toFloat().coerceIn(0f, 1f)
+                        val barColor = if (group.isAlert) MaterialTheme.expenseColor else MaterialTheme.colorScheme.primary
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = group.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = group.subtitle ?: "${MoneyMath.formatMoney(group.totalKzt)} ₸",
+                                    style = MaterialTheme.typography.labelMedium.tabularMoney(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (group.isAlert) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(PillShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            ) {
+                                if (fraction > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(fraction)
+                                            .height(6.dp)
+                                            .clip(PillShape)
+                                            .background(barColor),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (
+                (result.intent == HistoryQueryIntent.BALANCE_AND_SAFE_TO_SPEND ||
+                    result.intent == HistoryQueryIntent.DEBTS_OVERVIEW ||
+                    result.intent == HistoryQueryIntent.SUBSCRIPTIONS_OVERVIEW) &&
+                result.topGroups.isNotEmpty()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    result.topGroups.forEachIndexed { idx, group ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = group.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!group.subtitle.isNullOrBlank()) {
+                                    Text(
+                                        text = group.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (group.isAlert) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${MoneyMath.formatMoney(group.totalKzt)} ₸",
+                                style = MaterialTheme.typography.labelLarge.tabularMoney(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            } else if (result.intent == HistoryQueryIntent.TOP_SPENDING && result.topGroups.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    result.topGroups.forEach { group ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${group.label} (${group.count})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${MoneyMath.formatMoney(group.totalKzt)} ₸",
+                                style = MaterialTheme.typography.labelLarge.tabularMoney(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            } else if (result.topItems.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    result.topItems.forEachIndexed { idx, item ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.merchant,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(dateFmt.format(Date(item.timestamp)))
+                                        if (item.categoryName.isNotBlank()) {
+                                            append(" • ")
+                                            append(item.categoryName)
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${MoneyMath.formatMoney(abs(item.amountKzt))} ₸",
+                                style = MaterialTheme.typography.labelLarge.tabularMoney(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Action CTA: Open matching transactions
+            if (result.showOpenTransactionsButton && result.matchCount > 0) {
+                FilledTonalButton(
+                    onClick = { onOpenTransactions(result.filterQueryHint) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = when (language) {
+                            AppLanguage.KAZAKH -> "Операцияларды ашу"
+                            AppLanguage.RUSSIAN -> "Открыть операции"
+                            AppLanguage.ENGLISH -> "View transactions"
+                        },
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AffordabilityCoachCard(
+    report: AffordabilityReport,
+    onCreateCooldown: () -> Unit,
+    onCreateGoal: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val language = strings.language
+
+    val (verdictBg, verdictFg, verdictLabel) = when (report.verdict) {
+        AffordabilityVerdict.COMFORTABLE -> Triple(
+            MaterialTheme.mintBadgeColor,
+            MaterialTheme.onMintBadgeColor,
+            when (language) {
+                AppLanguage.KAZAKH -> "Жайлы"
+                AppLanguage.RUSSIAN -> "Комфортно"
+                AppLanguage.ENGLISH -> "Comfortable"
+            },
+        )
+        AffordabilityVerdict.CAUTION -> Triple(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            when (language) {
+                AppLanguage.KAZAKH -> "Абайлаңыз"
+                AppLanguage.RUSSIAN -> "Осторожно"
+                AppLanguage.ENGLISH -> "Caution"
+            },
+        )
+        AffordabilityVerdict.RISKY -> Triple(
+            MaterialTheme.peachBadgeColor,
+            MaterialTheme.onPeachBadgeColor,
+            when (language) {
+                AppLanguage.KAZAKH -> "Қауіпті"
+                AppLanguage.RUSSIAN -> "Рискованно"
+                AppLanguage.ENGLISH -> "Risky"
+            },
+        )
+    }
+
+    Surface(
+        shape = BentoCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ai_affordability_coach_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = report.itemTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (report.installmentMonths != null && report.monthlyPaymentKzt != null) {
+                            val moUnit = when (language) {
+                                AppLanguage.KAZAKH -> "ай"
+                                AppLanguage.RUSSIAN -> "мес."
+                                AppLanguage.ENGLISH -> "mo"
+                            }
+                            "${MoneyMath.formatMoney(report.priceKzt)} ₸ • ${MoneyMath.formatMoney(report.monthlyPaymentKzt)} ₸/${report.installmentMonths} $moUnit"
+                        } else {
+                            "${MoneyMath.formatMoney(report.priceKzt)} ₸"
+                        },
+                        style = MaterialTheme.typography.titleSmall.tabularMoney(),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = PillShape,
+                    color = verdictBg,
+                    contentColor = verdictFg,
+                ) {
+                    Text(
+                        text = verdictLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            Text(
+                text = report.summaryText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            // Concrete What-If Metrics
+            Surface(
+                shape = CardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CoachMetricRow(
+                        label = when (language) {
+                            AppLanguage.KAZAKH -> "Кейінгі теңгерім"
+                            AppLanguage.RUSSIAN -> "Баланс после"
+                            AppLanguage.ENGLISH -> "Balance after"
+                        },
+                        value = "${MoneyMath.formatMoney(report.balanceAfterKzt)} ₸",
+                    )
+                    if (report.runwayBeforeDays != null && report.runwayAfterDays != null) {
+                        val dayUnit = when (language) {
+                            AppLanguage.KAZAKH -> "күн"
+                            AppLanguage.RUSSIAN -> "дн."
+                            AppLanguage.ENGLISH -> "d"
+                        }
+                        CoachMetricRow(
+                            label = when (language) {
+                                AppLanguage.KAZAKH -> "Қор (күн)"
+                                AppLanguage.RUSSIAN -> "Запас хода"
+                                AppLanguage.ENGLISH -> "Cash runway"
+                            },
+                            value = "${report.runwayBeforeDays} → ${report.runwayAfterDays} $dayUnit",
+                        )
+                    }
+                    if (report.workHoursCost != null && report.workHoursCost >= 0.5) {
+                        val hourUnit = when (language) {
+                            AppLanguage.KAZAKH -> "сағ"
+                            AppLanguage.RUSSIAN -> "ч"
+                            AppLanguage.ENGLISH -> "h"
+                        }
+                        CoachMetricRow(
+                            label = when (language) {
+                                AppLanguage.KAZAKH -> "Жұмыс уақыты"
+                                AppLanguage.RUSSIAN -> "В часах работы"
+                                AppLanguage.ENGLISH -> "Work time cost"
+                            },
+                            value = "~${report.workHoursCost.roundToInt().coerceAtLeast(1)} $hourUnit",
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onCreateCooldown,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.HourglassTop,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when (language) {
+                            AppLanguage.KAZAKH -> "48 сағ пауза"
+                            AppLanguage.RUSSIAN -> "Пауза 48 ч"
+                            AppLanguage.ENGLISH -> "48h Cooldown"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onCreateGoal,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Flag,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when (language) {
+                            AppLanguage.KAZAKH -> "Мақсат қосу"
+                            AppLanguage.RUSSIAN -> "В цель"
+                            AppLanguage.ENGLISH -> "Save Goal"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavingsPlanCoachCard(
+    report: SavingsPlanReport,
+    onCreateGoal: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val language = strings.language
+
+    val (verdictBg, verdictFg, verdictLabel) = when (report.verdict) {
+        SavingsPlanVerdict.ACHIEVABLE -> Triple(
+            MaterialTheme.mintBadgeColor,
+            MaterialTheme.onMintBadgeColor,
+            when (language) {
+                AppLanguage.KAZAKH -> "Қолжетімді"
+                AppLanguage.RUSSIAN -> "Реалистично"
+                AppLanguage.ENGLISH -> "Achievable"
+            },
+        )
+        SavingsPlanVerdict.STRETCH -> Triple(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            when (language) {
+                AppLanguage.KAZAKH -> "Тәртіп қажет"
+                AppLanguage.RUSSIAN -> "Нужен план"
+                AppLanguage.ENGLISH -> "Needs discipline"
+            },
+        )
+        SavingsPlanVerdict.AMBITIOUS -> Triple(
+            MaterialTheme.peachBadgeColor,
+            MaterialTheme.onPeachBadgeColor,
+            when (language) {
+                AppLanguage.KAZAKH -> "Тығыз мерзім"
+                AppLanguage.RUSSIAN -> "Напряжённо"
+                AppLanguage.ENGLISH -> "Ambitious"
+            },
+        )
+    }
+
+    Surface(
+        shape = BentoCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(ChatScreenTags.SAVINGS_PLAN_CARD),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Savings,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = report.goalTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${MoneyMath.formatMoney(report.targetAmountKzt)} ₸ • ${report.horizonLabel}",
+                        style = MaterialTheme.typography.titleSmall.tabularMoney(),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Surface(
+                    shape = PillShape,
+                    color = verdictBg,
+                    contentColor = verdictFg,
+                ) {
+                    Text(
+                        text = verdictLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            Text(
+                text = report.summaryText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            Surface(
+                shape = CardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CoachMetricRow(
+                        label = when (language) {
+                            AppLanguage.KAZAKH -> "Күніне бөліп қою"
+                            AppLanguage.RUSSIAN -> "Откладывать в день"
+                            AppLanguage.ENGLISH -> "Save per day"
+                        },
+                        value = "${MoneyMath.formatMoney(report.requiredPerDayKzt.roundToInt().toDouble())} ₸",
+                    )
+                    CoachMetricRow(
+                        label = when (language) {
+                            AppLanguage.KAZAKH -> "Аптасына бөліп қою"
+                            AppLanguage.RUSSIAN -> "Откладывать в неделю"
+                            AppLanguage.ENGLISH -> "Save per week"
+                        },
+                        value = "${MoneyMath.formatMoney(report.requiredPerWeekKzt.roundToInt().toDouble())} ₸",
+                    )
+                    if (report.horizonDays > 30) {
+                        CoachMetricRow(
+                            label = when (language) {
+                                AppLanguage.KAZAKH -> "Айына бөліп қою"
+                                AppLanguage.RUSSIAN -> "Откладывать в месяц"
+                                AppLanguage.ENGLISH -> "Save per month"
+                            },
+                            value = "${MoneyMath.formatMoney(report.requiredPerMonthKzt.roundToInt().toDouble())} ₸",
+                        )
+                    }
+                    if (report.recentMonthlyExpenseKzt > 0.0) {
+                        CoachMetricRow(
+                            label = when (language) {
+                                AppLanguage.KAZAKH -> "Шығындар (30 күн)"
+                                AppLanguage.RUSSIAN -> "Расходы (30 дн.)"
+                                AppLanguage.ENGLISH -> "Spending (30d)"
+                            },
+                            value = "${MoneyMath.formatMoney(report.recentMonthlyExpenseKzt)} ₸",
+                        )
+                    }
+                }
+            }
+
+            if (report.trimSuggestions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = when (language) {
+                            AppLanguage.KAZAKH -> "Қайдан үнемдеуге болады (-25%)"
+                            AppLanguage.RUSSIAN -> "Где можно сэкономить (-25%)"
+                            AppLanguage.ENGLISH -> "Where to trim (-25%)"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    report.trimSuggestions.forEach { trim ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = trim.categoryName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "+${MoneyMath.formatMoney(trim.suggestedCutKzt.roundToInt().toDouble())} ₸",
+                                style = MaterialTheme.typography.labelLarge.tabularMoney(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onCreateGoal,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Flag,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = when (language) {
+                        AppLanguage.KAZAKH -> "Мақсат қосу"
+                        AppLanguage.RUSSIAN -> "Создать цель"
+                        AppLanguage.ENGLISH -> "Create goal"
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoachMetricRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge.tabularMoney(),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}

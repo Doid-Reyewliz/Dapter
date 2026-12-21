@@ -477,7 +477,8 @@ class MainViewModel(
     private val currencyRateService: app.dapter.finance.data.currency.CurrencyRateService? = null,
     private val database: FinDatabase? = null,
     private val stateHolder: MainUiStateHolder? = null,
-    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val aiCategorizer: app.dapter.finance.core.ai.categorization.AiMerchantCategorizer? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -1878,6 +1879,20 @@ class MainViewModel(
         val totalCandidates: Int
     )
 
+    suspend fun suggestAiCategoryForTransaction(
+        tx: Transaction
+    ): app.dapter.finance.core.ai.categorization.AiCategorySuggestion? {
+        val categorizer = aiCategorizer ?: app.dapter.finance.core.ai.categorization.AiMerchantCategorizer()
+        val s = _uiState.value
+        return categorizer.suggestCategory(
+            transaction = tx,
+            categories = s.categories,
+            subcategories = s.subcategories,
+            userHistory = s.transactions,
+            allowLlmFallback = true,
+        )
+    }
+
     fun autoRecategorizeUnassignedTransactions() {
         viewModelScope.launch {
             _uiState.update { it.copy(isRecategorizing = true, showRecategorizeConfirmDialog = false) }
@@ -1905,7 +1920,11 @@ class MainViewModel(
 
                     var catCount = 0
                     var subCount = 0
+                    var learnedAiRulesCount = 0
                     val updateList = mutableListOf<Triple<Long, Long, Long?>>()
+                    val categorizer = aiCategorizer ?: app.dapter.finance.core.ai.categorization.AiMerchantCategorizer()
+                    val aiMemoByMerchant = mutableMapOf<String, app.dapter.finance.core.ai.categorization.AiCategorySuggestion?>()
+                    val learnedMerchants = mutableSetOf<String>()
 
                     for (tx in candidates) {
                         val rawText = tx.rawNotificationText?.takeIf { it.isNotBlank() }
@@ -1941,6 +1960,46 @@ class MainViewModel(
                             } else if (classRes.categoryId != null && classRes.categoryId !in otherCatIds) {
                                 newCatId = classRes.categoryId!!
                                 newSubId = classRes.subcategoryId
+                            }
+
+                            // AI + extended POS fallback when static dictionary couldn't classify the merchant
+                            if (newCatId in otherCatIds && tx.merchant.trim().length >= 2) {
+                                val normKey = app.dapter.finance.domain.usecase.LearnCategoryUseCase.normalizeMerchant(tx.merchant)
+                                val aiSuggestion = if (aiMemoByMerchant.containsKey(normKey)) {
+                                    aiMemoByMerchant[normKey]
+                                } else {
+                                    val computed = categorizer.suggestCategory(
+                                        transaction = tx,
+                                        categories = currentCats,
+                                        subcategories = currentSubs,
+                                        userHistory = validHistory,
+                                        allowLlmFallback = aiMemoByMerchant.size < 12,
+                                    )
+                                    aiMemoByMerchant[normKey] = computed
+                                    computed
+                                }
+                                if (aiSuggestion != null && aiSuggestion.suggestedCategory.id !in otherCatIds) {
+                                    newCatId = aiSuggestion.suggestedCategory.id
+                                    newSubId = aiSuggestion.suggestedSubcategory?.id ?: newSubId
+                                    // Auto-learn persistent P2P merchant rule so future txs resolve instantly without AI
+                                    if (aiSuggestion.canLearnRule && normKey !in learnedMerchants) {
+                                        learnedMerchants += normKey
+                                        val existing = repository.findP2PRuleForContact(tx.merchant.trim())
+                                        if (existing == null) {
+                                            repository.insertP2PRule(
+                                                app.dapter.finance.domain.model.P2PRule(
+                                                    contactPattern = tx.merchant.trim(),
+                                                    categoryId = newCatId,
+                                                    subcategoryId = newSubId,
+                                                    merchantOverride = tx.merchant.trim(),
+                                                    matchCount = 1,
+                                                    lastUsedTimestamp = System.currentTimeMillis(),
+                                                )
+                                            )
+                                            learnedAiRulesCount++
+                                        }
+                                    }
+                                }
                             }
                         } else if (tx.subcategoryId == null) {
                             val resolvedParentCatId = if (classRes.subcategoryId != null) {
@@ -2945,6 +3004,14 @@ class MainViewModel(
 
     fun setAiMascot(mascot: String) {
         userProfileManager.setAiMascot(mascot)
+    }
+
+    fun setAiEngineMode(mode: String) {
+        userProfileManager.setAiEngineMode(mode)
+    }
+
+    fun setGoogleHydrogenApiKey(apiKey: String) {
+        userProfileManager.setGoogleHydrogenApiKey(apiKey)
     }
 
     fun selectAnalyticsMonth(monthKey: String?) {

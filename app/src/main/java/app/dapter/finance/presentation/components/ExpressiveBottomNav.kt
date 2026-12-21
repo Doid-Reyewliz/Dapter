@@ -165,7 +165,7 @@ fun ExpressiveBottomNav(
     onTabSelect: (NavTab) -> Unit,
     onActionClick: () -> Unit = {},
     onOpenAiChat: (() -> Unit)? = null,
-    aiMascot: AiMascotType = AiMascotType.DAP,
+    aiMascot: AiMascotType = AiMascotType.DAPY,
     isFilterMenuExpanded: Boolean = false,
     showNavLabels: Boolean = true,
     pagerProgress: (() -> Float)? = null,
@@ -430,9 +430,9 @@ fun ExpressiveBottomNav(
                                         .testTag("ai_chat_entry_button"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    DapAiMascot(
+                                    DapyAiMascot(
                                         size = 46.dp,
-                                        mood = DapMascotMood.HAPPY,
+                                        mood = DapyMascotMood.HAPPY,
                                         mascotType = aiMascot,
                                         showShadow = false,
                                         interactive = false,

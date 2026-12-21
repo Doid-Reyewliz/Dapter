@@ -23,6 +23,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -31,6 +33,8 @@ import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -81,18 +85,33 @@ object BackupManager {
         return cipher.doFinal(ciphertext)
     }
 
+    private fun gzipCompress(data: ByteArray): ByteArray {
+        val bos = ByteArrayOutputStream(data.size / 3 + 64)
+        GZIPOutputStream(bos).use { it.write(data) }
+        return bos.toByteArray()
+    }
+
+    private fun gzipDecompress(data: ByteArray): ByteArray {
+        return GZIPInputStream(ByteArrayInputStream(data)).use { it.readBytes() }
+    }
+
+    private fun isGzipBytes(data: ByteArray): Boolean =
+        data.size >= 2 && data[0] == 0x1f.toByte() && data[1] == 0x8b.toByte()
+
     fun createEncryptedPayload(rawJsonString: String, password: String): String {
         val salt = ByteArray(SALT_LENGTH_BYTES).also { SecureRandom().nextBytes(it) }
         val iv = ByteArray(IV_LENGTH_BYTES).also { SecureRandom().nextBytes(it) }
-        val ciphertext = encryptAesGcm(rawJsonString.toByteArray(StandardCharsets.UTF_8), password, salt, iv)
+        val compressedPlaintext = gzipCompress(rawJsonString.toByteArray(StandardCharsets.UTF_8))
+        val ciphertext = encryptAesGcm(compressedPlaintext, password, salt, iv)
 
         val payload = JSONObject()
         payload.put("version", 2)
         payload.put("encrypted", true)
+        payload.put("compression", "gzip")
         payload.put("salt", Base64Compat.encode(salt))
         payload.put("iv", Base64Compat.encode(iv))
         payload.put("ciphertext", Base64Compat.encode(ciphertext))
-        return payload.toString(2)
+        return payload.toString()
     }
 
     fun decryptPayload(encryptedJsonString: String, password: String): String {
@@ -101,7 +120,224 @@ object BackupManager {
         val iv = Base64Compat.decode(json.getString("iv"))
         val ciphertext = Base64Compat.decode(json.getString("ciphertext"))
         val decryptedBytes = decryptAesGcm(ciphertext, password, salt, iv)
-        return String(decryptedBytes, StandardCharsets.UTF_8)
+        val plainBytes = if (json.optString("compression").equals("gzip", ignoreCase = true) || isGzipBytes(decryptedBytes)) {
+            gzipDecompress(decryptedBytes)
+        } else {
+            decryptedBytes
+        }
+        return String(plainBytes, StandardCharsets.UTF_8)
+    }
+
+    /**
+     * Builds the compact (and GZIP + AES-GCM encrypted when [password] is provided) backup JSON
+     * payload in memory without writing a duplicate file into the public Downloads directory.
+     */
+    suspend fun buildBackupPayload(
+        context: Context,
+        database: FinDatabase,
+        profile: UserProfile,
+        password: String? = null
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        try {
+            val contentToWrite = serializeBackupContent(context, database, profile, password)
+            Result.success(contentToWrite.toByteArray(StandardCharsets.UTF_8))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun serializeBackupContent(
+        context: Context,
+        database: FinDatabase,
+        profile: UserProfile,
+        password: String?
+    ): String {
+        val root = JSONObject()
+        root.put("version", if (!password.isNullOrBlank()) 2 else 1)
+        root.put("appName", "Dapter")
+        root.put("createdAt", System.currentTimeMillis())
+
+        // 1. User profile
+        val userObj = JSONObject()
+        userObj.put("name", profile.name)
+        userObj.put("avatarPreset", profile.avatarPreset)
+        userObj.put("useDynamicColor", profile.useDynamicColor)
+        userObj.put("themeMode", profile.themeMode)
+
+        // Encode compressed avatar photo to Base64 if present
+        if (!profile.photoUri.isNullOrBlank()) {
+            try {
+                val uri = Uri.parse(profile.photoUri)
+                val photoStream = if (uri.scheme == "content") {
+                    context.contentResolver.openInputStream(uri)
+                } else {
+                    File(uri.path ?: profile.photoUri).inputStream()
+                }
+                photoStream?.use { stream ->
+                    val rawBytes = stream.readBytes()
+                    if (rawBytes.isNotEmpty()) {
+                        val compactBytes = UserProfileManager.compressAvatarBytes(rawBytes)
+                        val base64 = Base64.encodeToString(compactBytes, Base64.NO_WRAP)
+                        userObj.put("photoBase64", base64)
+                    }
+                }
+            } catch (e: Exception) {
+                // Ignore photo read failure and proceed with data
+            }
+        }
+        root.put("user", userObj)
+
+        // 2. Accounts
+        val accounts = database.accountDao().getAllAccountsSync()
+        val accountsArray = JSONArray()
+        for (acc in accounts) {
+            val obj = JSONObject()
+            obj.put("id", acc.id)
+            obj.put("name", acc.name)
+            obj.put("type", acc.type)
+            obj.put("bankBrand", acc.bankBrand)
+            obj.put("balance", acc.balance)
+            obj.put("currency", acc.currency)
+            obj.put("colorHex", acc.colorHex)
+            obj.put("lastFourDigits", acc.lastFourDigits ?: "")
+            obj.put("isArchived", acc.isArchived)
+            accountsArray.put(obj)
+        }
+        root.put("accounts", accountsArray)
+
+        // 3. Categories
+        val categories = database.categoryDao().getAllCategoriesSync()
+        val categoriesArray = JSONArray()
+        for (cat in categories) {
+            val obj = JSONObject()
+            obj.put("id", cat.id)
+            obj.put("name", cat.name)
+            obj.put("iconName", cat.iconName)
+            obj.put("colorHex", cat.colorHex)
+            obj.put("type", cat.type)
+            obj.put("keywords", cat.keywords)
+            categoriesArray.put(obj)
+        }
+        root.put("categories", categoriesArray)
+
+        // 4. Subcategories
+        val subcategories = database.subcategoryDao().getAllSubcategoriesSync()
+        val subcategoriesArray = JSONArray()
+        for (sub in subcategories) {
+            val obj = JSONObject()
+            obj.put("id", sub.id)
+            obj.put("categoryId", sub.categoryId)
+            obj.put("name", sub.name)
+            obj.put("iconName", sub.iconName)
+            obj.put("keywords", sub.keywords)
+            subcategoriesArray.put(obj)
+        }
+        root.put("subcategories", subcategoriesArray)
+
+        // 5. Transactions
+        val transactions = database.transactionDao().getAllTransactionsSync()
+        val transactionsArray = JSONArray()
+        for (tx in transactions) {
+            val obj = JSONObject()
+            obj.put("id", tx.id)
+            obj.put("accountId", tx.accountId)
+            if (tx.toAccountId != null) obj.put("toAccountId", tx.toAccountId)
+            obj.put("amount", tx.amount)
+            obj.put("currency", tx.currency)
+            obj.put("type", tx.type)
+            obj.put("categoryId", tx.categoryId)
+            if (tx.subcategoryId != null) obj.put("subcategoryId", tx.subcategoryId)
+            obj.put("merchant", tx.merchant)
+            obj.put("timestamp", tx.timestamp)
+            if (tx.note.isNotEmpty()) obj.put("note", tx.note)
+            if (tx.tagsString.isNotEmpty()) obj.put("tagsString", tx.tagsString)
+            obj.put("isAutoCaptured", tx.isAutoCaptured)
+            if (!tx.rawNotificationText.isNullOrEmpty()) obj.put("rawNotificationText", tx.rawNotificationText)
+            transactionsArray.put(obj)
+        }
+        root.put("transactions", transactionsArray)
+
+        // 6. Goals
+        val goals = database.goalDao().getAllGoalsSync()
+        val goalsArray = JSONArray()
+        for (g in goals) {
+            val obj = JSONObject()
+            obj.put("id", g.id)
+            obj.put("title", g.title)
+            obj.put("targetAmount", g.targetAmount)
+            obj.put("currentAmount", g.currentAmount)
+            obj.put("currency", g.currency)
+            if (g.deadlineMillis != null) obj.put("deadlineMillis", g.deadlineMillis)
+            obj.put("colorHex", g.colorHex)
+            obj.put("iconName", g.iconName)
+            obj.put("isCompleted", g.isCompleted)
+            goalsArray.put(obj)
+        }
+        root.put("goals", goalsArray)
+
+        // 7. Budgets
+        val budgets = database.budgetDao().getAllBudgetsSync()
+        val budgetsArray = JSONArray()
+        for (b in budgets) {
+            val obj = JSONObject()
+            obj.put("id", b.id)
+            obj.put("categoryId", b.categoryId)
+            obj.put("amountLimit", b.amountLimit)
+            obj.put("rolloverAmount", b.rolloverAmount)
+            obj.put("monthKey", b.monthKey)
+            budgetsArray.put(obj)
+        }
+        root.put("budgets", budgetsArray)
+
+        // 8. Debts
+        val debts = database.debtDao().getAllDebtsSync()
+        val debtsArray = JSONArray()
+        for (d in debts) {
+            val obj = JSONObject()
+            obj.put("id", d.id)
+            obj.put("counterpartyName", d.counterpartyName)
+            if (d.counterpartyPhone != null) obj.put("counterpartyPhone", d.counterpartyPhone)
+            obj.put("direction", d.direction)
+            obj.put("principalAmount", d.principalAmount)
+            obj.put("paidAmount", d.paidAmount)
+            obj.put("currency", d.currency)
+            obj.put("createdAt", d.createdAt)
+            if (d.dueDateMillis != null) obj.put("dueDateMillis", d.dueDateMillis)
+            if (d.note.isNotEmpty()) obj.put("note", d.note)
+            if (d.linkedAccountId != null) obj.put("linkedAccountId", d.linkedAccountId)
+            obj.put("isClosed", d.isClosed)
+            obj.put("reminderEnabled", d.reminderEnabled)
+            debtsArray.put(obj)
+        }
+        root.put("debts", debtsArray)
+
+        // 9. Custom Parser Rules
+        val customRules = database.customParserRuleDao().getAllRulesSync()
+        val rulesArray = JSONArray()
+        for (r in customRules) {
+            val obj = JSONObject()
+            obj.put("id", r.id)
+            obj.put("name", r.name)
+            obj.put("sourceFilter", r.sourceFilter)
+            obj.put("pattern", r.pattern)
+            obj.put("transactionType", r.transactionType)
+            if (r.targetAccountId != null) obj.put("targetAccountId", r.targetAccountId)
+            if (r.defaultCategoryId != null) obj.put("defaultCategoryId", r.defaultCategoryId)
+            obj.put("isEnabled", r.isEnabled)
+            obj.put("priority", r.priority)
+            obj.put("matchCount", r.matchCount)
+            obj.put("createdAt", r.createdAt)
+            rulesArray.put(obj)
+        }
+        root.put("custom_parser_rules", rulesArray)
+
+        // Compact JSON (no pretty-print whitespace) + GZIP before AES-GCM encryption (~75-85% smaller)
+        val jsonString = root.toString()
+        return if (!password.isNullOrBlank()) {
+            createEncryptedPayload(jsonString, password)
+        } else {
+            jsonString
+        }
     }
 
     suspend fun createBackup(
@@ -111,191 +347,8 @@ object BackupManager {
         password: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val root = JSONObject()
-            root.put("version", if (!password.isNullOrBlank()) 2 else 1)
-            root.put("appName", "Dapter")
-            root.put("createdAt", System.currentTimeMillis())
-
-            // 1. User profile
-            val userObj = JSONObject()
-            userObj.put("name", profile.name)
-            userObj.put("avatarPreset", profile.avatarPreset)
-            userObj.put("useDynamicColor", profile.useDynamicColor)
-            userObj.put("themeMode", profile.themeMode)
-
-            // Encode photo to Base64 if present
-            if (!profile.photoUri.isNullOrBlank()) {
-                try {
-                    val uri = Uri.parse(profile.photoUri)
-                    val photoStream = if (uri.scheme == "content") {
-                        context.contentResolver.openInputStream(uri)
-                    } else {
-                        File(uri.path ?: profile.photoUri).inputStream()
-                    }
-                    photoStream?.use { stream ->
-                        val bytes = stream.readBytes()
-                        if (bytes.isNotEmpty()) {
-                            val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                            userObj.put("photoBase64", base64)
-                        }
-                    }
-                } catch (e: Exception) {
-                    // Ignore photo read failure and proceed with data
-                }
-            }
-            root.put("user", userObj)
-
-            // 2. Accounts
-            val accounts = database.accountDao().getAllAccountsSync()
-            val accountsArray = JSONArray()
-            for (acc in accounts) {
-                val obj = JSONObject()
-                obj.put("id", acc.id)
-                obj.put("name", acc.name)
-                obj.put("type", acc.type)
-                obj.put("bankBrand", acc.bankBrand)
-                obj.put("balance", acc.balance)
-                obj.put("currency", acc.currency)
-                obj.put("colorHex", acc.colorHex)
-                obj.put("lastFourDigits", acc.lastFourDigits ?: "")
-                obj.put("isArchived", acc.isArchived)
-                accountsArray.put(obj)
-            }
-            root.put("accounts", accountsArray)
-
-            // 3. Categories
-            val categories = database.categoryDao().getAllCategoriesSync()
-            val categoriesArray = JSONArray()
-            for (cat in categories) {
-                val obj = JSONObject()
-                obj.put("id", cat.id)
-                obj.put("name", cat.name)
-                obj.put("iconName", cat.iconName)
-                obj.put("colorHex", cat.colorHex)
-                obj.put("type", cat.type)
-                obj.put("keywords", cat.keywords)
-                categoriesArray.put(obj)
-            }
-            root.put("categories", categoriesArray)
-
-            // 4. Subcategories
-            val subcategories = database.subcategoryDao().getAllSubcategoriesSync()
-            val subcategoriesArray = JSONArray()
-            for (sub in subcategories) {
-                val obj = JSONObject()
-                obj.put("id", sub.id)
-                obj.put("categoryId", sub.categoryId)
-                obj.put("name", sub.name)
-                obj.put("iconName", sub.iconName)
-                obj.put("keywords", sub.keywords)
-                subcategoriesArray.put(obj)
-            }
-            root.put("subcategories", subcategoriesArray)
-
-            // 5. Transactions
-            val transactions = database.transactionDao().getAllTransactionsSync()
-            val transactionsArray = JSONArray()
-            for (tx in transactions) {
-                val obj = JSONObject()
-                obj.put("id", tx.id)
-                obj.put("accountId", tx.accountId)
-                if (tx.toAccountId != null) obj.put("toAccountId", tx.toAccountId)
-                obj.put("amount", tx.amount)
-                obj.put("currency", tx.currency)
-                obj.put("type", tx.type)
-                obj.put("categoryId", tx.categoryId)
-                if (tx.subcategoryId != null) obj.put("subcategoryId", tx.subcategoryId)
-                obj.put("merchant", tx.merchant)
-                obj.put("timestamp", tx.timestamp)
-                obj.put("note", tx.note)
-                obj.put("tagsString", tx.tagsString)
-                obj.put("isAutoCaptured", tx.isAutoCaptured)
-                obj.put("rawNotificationText", tx.rawNotificationText ?: "")
-                transactionsArray.put(obj)
-            }
-            root.put("transactions", transactionsArray)
-
-            // 6. Goals
-            val goals = database.goalDao().getAllGoalsSync()
-            val goalsArray = JSONArray()
-            for (g in goals) {
-                val obj = JSONObject()
-                obj.put("id", g.id)
-                obj.put("title", g.title)
-                obj.put("targetAmount", g.targetAmount)
-                obj.put("currentAmount", g.currentAmount)
-                obj.put("currency", g.currency)
-                if (g.deadlineMillis != null) obj.put("deadlineMillis", g.deadlineMillis)
-                obj.put("colorHex", g.colorHex)
-                obj.put("iconName", g.iconName)
-                obj.put("isCompleted", g.isCompleted)
-                goalsArray.put(obj)
-            }
-            root.put("goals", goalsArray)
-
-            // 7. Budgets
-            val budgets = database.budgetDao().getAllBudgetsSync()
-            val budgetsArray = JSONArray()
-            for (b in budgets) {
-                val obj = JSONObject()
-                obj.put("id", b.id)
-                obj.put("categoryId", b.categoryId)
-                obj.put("amountLimit", b.amountLimit)
-                obj.put("rolloverAmount", b.rolloverAmount)
-                obj.put("monthKey", b.monthKey)
-                budgetsArray.put(obj)
-            }
-            root.put("budgets", budgetsArray)
-
-            // 8. Debts
-            val debts = database.debtDao().getAllDebtsSync()
-            val debtsArray = JSONArray()
-            for (d in debts) {
-                val obj = JSONObject()
-                obj.put("id", d.id)
-                obj.put("counterpartyName", d.counterpartyName)
-                if (d.counterpartyPhone != null) obj.put("counterpartyPhone", d.counterpartyPhone)
-                obj.put("direction", d.direction)
-                obj.put("principalAmount", d.principalAmount)
-                obj.put("paidAmount", d.paidAmount)
-                obj.put("currency", d.currency)
-                obj.put("createdAt", d.createdAt)
-                if (d.dueDateMillis != null) obj.put("dueDateMillis", d.dueDateMillis)
-                obj.put("note", d.note)
-                if (d.linkedAccountId != null) obj.put("linkedAccountId", d.linkedAccountId)
-                obj.put("isClosed", d.isClosed)
-                obj.put("reminderEnabled", d.reminderEnabled)
-                debtsArray.put(obj)
-            }
-            root.put("debts", debtsArray)
-
-            // 9. Custom Parser Rules
-            val customRules = database.customParserRuleDao().getAllRulesSync()
-            val rulesArray = JSONArray()
-            for (r in customRules) {
-                val obj = JSONObject()
-                obj.put("id", r.id)
-                obj.put("name", r.name)
-                obj.put("sourceFilter", r.sourceFilter)
-                obj.put("pattern", r.pattern)
-                obj.put("transactionType", r.transactionType)
-                if (r.targetAccountId != null) obj.put("targetAccountId", r.targetAccountId)
-                if (r.defaultCategoryId != null) obj.put("defaultCategoryId", r.defaultCategoryId)
-                obj.put("isEnabled", r.isEnabled)
-                obj.put("priority", r.priority)
-                obj.put("matchCount", r.matchCount)
-                obj.put("createdAt", r.createdAt)
-                rulesArray.put(obj)
-            }
-            root.put("custom_parser_rules", rulesArray)
-
-            val jsonString = root.toString(2)
-            val contentToWrite = if (!password.isNullOrBlank()) {
-                createEncryptedPayload(jsonString, password)
-            } else {
-                jsonString
-            }
-            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val contentToWrite = serializeBackupContent(context, database, profile, password)
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val fileName = if (!password.isNullOrBlank()) {
                 "Dapter_Backup_Encrypted_$timeStamp.json"
             } else {
@@ -347,7 +400,12 @@ object BackupManager {
         password: String? = null
     ): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
         try {
-            val fileContent = stream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            val rawInputBytes = stream.use { it.readBytes() }
+            val fileContent = if (isGzipBytes(rawInputBytes)) {
+                String(gzipDecompress(rawInputBytes), StandardCharsets.UTF_8)
+            } else {
+                String(rawInputBytes, StandardCharsets.UTF_8)
+            }
             val rawRoot = JSONObject(fileContent)
 
             val isEncrypted = rawRoot.optBoolean("encrypted", false)
