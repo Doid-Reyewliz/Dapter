@@ -87,8 +87,14 @@ class EncryptedBackupWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as? DapterApp ?: return@withContext Result.failure()
+        val config = loadConfig(app)
+        if (!config.enabled && !inputData.getBoolean(KEY_FORCE_RUN, false)) {
+            Log.d(TAG, "Auto-backup disabled by user settings, skipping")
+            return@withContext Result.success()
+        }
         val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val targetFolderUriStr = prefs.getString(KEY_BACKUP_FOLDER_URI, null)
+        val targetFolderUriStr = config.folderUri
+        val maxCopiesToKeep = config.maxCopies.coerceIn(1, 30)
         val backupPassword = AutoBackupKeyManager.getOrCreateSecret(app)
 
         try {
@@ -136,18 +142,18 @@ class EncryptedBackupWorker(
                     }
                 }
 
-                // Rotate to keep only the last MAX_COPIES
+                // Rotate to keep only the last maxCopiesToKeep
                 val backupFiles = pickedDir.listFiles()
                     .filter { it.name?.startsWith("Dapter_AutoBackup_") == true && it.name?.endsWith(".json") == true }
                     .sortedByDescending { it.name ?: "" }
 
-                if (backupFiles.size > MAX_COPIES) {
-                    for (oldFile in backupFiles.drop(MAX_COPIES)) {
+                if (backupFiles.size > maxCopiesToKeep) {
+                    for (oldFile in backupFiles.drop(maxCopiesToKeep)) {
                         oldFile.delete()
                         Log.d(TAG, "Rotated old SAF backup copy: ${oldFile.name}")
                     }
                 }
-                Log.d(TAG, "Auto backup completed to SAF: $fileName, total copies: ${minOf(backupFiles.size, MAX_COPIES)}")
+                Log.d(TAG, "Auto backup completed to SAF: $fileName, total copies: ${minOf(backupFiles.size, maxCopiesToKeep)}")
             } else {
                 // Default local auto-backup directory inside noBackupFilesDir (excluded from Android Auto Backup)
                 val baseDir = File(app.noBackupFilesDir, "auto_backups")
@@ -170,13 +176,13 @@ class EncryptedBackupWorker(
                     ?.sortedByDescending { it.name }
                     .orEmpty()
 
-                if (localBackups.size > MAX_COPIES) {
-                    for (oldFile in localBackups.drop(MAX_COPIES)) {
+                if (localBackups.size > maxCopiesToKeep) {
+                    for (oldFile in localBackups.drop(maxCopiesToKeep)) {
                         oldFile.delete()
                         Log.d(TAG, "Rotated old local backup copy: ${oldFile.name}")
                     }
                 }
-                Log.d(TAG, "Auto backup completed locally: ${localCopy.absolutePath}, size=${bytes.size}B, copies=${minOf(localBackups.size, MAX_COPIES)}")
+                Log.d(TAG, "Auto backup completed locally: ${localCopy.absolutePath}, size=${bytes.size}B, copies=${minOf(localBackups.size, maxCopiesToKeep)}")
             }
 
             prefs.edit().putLong(KEY_LAST_BACKUP_TIMESTAMP, System.currentTimeMillis()).apply()
@@ -187,6 +193,15 @@ class EncryptedBackupWorker(
         }
     }
 
+    data class AutoBackupConfig(
+        val enabled: Boolean = true,
+        val intervalHours: Long = 24L,
+        val maxCopies: Int = MAX_COPIES,
+        val requireCharging: Boolean = false,
+        val folderUri: String? = null,
+        val lastBackupTimestamp: Long = 0L,
+    )
+
     companion object {
         const val TAG = "EncryptedBackupWorker"
         const val WORK_NAME = "dapter_daily_encrypted_auto_backup"
@@ -194,24 +209,77 @@ class EncryptedBackupWorker(
         const val KEY_BACKUP_FOLDER_URI = "saf_backup_folder_uri"
         const val KEY_BACKUP_PASSWORD = "saf_backup_password"
         const val KEY_LAST_BACKUP_TIMESTAMP = "last_auto_backup_timestamp"
+        const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+        const val KEY_INTERVAL_HOURS = "auto_backup_interval_hours"
+        const val KEY_MAX_COPIES = "auto_backup_max_copies"
+        const val KEY_REQUIRE_CHARGING = "auto_backup_require_charging"
+        const val KEY_FORCE_RUN = "force_run_now"
         const val MAX_COPIES = 5
 
-        fun schedulePeriodicWork(context: Context) {
+        fun loadConfig(context: Context): AutoBackupConfig {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return AutoBackupConfig(
+                enabled = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, true),
+                intervalHours = prefs.getLong(KEY_INTERVAL_HOURS, 24L).coerceIn(12L, 720L),
+                maxCopies = prefs.getInt(KEY_MAX_COPIES, MAX_COPIES).coerceIn(1, 30),
+                requireCharging = prefs.getBoolean(KEY_REQUIRE_CHARGING, false),
+                folderUri = prefs.getString(KEY_BACKUP_FOLDER_URI, null)?.takeIf { it.isNotBlank() },
+                lastBackupTimestamp = prefs.getLong(KEY_LAST_BACKUP_TIMESTAMP, 0L),
+            )
+        }
+
+        fun saveConfig(context: Context, config: AutoBackupConfig) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().apply {
+                putBoolean(KEY_AUTO_BACKUP_ENABLED, config.enabled)
+                putLong(KEY_INTERVAL_HOURS, config.intervalHours.coerceIn(12L, 720L))
+                putInt(KEY_MAX_COPIES, config.maxCopies.coerceIn(1, 30))
+                putBoolean(KEY_REQUIRE_CHARGING, config.requireCharging)
+                if (config.folderUri.isNullOrBlank()) {
+                    remove(KEY_BACKUP_FOLDER_URI)
+                } else {
+                    putString(KEY_BACKUP_FOLDER_URI, config.folderUri)
+                }
+            }.apply()
+            schedulePeriodicWork(context, replaceExisting = true)
+        }
+
+        fun runBackupNow(context: Context) {
+            val request = androidx.work.OneTimeWorkRequestBuilder<EncryptedBackupWorker>()
+                .setInputData(androidx.work.workDataOf(KEY_FORCE_RUN to true))
+                .build()
+            WorkManager.getInstance(context.applicationContext).enqueue(request)
+            Log.d(TAG, "Enqueued immediate one-time EncryptedBackupWorker")
+        }
+
+        fun schedulePeriodicWork(context: Context, replaceExisting: Boolean = false) {
+            val config = loadConfig(context)
+            val wm = WorkManager.getInstance(context.applicationContext)
+            if (!config.enabled) {
+                wm.cancelUniqueWork(WORK_NAME)
+                Log.d(TAG, "Cancelled periodic EncryptedBackupWorker (disabled)")
+                return
+            }
+
             val constraints = Constraints.Builder()
                 .setRequiresBatteryNotLow(true)
                 .setRequiresStorageNotLow(true)
+                .setRequiresCharging(config.requireCharging)
                 .build()
 
-            val request = PeriodicWorkRequestBuilder<EncryptedBackupWorker>(24, TimeUnit.HOURS)
+            val request = PeriodicWorkRequestBuilder<EncryptedBackupWorker>(
+                config.intervalHours.coerceAtLeast(12L),
+                TimeUnit.HOURS
+            )
                 .setConstraints(constraints)
                 .build()
 
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            wm.enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                if (replaceExisting) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
                 request
             )
-            Log.d(TAG, "Scheduled daily EncryptedBackupWorker ($WORK_NAME)")
+            Log.d(TAG, "Scheduled EncryptedBackupWorker ($WORK_NAME, every ${config.intervalHours}h, keep=${config.maxCopies}, charging=${config.requireCharging})")
         }
     }
 }

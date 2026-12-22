@@ -215,6 +215,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         authManager.onAppBackgrounded()
+        app.dapter.finance.presentation.widget.DapyMascotGlanceWidget.updateAllWidgets(applicationContext)
     }
 
     override fun onUserInteraction() {
@@ -860,7 +861,8 @@ private fun SecondaryScreensOverlay(
                         onToggleNavLabels = { viewModel.setShowNavLabels(it) },
                         onSetAiMascot = { viewModel.setAiMascot(it) },
                         onSetAiEngineMode = { viewModel.setAiEngineMode(it) },
-                        onSetGoogleHydrogenApiKey = { viewModel.setGoogleHydrogenApiKey(it) }
+                        onSetGoogleHydrogenApiKey = { viewModel.setGoogleHydrogenApiKey(it) },
+                        onSetDeveloperMcpEnabled = { viewModel.setDeveloperMcpEnabled(it) }
                     )
 
                     NavTab.BANKS -> BankIntegrationScreen(
@@ -1016,6 +1018,7 @@ private fun SecondaryScreensOverlay(
                         viewModel = chatViewModel,
                         onBack = { viewModel.selectTab(previousTab) },
                         mascotType = AiMascotType.fromKey(state.userProfile.aiMascot),
+                        userName = state.userProfile.name,
                         aiEngineMode = state.userProfile.aiEngineMode,
                         hasHydrogenApiKey = state.userProfile.googleHydrogenApiKey.isNotBlank(),
                         onOpenSettings = { viewModel.selectTab(NavTab.SETTINGS) },

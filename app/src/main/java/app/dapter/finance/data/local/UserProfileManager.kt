@@ -42,7 +42,8 @@ data class UserProfile(
     val showNavLabels: Boolean = true,
     val aiMascot: String = "dapy", // "dapy", "octo", "capy"
     val aiEngineMode: String = "LOCAL", // "LOCAL", "CLOUD_HYDROGEN"
-    val googleHydrogenApiKey: String = ""
+    val googleHydrogenApiKey: String = "",
+    val enableDeveloperMcp: Boolean = false
 )
 
 class UserProfileManager(
@@ -95,7 +96,8 @@ class UserProfileManager(
                         showNavLabels = prefs.getBoolean("show_nav_labels", true),
                         aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
                         aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
-                        googleHydrogenApiKey = prefs.getString("google_hydrogen_api_key", "") ?: ""
+                        googleHydrogenApiKey = prefs.getString("google_hydrogen_api_key", "") ?: "",
+                        enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false)
                     )
                     _profileFlow.value = roomProfile
 
@@ -155,7 +157,8 @@ class UserProfileManager(
             showNavLabels = prefs.getBoolean("show_nav_labels", true),
             aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
             aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
-            googleHydrogenApiKey = prefs.getString("google_hydrogen_api_key", "") ?: ""
+            googleHydrogenApiKey = prefs.getString("google_hydrogen_api_key", "") ?: "",
+            enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false)
         )
     }
 
@@ -494,6 +497,12 @@ class UserProfileManager(
         val cleaned = apiKey.trim()
         prefs.edit().putString("google_hydrogen_api_key", cleaned).apply()
         val updated = _profileFlow.value.copy(googleHydrogenApiKey = cleaned)
+        _profileFlow.value = updated
+    }
+
+    fun setDeveloperMcpEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("enable_developer_mcp", enabled).apply()
+        val updated = _profileFlow.value.copy(enableDeveloperMcp = enabled)
         _profileFlow.value = updated
     }
 

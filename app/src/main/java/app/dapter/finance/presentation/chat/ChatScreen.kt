@@ -1,6 +1,7 @@
 package app.dapter.finance.presentation.chat
 
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -20,17 +21,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -83,6 +88,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,8 +97,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -196,6 +219,7 @@ fun ChatScreen(
     mascotType: AiMascotType = AiMascotType.DAPY,
     aiEngineMode: String = "LOCAL",
     hasHydrogenApiKey: Boolean = false,
+    userName: String = "",
     onOpenSettings: () -> Unit = {},
     onOpenTransactions: (String?) -> Unit = {},
 ) {
@@ -256,6 +280,7 @@ fun ChatScreen(
         mascotType = mascotType,
         aiEngineMode = aiEngineMode,
         hasHydrogenApiKey = hasHydrogenApiKey,
+        userName = userName,
         onOpenSettings = onOpenSettings,
         localModelState = localModelState,
         onDownloadModel = { profile -> viewModel.downloadLocalModel(profile) },
@@ -296,6 +321,7 @@ fun ChatScreenContent(
     mascotType: AiMascotType = AiMascotType.DAPY,
     aiEngineMode: String = "LOCAL",
     hasHydrogenApiKey: Boolean = false,
+    userName: String = "",
     onOpenSettings: () -> Unit = {},
     localModelState: LocalModelState = LocalModelState.Installed("local", "", 0L, null),
     onDownloadModel: (LocalAiModelProfile) -> Unit = {},
@@ -365,6 +391,17 @@ fun ChatScreenContent(
         (if (showGeneratingIndicator) 1 else 0)
 
     val lastMessageLength = messages.lastOrNull()?.text?.length ?: 0
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val isDark = isDapterDarkTheme()
+    val feedLayer = rememberGraphicsLayer()
+    var screenHeightPx by remember { mutableIntStateOf(0) }
+    var topOverlayHeightPx by remember { mutableIntStateOf(0) }
+    var bottomOverlayHeightPx by remember { mutableIntStateOf(0) }
+    var bottomOverlayTopYPx by remember { mutableFloatStateOf(0f) }
+    val scrollTickProvider = remember(listState) {
+        { listState.firstVisibleItemIndex * 100_000 + listState.firstVisibleItemScrollOffset }
+    }
 
     LaunchedEffect(messages.size, lastMessageLength, effectivePendingReviews.size, effectivePendingReviews.firstOrNull()?.id, showGeneratingIndicator) {
         if (totalFeedItems > 0 && (messages.isNotEmpty() || effectivePendingReviews.isNotEmpty() || showGeneratingIndicator)) {
@@ -376,8 +413,15 @@ fun ChatScreenContent(
         }
     }
 
+    LaunchedEffect(imeBottomPx) {
+        if (imeBottomPx > 0 && totalFeedItems > 0 && (messages.isNotEmpty() || effectivePendingReviews.isNotEmpty())) {
+            listState.scrollToItem(totalFeedItems - 1)
+        }
+    }
+
     val chatTheme = rememberAiMascotChatTheme(mascotType)
     val isNewChat = messages.isEmpty() && effectivePendingReviews.isEmpty() && !isGenerating
+    val isCloudHydrogenMode = aiEngineMode.equals("CLOUD_HYDROGEN", ignoreCase = true)
     val dapyMood = when {
         effectivePendingReviews.isNotEmpty() -> DapyMascotMood.MAKING_CHANGES
         hasActiveStreamingText -> DapyMascotMood.SPEAKING
@@ -386,106 +430,151 @@ fun ChatScreenContent(
         else -> DapyMascotMood.IDLE
     }
 
+    val topOverlayHeightDp = if (topOverlayHeightPx > 0) {
+        with(density) { topOverlayHeightPx.toDp() }
+    } else if (isNewChat) {
+        214.dp
+    } else {
+        134.dp
+    }
+    val bottomOverlayHeightDp = if (bottomOverlayHeightPx > 0) {
+        with(density) { bottomOverlayHeightPx.toDp() }
+    } else {
+        92.dp
+    }
+
+    val surfaceBg = MaterialTheme.colorScheme.background
+    val supportsBackdropBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val topGlassTintBrush = remember(surfaceBg, isDark, supportsBackdropBlur) {
+        val peakAlpha = when {
+            !supportsBackdropBlur -> 0.86f
+            isDark -> 0.56f
+            else -> 0.64f
+        }
+        val midAlpha = when {
+            !supportsBackdropBlur -> 0.66f
+            isDark -> 0.42f
+            else -> 0.48f
+        }
+        val edgeAlpha = when {
+            !supportsBackdropBlur -> 0.24f
+            isDark -> 0.16f
+            else -> 0.20f
+        }
+        Brush.verticalGradient(
+            0.0f to surfaceBg.copy(alpha = peakAlpha),
+            0.64f to surfaceBg.copy(alpha = midAlpha),
+            0.90f to surfaceBg.copy(alpha = edgeAlpha),
+            1.0f to Color.Transparent,
+        )
+    }
+    val topGlassMaskBrush = remember {
+        Brush.verticalGradient(
+            0.0f to Color.Black,
+            0.74f to Color.Black,
+            0.92f to Color.Black.copy(alpha = 0.45f),
+            1.0f to Color.Transparent,
+        )
+    }
+    val bottomGlassTintBrush = remember(surfaceBg, isDark, supportsBackdropBlur) {
+        val topAlpha = when {
+            !supportsBackdropBlur -> 0.28f
+            isDark -> 0.22f
+            else -> 0.26f
+        }
+        val midAlpha = when {
+            !supportsBackdropBlur -> 0.74f
+            isDark -> 0.50f
+            else -> 0.58f
+        }
+        val baseAlpha = when {
+            !supportsBackdropBlur -> 0.92f
+            isDark -> 0.68f
+            else -> 0.76f
+        }
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.20f to surfaceBg.copy(alpha = topAlpha),
+            0.52f to surfaceBg.copy(alpha = midAlpha),
+            1.0f to surfaceBg.copy(alpha = baseAlpha),
+        )
+    }
+    val bottomGlassMaskBrush = remember {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.12f to Color.Black.copy(alpha = 0.55f),
+            0.28f to Color.Black,
+            1.0f to Color.Black,
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(surfaceBg)
+            .onSizeChanged { screenHeightPx = it.height }
             .testTag(ChatScreenTags.SCREEN),
     ) {
-        // Subtle adaptive ambient wash behind the mascot matching the selected companion
+        // Recorded backdrop layer: full-bleed background, ambient wash, and scrolling feed
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 340.dp)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            chatTheme.ambientGlow,
-                            Color.Transparent,
+                .fillMaxSize()
+                .drawWithContent {
+                    if (size.width > 0f && size.height > 0f) {
+                        feedLayer.record {
+                            this@drawWithContent.drawContent()
+                        }
+                        drawLayer(feedLayer)
+                    } else {
+                        drawContent()
+                    }
+                }
+                .background(surfaceBg),
+        ) {
+            // Subtle adaptive ambient wash behind the mascot matching the selected companion
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 340.dp)
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                chatTheme.ambientGlow,
+                                Color.Transparent,
+                            ),
                         ),
                     ),
-                ),
-        )
-
-        Column(
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            DapyChatHeaderStage(
-                isNewChat = isNewChat,
-                mascotType = mascotType,
-                mascotMood = dapyMood,
-                onResetChat = {
-                    tactile.onClick()
-                    onUserInteraction()
-                    onResetChat()
-                },
-                onBack = {
-                    tactile.onClick()
-                    onBack()
-                },
             )
 
-            val isCloudHydrogenMode = aiEngineMode.equals("CLOUD_HYDROGEN", ignoreCase = true)
-            val showPinnedModelBanner = !isCloudHydrogenMode && (
-                localModelState is LocalModelState.Downloading ||
-                    (isNewChat && localModelState !is LocalModelState.Installed)
-                )
-            AnimatedVisibility(
-                visible = showPinnedModelBanner,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                OnDemandAiModelBanner(
-                    state = localModelState,
-                    language = strings.language,
-                    onDownloadModel = onDownloadModel,
-                    onCancelDownload = onCancelModelDownload,
-                    onImportModelClick = onImportModelClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-
-            AnimatedVisibility(
-                visible = isCloudHydrogenMode && !hasHydrogenApiKey,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                HydrogenApiKeyPromptBanner(
-                    language = strings.language,
-                    onOpenSettings = onOpenSettings,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-
-            val displayedError = lastError ?: voiceError
-            AnimatedVisibility(
-                visible = displayedError != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                ChatErrorBanner(
-                    errorText = displayedError.orEmpty().ifBlank { strings.aiEngineErrorFallback },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-
+            // Full-bleed conversation layer scrolling smoothly behind frosted glass header & input bar
             if (isNewChat) {
                 val persona = remember(mascotType) {
                     AiMascotPersona.fromKey(mascotType.name.lowercase())
                 }
+                val greetingHeadline = persona.greetingHeadline(strings.language, userName)
                 val greetingSubtitle = persona.greetingSubtitle(strings.language)
                 Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 12.dp)
+                        .fillMaxSize()
+                        .padding(
+                            top = topOverlayHeightDp,
+                            bottom = bottomOverlayHeightDp,
+                            start = 24.dp,
+                            end = 24.dp,
+                        )
+                        .padding(vertical = 8.dp)
                         .testTag(ChatScreenTags.QUICK_PROMPTS),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    Text(
+                        text = greetingHeadline,
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = greetingSubtitle,
                         style = MaterialTheme.typography.titleMediumEmphasized,
@@ -548,14 +637,18 @@ fun ChatScreenContent(
                     }
                 }
             } else {
-                // Continue Chat: Asymmetric semi-transparent conversational bubbles beneath shrunk mascot
+                // Continue Chat: Full-bleed feed gliding behind frosted glass header & composer
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .testTag(ChatScreenTags.MESSAGE_LIST),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = (topOverlayHeightDp - 8.dp).coerceAtLeast(16.dp),
+                        bottom = bottomOverlayHeightDp + 8.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     if (!isCloudHydrogenMode && localModelState !is LocalModelState.Installed && localModelState !is LocalModelState.Downloading) {
@@ -625,12 +718,126 @@ fun ChatScreenContent(
 
                     if (showGeneratingIndicator) {
                         item(key = "generating_indicator") {
-                            GeneratingIndicatorBubble(isCloud = false, chatTheme = chatTheme)
+                            GeneratingIndicatorBubble(isCloud = isCloudHydrogenMode, chatTheme = chatTheme)
                         }
                     }
                 }
             }
+        }
 
+        // Frosted glass top header overlay (live GPU blur of messages gliding beneath Dapy)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .onSizeChanged { topOverlayHeightPx = it.height },
+        ) {
+            FrostedGlassBackdrop(
+                sourceLayer = feedLayer,
+                sourceOffsetYPx = 0f,
+                scrollTickProvider = scrollTickProvider,
+                tintBrush = topGlassTintBrush,
+                maskBrush = topGlassMaskBrush,
+                isTopEdge = true,
+                isDark = isDark,
+                modifier = Modifier.matchParentSize(),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp),
+            ) {
+                DapyChatHeaderStage(
+                    isNewChat = isNewChat,
+                    mascotType = mascotType,
+                    mascotMood = dapyMood,
+                    onResetChat = {
+                        tactile.onClick()
+                        onUserInteraction()
+                        onResetChat()
+                    },
+                    onBack = {
+                        tactile.onClick()
+                        onBack()
+                    },
+                )
+
+                val showPinnedModelBanner = !isCloudHydrogenMode && (
+                    localModelState is LocalModelState.Downloading ||
+                        (isNewChat && localModelState !is LocalModelState.Installed)
+                    )
+                AnimatedVisibility(
+                    visible = showPinnedModelBanner,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    OnDemandAiModelBanner(
+                        state = localModelState,
+                        language = strings.language,
+                        onDownloadModel = onDownloadModel,
+                        onCancelDownload = onCancelModelDownload,
+                        onImportModelClick = onImportModelClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = isCloudHydrogenMode && !hasHydrogenApiKey,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    HydrogenApiKeyPromptBanner(
+                        language = strings.language,
+                        onOpenSettings = onOpenSettings,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+
+                val displayedError = lastError ?: voiceError
+                AnimatedVisibility(
+                    visible = displayedError != null,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    ChatErrorBanner(
+                        errorText = displayedError.orEmpty().ifBlank { strings.aiEngineErrorFallback },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
+        // Frosted glass bottom composer overlay anchored above nav bar / IME with live GPU blur
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.ime)
+                .onGloballyPositioned { coords ->
+                    val topY = coords.positionInParent().y
+                    bottomOverlayTopYPx = topY
+                    val totalFromBottom = if (screenHeightPx > 0) {
+                        (screenHeightPx - topY.toInt()).coerceAtLeast(coords.size.height)
+                    } else {
+                        coords.size.height
+                    }
+                    bottomOverlayHeightPx = totalFromBottom
+                },
+        ) {
+            FrostedGlassBackdrop(
+                sourceLayer = feedLayer,
+                sourceOffsetYPx = bottomOverlayTopYPx,
+                scrollTickProvider = scrollTickProvider,
+                tintBrush = bottomGlassTintBrush,
+                maskBrush = bottomGlassMaskBrush,
+                isTopEdge = false,
+                isDark = isDark,
+                modifier = Modifier.matchParentSize(),
+            )
             ChatBottomComposer(
                 inputText = inputText,
                 isGenerating = isGenerating,
@@ -660,6 +867,83 @@ fun ChatScreenContent(
 }
 
 @Composable
+private fun FrostedGlassBackdrop(
+    sourceLayer: GraphicsLayer,
+    sourceOffsetYPx: Float,
+    scrollTickProvider: () -> Int,
+    tintBrush: Brush,
+    maskBrush: Brush,
+    isTopEdge: Boolean,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val sheenBrush = remember(isTopEdge, isDark) {
+        val peak = if (isDark) 0.08f else 0.34f
+        val mid = if (isDark) 0.03f else 0.14f
+        if (isTopEdge) {
+            Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = peak),
+                0.55f to Color.White.copy(alpha = mid),
+                1.0f to Color.Transparent,
+            )
+        } else {
+            Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.30f to Color.White.copy(alpha = mid),
+                1.0f to Color.White.copy(alpha = peak),
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = maskBrush,
+                    blendMode = BlendMode.DstIn,
+                )
+            },
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        val radiusPx = 24.dp.toPx()
+                        renderEffect = BlurEffect(
+                            radiusX = radiusPx,
+                            radiusY = radiusPx,
+                            edgeTreatment = TileMode.Clamp,
+                        )
+                    }
+                    .drawBehind {
+                        // Read scroll tick strictly in draw phase so blur tracks scroll at 120fps without recomposition
+                        @Suppress("UNUSED_VARIABLE")
+                        val scrollSync = scrollTickProvider()
+                        if (sourceLayer.size.width > 0 && sourceLayer.size.height > 0) {
+                            translate(top = -sourceOffsetYPx) {
+                                drawLayer(sourceLayer)
+                            }
+                        }
+                    },
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(brush = tintBrush)
+                .background(brush = sheenBrush),
+        )
+    }
+}
+
+@Composable
 private fun DapyChatHeaderStage(
     isNewChat: Boolean,
     mascotType: AiMascotType,
@@ -679,6 +963,13 @@ private fun DapyChatHeaderStage(
         label = "mascotHeroTopPadding",
     )
 
+    val isDark = isDapterDarkTheme()
+    val frostButtonBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.56f else 0.66f)
+    val frostButtonBorder = BorderStroke(
+        width = 0.75.dp,
+        color = Color.White.copy(alpha = if (isDark) 0.14f else 0.58f),
+    )
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -687,7 +978,8 @@ private fun DapyChatHeaderStage(
         Surface(
             onClick = onBack,
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = frostButtonBg,
+            border = frostButtonBorder,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .size(48.dp)
@@ -723,7 +1015,8 @@ private fun DapyChatHeaderStage(
         Surface(
             onClick = onResetChat,
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = frostButtonBg,
+            border = frostButtonBorder,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .size(48.dp)
@@ -1380,14 +1673,15 @@ private fun ChatBottomComposer(
     onSend: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val isDark = isDapterDarkTheme()
     val canSend = inputText.isNotBlank() && !isGenerating
+    val frostRimColor = Color.White.copy(alpha = if (isDark) 0.14f else 0.58f)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1396,7 +1690,7 @@ private fun ChatBottomComposer(
             targetValue = if (isListeningVoice) {
                 MaterialTheme.colorScheme.errorContainer
             } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.56f else 0.66f)
             },
             label = "micBg",
         )
@@ -1414,6 +1708,7 @@ private fun ChatBottomComposer(
             shape = CircleShape,
             color = micBg,
             contentColor = micFg,
+            border = BorderStroke(0.75.dp, frostRimColor),
             modifier = Modifier
                 .size(48.dp)
                 .expressiveBounce()
@@ -1454,12 +1749,18 @@ private fun ChatBottomComposer(
                 )
             },
             maxLines = 4,
-            shape = CircleShape,
+            shape = RoundedCornerShape(28.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = chatTheme.inputBg,
-                unfocusedContainerColor = chatTheme.inputBg,
+                focusedContainerColor = chatTheme.inputBg.copy(alpha = if (isDark) 0.68f else 0.74f),
+                unfocusedContainerColor = chatTheme.inputBg.copy(alpha = if (isDark) 0.52f else 0.60f),
                 focusedBorderColor = if (isListeningVoice) MaterialTheme.colorScheme.error else chatTheme.inputFocusedBorder,
-                unfocusedBorderColor = if (isListeningVoice) MaterialTheme.colorScheme.error else chatTheme.inputBorder,
+                unfocusedBorderColor = if (isListeningVoice) {
+                    MaterialTheme.colorScheme.error
+                } else if (chatTheme.inputBorder == Color.Transparent) {
+                    frostRimColor
+                } else {
+                    chatTheme.inputBorder
+                },
             ),
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
