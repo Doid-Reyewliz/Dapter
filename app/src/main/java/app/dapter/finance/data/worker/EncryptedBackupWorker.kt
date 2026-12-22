@@ -16,31 +16,46 @@ import java.util.concurrent.TimeUnit
 import app.dapter.finance.DapterApp
 import app.dapter.finance.core.domain.deduplication.TransactionDeduplicator
 import app.dapter.finance.data.local.FinDatabase
+import app.dapter.finance.data.security.KeyStoreSecretCipher
 import app.dapter.finance.domain.backup.BackupManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.nio.charset.StandardCharsets
-import java.security.KeyStore
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import javax.crypto.KeyGenerator
 
 object AutoBackupKeyManager {
-    private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
     private const val KEYSTORE_ALIAS = "dapter_auto_backup_key"
     private const val PREFS_KEY_DYNAMIC_SECRET = "auto_backup_dynamic_secret"
 
+    fun saveUserPassword(context: Context, password: String?) {
+        val prefs = context.applicationContext.getSharedPreferences(EncryptedBackupWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        KeyStoreSecretCipher.writeSecret(
+            prefs = prefs,
+            prefKey = EncryptedBackupWorker.KEY_BACKUP_PASSWORD,
+            alias = KEYSTORE_ALIAS,
+            plaintext = password?.trim()
+        )
+    }
+
     fun getOrCreateSecret(context: Context): String {
-        val prefs = context.getSharedPreferences(EncryptedBackupWorker.PREFS_NAME, Context.MODE_PRIVATE)
-        val userConfigured = prefs.getString(EncryptedBackupWorker.KEY_BACKUP_PASSWORD, null)
+        val prefs = context.applicationContext.getSharedPreferences(EncryptedBackupWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        val userConfigured = KeyStoreSecretCipher.readOrMigrateSecret(
+            prefs = prefs,
+            prefKey = EncryptedBackupWorker.KEY_BACKUP_PASSWORD,
+            alias = KEYSTORE_ALIAS
+        )
         if (!userConfigured.isNullOrBlank()) {
             return userConfigured
         }
 
-        val cachedSecret = prefs.getString(PREFS_KEY_DYNAMIC_SECRET, null)
+        val cachedSecret = KeyStoreSecretCipher.readOrMigrateSecret(
+            prefs = prefs,
+            prefKey = PREFS_KEY_DYNAMIC_SECRET,
+            alias = KEYSTORE_ALIAS
+        )
         if (!cachedSecret.isNullOrBlank()) {
             return cachedSecret
         }
@@ -50,32 +65,12 @@ object AutoBackupKeyManager {
         SecureRandom().nextBytes(secretBytes)
         val generatedSecret = secretBytes.joinToString("") { "%02x".format(it) }
 
-        // Manage KeyStore entry if AndroidKeyStore provider is available
-        try {
-            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
-            keyStore.load(null)
-            if (!keyStore.containsAlias(KEYSTORE_ALIAS)) {
-                val keyGenerator = KeyGenerator.getInstance(
-                    KeyProperties.KEY_ALGORITHM_AES,
-                    KEYSTORE_PROVIDER
-                )
-                val keyGenParameterSpec = KeyGenParameterSpec.Builder(
-                    KEYSTORE_ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
-                keyGenerator.init(keyGenParameterSpec)
-                keyGenerator.generateKey()
-            }
-        } catch (e: Exception) {
-            // AndroidKeyStore unavailable in JVM/Robolectric test environments - safe fallback
-            Log.w("EncryptedBackupWorker", "AndroidKeyStore unavailable, falling back to local secure storage: ${e.message}")
-        }
-
-        prefs.edit().putString(PREFS_KEY_DYNAMIC_SECRET, generatedSecret).apply()
+        KeyStoreSecretCipher.writeSecret(
+            prefs = prefs,
+            prefKey = PREFS_KEY_DYNAMIC_SECRET,
+            alias = KEYSTORE_ALIAS,
+            plaintext = generatedSecret
+        )
         return generatedSecret
     }
 }
@@ -129,7 +124,7 @@ class EncryptedBackupWorker(
                 val folderUri = Uri.parse(targetFolderUriStr)
                 val pickedDir = DocumentFile.fromTreeUri(app, folderUri)
                 if (pickedDir == null || !pickedDir.canWrite()) {
-                    Log.e(TAG, "Cannot write to target SAF backup folder: $targetFolderUriStr")
+                    Log.e(TAG, "Cannot write to configured SAF backup folder (permission revoked or missing)")
                     return@withContext Result.failure()
                 }
 

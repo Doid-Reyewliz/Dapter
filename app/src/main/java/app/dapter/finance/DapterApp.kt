@@ -63,30 +63,17 @@ class DapterApp : Application(), ImageLoaderFactory {
         // Create notification channels for banking integration & foreground service
         NotificationHelper.createNotificationChannels(this)
 
-        // Initialize 24/7 background monitoring service if enabled in preferences
-        val prefs = getSharedPreferences("dapter_bank_sync", MODE_PRIVATE)
-        val isServiceEnabled = if (prefs.contains("foreground_service_enabled")) {
-            prefs.getBoolean("foreground_service_enabled", true)
-        } else {
-            val legacyPrefs = getSharedPreferences("finflow_bank_sync", MODE_PRIVATE)
-            val migrated = legacyPrefs.getBoolean("foreground_service_enabled", true)
-            prefs.edit().putBoolean("foreground_service_enabled", migrated).apply()
-            // Remove legacy pre-rebrand SharedPreferences file once migrated
+        // Offload heavy cold-start initialization (FGS check, PDFBox assets, WorkManager, avatar compaction) off the main thread
+        applicationScope.launch(Dispatchers.IO) {
             try {
+                // Clean up legacy pre-rebrand SharedPreferences once migrated by FinFlowForegroundService
+                if (FinFlowForegroundService.isEnabled(this@DapterApp)) {
+                    FinFlowForegroundService.start(this@DapterApp)
+                }
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
                     deleteSharedPreferences("finflow_bank_sync")
-                } else {
-                    legacyPrefs.edit().clear().apply()
                 }
             } catch (_: Throwable) {}
-            migrated
-        }
-        if (isServiceEnabled) {
-            FinFlowForegroundService.start(this)
-        }
-
-        // Offload heavy cold-start initialization (PDFBox assets, WorkManager, avatar compaction) off the main thread
-        applicationScope.launch(Dispatchers.IO) {
             try {
                 userProfileManager.compactExistingAvatarIfNeeded()
             } catch (_: Throwable) {}

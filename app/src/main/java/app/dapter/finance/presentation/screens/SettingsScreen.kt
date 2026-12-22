@@ -235,6 +235,7 @@ fun SettingsScreen(
     var isPinSet by remember { mutableStateOf(authManager.isPinSet()) }
     var isBioEnabled by remember { mutableStateOf(authManager.isBiometricEnabled) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var showRemovePinVerifyDialog by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1559,9 +1560,8 @@ fun SettingsScreen(
                                     if (checked && !isPinSet) {
                                         showPinDialog = true
                                     } else if (!checked) {
-                                        authManager.clearPin()
-                                        isPinSet = false
-                                        isBioEnabled = false
+                                        // Require current PIN or biometric verification before disabling app lock
+                                        showRemovePinVerifyDialog = true
                                     } else {
                                         authManager.setBiometricEnabled(true)
                                         isBioEnabled = true
@@ -1576,9 +1576,7 @@ fun SettingsScreen(
                             OutlinedButton(
                                 onClick = {
                                     tactile.onDelete()
-                                    authManager.clearPin()
-                                    isPinSet = false
-                                    isBioEnabled = false
+                                    showRemovePinVerifyDialog = true
                                 },
                                 shapes = ButtonDefaults.shapes(),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -2253,7 +2251,11 @@ fun SettingsScreen(
                     .padding(24.dp)
             ) {
                 Text(
-                    text = if (isPinSet) "Change PIN Code" else "Set 4-Digit PIN Code",
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> if (isPinSet) "PIN-кодты өзгерту" else "4 таңбалы PIN-код орнату"
+                        AppLanguage.RUSSIAN -> if (isPinSet) "Изменить PIN-код" else "Установить 4-значный PIN-код"
+                        AppLanguage.ENGLISH -> if (isPinSet) "Change PIN Code" else "Set 4-Digit PIN Code"
+                    },
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -2266,7 +2268,15 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = pinInput,
                         onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) pinInput = it },
-                        label = { Text("4 digits") },
+                        label = {
+                            Text(
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "4 сан"
+                                    AppLanguage.RUSSIAN -> "4 цифры"
+                                    AppLanguage.ENGLISH -> "4 digits"
+                                }
+                            )
+                        },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -2306,6 +2316,134 @@ fun SettingsScreen(
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Text(strings.btnSave)
+                    }
+                }
+            }
+        }
+    }
+
+    // Re-authentication Dialog before disabling / clearing PIN
+    if (showRemovePinVerifyDialog) {
+        var verifyPinInput by remember { mutableStateOf("") }
+        var verifyError by remember { mutableStateOf<String?>(null) }
+        val verifyScope = rememberCoroutineScope()
+        ExpressiveDialog(onDismissRequest = { showRemovePinVerifyDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "PIN-кодты растау"
+                        AppLanguage.RUSSIAN -> "Подтвердите текущий PIN"
+                        AppLanguage.ENGLISH -> "Confirm Current PIN"
+                    },
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Қорғанысты өшіру үшін ағымдағы PIN-кодты енгізіңіз"
+                        AppLanguage.RUSSIAN -> "Введите текущий PIN-код, чтобы отключить защиту приложения"
+                        AppLanguage.ENGLISH -> "Enter your current PIN to disable app lock"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = verifyPinInput,
+                    onValueChange = {
+                        if (it.length <= 4 && it.all { ch -> ch.isDigit() }) {
+                            verifyPinInput = it
+                            verifyError = null
+                        }
+                    },
+                    label = {
+                        Text(
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Ағымдағы PIN (4 сан)"
+                                AppLanguage.RUSSIAN -> "Текущий PIN (4 цифры)"
+                                AppLanguage.ENGLISH -> "Current PIN (4 digits)"
+                            }
+                        )
+                    },
+                    isError = verifyError != null,
+                    supportingText = verifyError?.let { err -> { Text(err) } },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            showRemovePinVerifyDialog = false
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnCancel)
+                    }
+                    Button(
+                        onClick = {
+                            if (verifyPinInput.length == 4) {
+                                verifyScope.launch {
+                                    val valid = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        authManager.verifyPinOnly(verifyPinInput)
+                                    }
+                                    if (valid) {
+                                        tactile.onDelete()
+                                        authManager.clearPin()
+                                        isPinSet = false
+                                        isBioEnabled = false
+                                        showRemovePinVerifyDialog = false
+                                    } else {
+                                        tactile.onDelete()
+                                        val lockSec = ((authManager.getRemainingLockoutMs() + 999L) / 1000L).toInt()
+                                        verifyError = if (lockSec > 0) {
+                                            when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Тым көп қате. $lockSec сек күтіңіз"
+                                                AppLanguage.RUSSIAN -> "Слишком много попыток. Подождите $lockSec сек"
+                                                AppLanguage.ENGLISH -> "Too many attempts. Wait ${lockSec}s"
+                                            }
+                                        } else {
+                                            when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Қате PIN-код"
+                                                AppLanguage.RUSSIAN -> "Неверный PIN-код"
+                                                AppLanguage.ENGLISH -> "Incorrect PIN"
+                                            }
+                                        }
+                                        verifyPinInput = ""
+                                    }
+                                }
+                            }
+                        },
+                        enabled = verifyPinInput.length == 4,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Өшіру"
+                                AppLanguage.RUSSIAN -> "Удалить"
+                                AppLanguage.ENGLISH -> "Remove"
+                            }
+                        )
                     }
                 }
             }
@@ -2852,7 +2990,11 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "Delete All Data?",
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Барлық деректерді жою керек пе?"
+                        AppLanguage.RUSSIAN -> "Удалить все данные?"
+                        AppLanguage.ENGLISH -> "Delete All Data?"
+                    },
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -2863,7 +3005,11 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = "This will permanently delete all your accounts, transactions, budgets, and recurring rules. Because Dapter is 100% offline, this action cannot be undone.",
+                        text = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Барлық шоттар, операциялар, бюджеттер және қайталанатын төлемдер біржола жойылады. Бұл әрекетті кері қайтару мүмкін емес."
+                            AppLanguage.RUSSIAN -> "Все счета, операции, бюджеты и регулярные правила будут удалены безвозвратно. Это действие нельзя отменить."
+                            AppLanguage.ENGLISH -> "This will permanently delete all your accounts, transactions, budgets, and recurring rules. This action cannot be undone."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2883,7 +3029,7 @@ fun SettingsScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Text("Cancel")
+                        Text(strings.btnCancel)
                     }
                     Button(
                         onClick = {
@@ -2900,7 +3046,13 @@ fun SettingsScreen(
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .testTag("confirm_delete_all_data_btn")
                     ) {
-                        Text("Delete Everything")
+                        Text(
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Барлығын жою"
+                                AppLanguage.RUSSIAN -> "Удалить всё"
+                                AppLanguage.ENGLISH -> "Delete Everything"
+                            }
+                        )
                     }
                 }
             }

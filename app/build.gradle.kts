@@ -46,10 +46,12 @@ android {
       }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      signingConfig = if (file(keystorePath).exists()) {
-        signingConfigs.getByName("release")
-      } else {
-        signingConfigs.getByName("debugConfig")
+      val hasReleaseCreds = file(keystorePath).exists() &&
+        !System.getenv("STORE_PASSWORD").isNullOrBlank() &&
+        !System.getenv("KEY_PASSWORD").isNullOrBlank()
+      // Never silently sign release builds with the public debug.keystore
+      if (hasReleaseCreds) {
+        signingConfig = signingConfigs.getByName("release")
       }
     }
     debug { signingConfig = signingConfigs.getByName("debugConfig") }

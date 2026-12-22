@@ -1,8 +1,11 @@
 package app.dapter.finance.presentation.settings
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -424,11 +427,18 @@ fun McpBridgeSettingsSection(
                                     append(server.adbForwardCommand)
                                     val c = ticket?.takeIf { !it.isConsumed }?.code
                                     if (c != null) {
-                                        append("\n# Pair: curl -X POST http://${server.bindAddress}/pair -d '{\"code\":\"$c\",\"clientName\":\"Desktop\"}'")
+                                        append("\n# Pair: curl -X POST -H 'Content-Type: application/json' http://${server.bindAddress}/pair -d '{\"code\":\"$c\",\"clientName\":\"Desktop\"}'")
                                     }
                                     append("\n# MCP: http://${server.bindAddress}/mcp")
                                 }
-                                cm?.setPrimaryClip(ClipData.newPlainText("Dapter MCP", snippet))
+                                val clip = ClipData.newPlainText("Dapter MCP", snippet).apply {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        description.extras = PersistableBundle().apply {
+                                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                        }
+                                    }
+                                }
+                                cm?.setPrimaryClip(clip)
                                 copiedFeedback = when (language) {
                                     AppLanguage.KAZAKH -> "Пәрмен көшірілді"
                                     AppLanguage.RUSSIAN -> "Команда подключения скопирована"

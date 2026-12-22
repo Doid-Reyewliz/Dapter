@@ -105,6 +105,23 @@ fun MatchResult.getGroupValueOrNull(groupName: String): String? {
 object CustomRuleEngine {
 
     const val BLOCK_RULE_MARKER = "[BLOCK]"
+    private const val MAX_CUSTOM_PATTERN_LENGTH = 500
+    private const val MAX_RULE_TEXT_LENGTH = 2_048
+
+    // Detects classic catastrophic-backtracking constructs such as (.+)+, (.*)*, (\w+)+, (a+){2,}
+    private val NESTED_QUANTIFIER_REGEX = Regex("""\([^()]*[+*][^()]*\)[+*?]|\([^()]*[+*][^()]*\)\{\d+,""")
+
+    /**
+     * Guards against ReDoS (catastrophic backtracking) from user-entered or backup-imported
+     * custom regex patterns before compilation.
+     */
+    fun isSafeCustomRegex(pattern: String): Boolean {
+        if (pattern.isBlank() || pattern.length > MAX_CUSTOM_PATTERN_LENGTH) return false
+        if (NESTED_QUANTIFIER_REGEX.containsMatchIn(pattern)) return false
+        val wildcardCount = Regex("""\.\*|\.\+""").findAll(pattern).count()
+        if (wildcardCount > 6) return false
+        return true
+    }
 
     private val cachedActiveRules = CopyOnWriteArrayList<CustomParserRuleEntity>()
 
@@ -659,14 +676,16 @@ object CustomRuleEngine {
         if (cleanPattern.isBlank()) return RuleEvaluationOutcome.NoMatch
 
         if (action == RuleAction.BLOCK) {
+            val boundedText = text.take(MAX_RULE_TEXT_LENGTH)
             val matchedBlock = if (cleanPattern.startsWith("(?<")) {
+                if (!isSafeCustomRegex(cleanPattern)) return RuleEvaluationOutcome.NoMatch
                 try {
-                    Regex(cleanPattern, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).containsMatchIn(text)
+                    Regex(cleanPattern, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).containsMatchIn(boundedText)
                 } catch (_: Exception) {
                     false
                 }
             } else {
-                MessageTemplate.fromPattern(cleanPattern).match(text) != null
+                MessageTemplate.fromPattern(cleanPattern).match(boundedText) != null
             }
             return if (matchedBlock) {
                 RuleEvaluationOutcome.Blocked(rule = rule, rawText = text)
@@ -700,15 +719,18 @@ object CustomRuleEngine {
 
         val regex = try {
             if (rule.isRegexMode) {
+                if (!isSafeCustomRegex(cleanPattern)) return RuleEvaluationOutcome.NoMatch
                 Regex(cleanPattern, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
             } else {
+                if (cleanPattern.length > MAX_CUSTOM_PATTERN_LENGTH) return RuleEvaluationOutcome.NoMatch
                 compilePlaceholderToRegex(cleanPattern)
             }
         } catch (_: Exception) {
             return RuleEvaluationOutcome.NoMatch
         }
 
-        val match = regex.find(text) ?: return RuleEvaluationOutcome.NoMatch
+        val boundedText = text.take(MAX_RULE_TEXT_LENGTH)
+        val match = regex.find(boundedText) ?: return RuleEvaluationOutcome.NoMatch
         val amountRaw = match.getGroupValueOrNull("amount") ?: match.groupValues.getOrNull(1)
         val amount = parseAmount(amountRaw) ?: return RuleEvaluationOutcome.NoMatch
 

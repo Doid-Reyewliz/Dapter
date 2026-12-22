@@ -614,27 +614,40 @@ abstract class FinDatabase : RoomDatabase() {
                     }
                 }
 
-                // 2. Repair cashback transactions that were incorrectly recorded as EXPENSE
+                // 2. Repair explicit cashback credits that were incorrectly recorded as EXPENSE.
+                // Never match generic "бонус" (which appears on legitimate card spends like "Halyk Bonus"
+                // or "Оплата бонусами"), and never flip transactions whose raw text indicates a purchase/spend.
                 val raw = tx.rawNotificationText ?: ""
                 val note = tx.note
-                val isCashback = raw.contains("кешбэк", ignoreCase = true) ||
+                val hasExplicitCashbackKeyword = raw.contains("кешбэк", ignoreCase = true) ||
                         raw.contains("кэшбэк", ignoreCase = true) ||
                         raw.contains("cashback", ignoreCase = true) ||
-                        raw.contains("бонус", ignoreCase = true) ||
                         note.contains("кешбэк", ignoreCase = true) ||
                         note.contains("кэшбэк", ignoreCase = true) ||
                         tx.merchant.contains("кешбэк", ignoreCase = true) ||
                         tx.merchant.contains("кэшбэк", ignoreCase = true)
+                val looksLikeSpend = raw.contains("покупка", ignoreCase = true) ||
+                        raw.contains("оплата", ignoreCase = true) ||
+                        raw.contains("списание", ignoreCase = true) ||
+                        raw.contains("списано", ignoreCase = true) ||
+                        raw.contains("перевод", ignoreCase = true) ||
+                        raw.contains("снятие", ignoreCase = true)
+                val isCashback = hasExplicitCashbackKeyword && !looksLikeSpend
 
                 if (isCashback && tx.type == TransactionType.EXPENSE.name) {
                     updatedType = TransactionType.INCOME.name
                     if (incomeCat != null) {
                         updatedCategoryId = incomeCat.id
                     }
-                    // Refund account balance (+2 * amount, since previously it was deducted instead of added)
-                    accountDao.updateBalance(tx.accountId, 2 * tx.amount)
+                    // Only adjust balance if raw push did not already calibrate account balance
+                    val hasCalibratedBalance = raw.contains("доступно", ignoreCase = true) ||
+                            raw.contains("баланс", ignoreCase = true) ||
+                            raw.contains("остаток", ignoreCase = true)
+                    if (!hasCalibratedBalance) {
+                        accountDao.updateBalance(tx.accountId, 2 * tx.amount)
+                    }
                     modified = true
-                    Log.d("FinDatabase", "Repaired cashback tx id=${tx.id} from EXPENSE to INCOME, refunded balance +${2 * tx.amount}")
+                    Log.d("FinDatabase", "Repaired cashback tx id=${tx.id} from EXPENSE to INCOME (calibrated=$hasCalibratedBalance)")
                 }
 
                 if (modified) {

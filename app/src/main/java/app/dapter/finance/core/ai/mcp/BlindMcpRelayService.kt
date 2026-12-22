@@ -228,19 +228,6 @@ class BlindMcpRelayService(
             )
         }
 
-        val resolvedTtl = if (ttlMinutes != null) {
-            RelaySessionTtl.fromMinutes(ttlMinutes) ?: return@synchronized PairingResult(
-                isValid = false,
-                failureReason = PairingFailureReason.UNSUPPORTED_TTL,
-                remainingAttempts = (MAX_PAIRING_ATTEMPTS - failedAttempts).coerceAtLeast(0),
-                message = "Поддерживается только TTL 15, 30 или 60 минут.",
-            )
-        } else {
-            val ticketTtl = _currentPairingTicket.value?.ttlMinutes
-            if (ticketTtl != null) RelaySessionTtl.fromMinutes(ticketTtl) ?: _selectedTtl.value
-            else _selectedTtl.value
-        }
-
         val ticket = _currentPairingTicket.value
             ?: return@synchronized PairingResult(
                 isValid = false,
@@ -248,6 +235,20 @@ class BlindMcpRelayService(
                 remainingAttempts = 0,
                 message = "Активный код сопряжения не сгенерирован.",
             )
+
+        val ticketTtl = RelaySessionTtl.fromMinutes(ticket.ttlMinutes) ?: _selectedTtl.value
+        val resolvedTtl = if (ttlMinutes != null) {
+            val requestedTtl = RelaySessionTtl.fromMinutes(ttlMinutes) ?: return@synchronized PairingResult(
+                isValid = false,
+                failureReason = PairingFailureReason.UNSUPPORTED_TTL,
+                remainingAttempts = (MAX_PAIRING_ATTEMPTS - failedAttempts).coerceAtLeast(0),
+                message = "Поддерживается только TTL 15, 30 или 60 минут.",
+            )
+            // Never allow the connecting client to escalate TTL beyond the user-authorized ticket TTL
+            if (requestedTtl.minutes <= ticketTtl.minutes) requestedTtl else ticketTtl
+        } else {
+            ticketTtl
+        }
 
         if (ticket.isConsumed) {
             return@synchronized PairingResult(
@@ -515,10 +516,16 @@ class BlindMcpRelayService(
         private const val DEFAULT_CLIENT_NAME: String = "Local MCP Client"
 
         private val LOOPBACK_HOSTS: Set<String> = setOf("127.0.0.1", "localhost", "::1", "[::1]")
+        private val IPV4_LOOPBACK_REGEX: Regex = Regex("^127\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
 
         fun isLoopbackHost(host: String): Boolean {
             val normalized = host.trim().lowercase()
-            return normalized in LOOPBACK_HOSTS || normalized.startsWith("127.")
+            if (normalized in LOOPBACK_HOSTS) return true
+            val match = IPV4_LOOPBACK_REGEX.matchEntire(normalized) ?: return false
+            return (1..3).all { idx ->
+                val octet = match.groupValues[idx].toIntOrNull()
+                octet != null && octet in 0..255
+            }
         }
     }
 }

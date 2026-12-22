@@ -13,7 +13,9 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.URI
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.Semaphore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -44,8 +47,10 @@ class LocalMcpLoopbackServer(
     private val uiStateHolder: MainUiStateHolder,
     private val port: Int = BlindMcpRelayService.DEFAULT_LOOPBACK_PORT,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val isAppLockedProvider: () -> Boolean = { false },
 ) {
     private val serverLock = Any()
+    private val clientPermits = Semaphore(MAX_CONCURRENT_CLIENTS)
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -150,8 +155,20 @@ class LocalMcpLoopbackServer(
                 if (!socket.isClosed) Log.w(TAG, "Accept error: ${e.message}")
                 continue
             }
+            if (!clientPermits.tryAcquire()) {
+                runCatching {
+                    client.use { sock ->
+                        writeHttpJson(sock, 503, JSONObject().put("error", "Too many concurrent connections"))
+                    }
+                }
+                continue
+            }
             scope.launch(Dispatchers.IO) {
-                handleClient(client)
+                try {
+                    handleClient(client)
+                } finally {
+                    clientPermits.release()
+                }
             }
         }
     }
@@ -166,34 +183,62 @@ class LocalMcpLoopbackServer(
                     return
                 }
 
-                val request = readHttpRequest(sock) ?: return
-                val hostHeader = request.headers["host"]?.substringBefore(':')?.trim()
-                    ?: BlindMcpRelayService.LOCAL_LOOPBACK_HOST
-                if (!BlindMcpRelayService.isLoopbackHost(hostHeader)) {
-                    writeHttpJson(sock, 403, JSONObject().put("error", "Non-loopback Host forbidden"))
+                val request = try {
+                    readHttpRequest(sock) ?: return
+                } catch (_: HeaderTooLargeException) {
+                    writeHttpJson(sock, 431, JSONObject().put("error", "Request header fields too large"))
                     return
+                }
+                val rawHostHeader = request.headers["host"]?.trim().orEmpty()
+                val hostHeader = extractHostWithoutPort(rawHostHeader)
+                if (hostHeader.isEmpty() || !BlindMcpRelayService.isLoopbackHost(hostHeader)) {
+                    writeHttpJson(sock, 403, JSONObject().put("error", "Non-loopback or missing Host forbidden"))
+                    return
+                }
+
+                // Block browser cross-origin CSRF / DNS rebinding attempts
+                val originHeader = request.headers["origin"]?.trim()
+                if (!originHeader.isNullOrEmpty()) {
+                    val originHost = runCatching { URI(originHeader).host.orEmpty() }.getOrDefault("")
+                    if (originHost.isEmpty() || !BlindMcpRelayService.isLoopbackHost(originHost)) {
+                        writeHttpJson(sock, 403, JSONObject().put("error", "Cross-origin requests forbidden"))
+                        return
+                    }
                 }
 
                 when {
                     request.method == "GET" && request.path == "/health" -> {
-                        val tile = relayService.refreshStatus()
+                        val locked = isAppLockedProvider()
                         writeHttpJson(
                             sock,
                             200,
                             JSONObject()
-                                .put("status", "ok")
-                                .put("relayStatus", tile.status.name)
-                                .put("loopbackOnly", true)
-                                .put("ttlMinutes", tile.ttlMinutes)
-                                .put("remainingMinutes", tile.remainingMinutes),
+                                .put("status", if (locked) "locked" else "ok")
+                                .put("loopbackOnly", true),
                         )
                     }
 
                     request.method == "POST" && request.path == "/pair" -> {
+                        if (isAppLockedProvider()) {
+                            writeHttpJson(sock, 423, JSONObject().put("error", "App is locked"))
+                            return
+                        }
+                        if (!isJsonContentType(request.headers["content-type"])) {
+                            writeHttpJson(sock, 415, JSONObject().put("error", "Content-Type must be application/json"))
+                            return
+                        }
                         handlePairRequest(sock, request.body)
                     }
 
                     request.method == "POST" && request.path == "/mcp" -> {
+                        if (isAppLockedProvider()) {
+                            writeHttpJson(sock, 423, JSONObject().put("error", "App is locked"))
+                            return
+                        }
+                        if (!isJsonContentType(request.headers["content-type"])) {
+                            writeHttpJson(sock, 415, JSONObject().put("error", "Content-Type must be application/json"))
+                            return
+                        }
                         handleMcpJsonRpc(sock, request, hostHeader)
                     }
 
@@ -219,11 +264,11 @@ class LocalMcpLoopbackServer(
         }
         val code = json.optString("code", "").trim()
         val clientName = json.optString("clientName", "Local MCP Client").trim()
-        val ttlArg = if (json.has("ttlMinutes")) json.optInt("ttlMinutes", -1).takeIf { it > 0 } else null
 
+        // Always enforce the user-authorized ticket TTL (never allow client-side TTL override)
         val result = relayService.validatePairingCode(
             code = code,
-            ttlMinutes = ttlArg,
+            ttlMinutes = null,
             clientName = clientName,
         )
         if (!result.isValid || result.session == null) {
@@ -291,7 +336,7 @@ class LocalMcpLoopbackServer(
         val id = rpc.opt("id")
         val method = rpc.optString("method", "")
         val params = rpc.optJSONObject("params") ?: JSONObject()
-        _servedRequests.value = _servedRequests.value + 1
+        _servedRequests.update { it + 1 }
 
         if (method == "notifications/initialized") {
             writeHttpNoContent(sock)
@@ -537,6 +582,23 @@ class LocalMcpLoopbackServer(
             .put("id", id ?: JSONObject.NULL)
             .put("error", JSONObject().put("code", code).put("message", message))
 
+    private class HeaderTooLargeException : IOException("HTTP headers exceeded limit")
+
+    private fun extractHostWithoutPort(rawHost: String): String {
+        if (rawHost.isEmpty()) return ""
+        return if (rawHost.startsWith("[")) {
+            val endBracket = rawHost.indexOf(']')
+            if (endBracket > 0) rawHost.substring(0, endBracket + 1) else ""
+        } else {
+            rawHost.substringBefore(':').trim()
+        }
+    }
+
+    private fun isJsonContentType(contentType: String?): Boolean {
+        val mediaType = contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        return mediaType == "application/json" || mediaType.endsWith("+json")
+    }
+
     private data class HttpRequest(
         val method: String,
         val path: String,
@@ -558,6 +620,9 @@ class LocalMcpLoopbackServer(
                 else -> 0
             }
             if (matched == 4) break
+        }
+        if (matched != 4) {
+            throw HeaderTooLargeException()
         }
         val headerText = headerBytes.toString(StandardCharsets.UTF_8.name())
         val lines = headerText.split("\r\n").filter { it.isNotEmpty() }
@@ -600,6 +665,10 @@ class LocalMcpLoopbackServer(
             401 -> "Unauthorized"
             403 -> "Forbidden"
             404 -> "Not Found"
+            415 -> "Unsupported Media Type"
+            423 -> "Locked"
+            431 -> "Request Header Fields Too Large"
+            503 -> "Service Unavailable"
             else -> "Internal Server Error"
         }
         val headers = buildString {
@@ -627,5 +696,6 @@ class LocalMcpLoopbackServer(
         private const val CLIENT_READ_TIMEOUT_MS = 10_000
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_BODY_BYTES = 256 * 1024
+        private const val MAX_CONCURRENT_CLIENTS = 8
     }
 }

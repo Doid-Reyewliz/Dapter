@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.data.local.UserProfile
+import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.presentation.viewmodel.NavTab
 import app.dapter.finance.ui.theme.CircleAvatarShape
@@ -33,6 +34,7 @@ import coil.request.ImageRequest
 data class AiChatHeaderAction(
     val activeTab: NavTab,
     val visible: Boolean,
+    val mascotType: AiMascotType = AiMascotType.DAPY,
     val onOpenAiChat: () -> Unit
 )
 
@@ -75,6 +77,7 @@ fun AiChatHeaderButton(
             DapyAiMascot(
                 size = size * 0.80f,
                 mood = DapyMascotMood.IDLE,
+                mascotType = action.mascotType,
                 showShadow = false,
                 interactive = false,
                 contentDescription = strings.aiChatTitle,
@@ -98,9 +101,16 @@ fun ProfileAvatarButton(
     testTag: String = "transactions_top_profile_avatar"
 ) {
     val tactile = rememberTactileFeedback()
+    val strings = LocalAppStrings.current
     val avatarBg = MaterialTheme.colorScheme.primaryContainer
     val avatarTextColor = MaterialTheme.colorScheme.onPrimaryContainer
-    val avatarDescription = userProfile.name.ifBlank { "Profile" }
+    val avatarDescription = userProfile.name.ifBlank {
+        when (strings.language) {
+            AppLanguage.KAZAKH -> "Профиль"
+            AppLanguage.RUSSIAN -> "Профиль"
+            AppLanguage.ENGLISH -> "Profile"
+        }
+    }
 
     Box(
         modifier = modifier
