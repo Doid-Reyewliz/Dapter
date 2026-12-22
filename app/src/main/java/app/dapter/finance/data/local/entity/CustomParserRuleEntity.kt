@@ -2,9 +2,13 @@ package app.dapter.finance.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.Ignore
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "custom_parser_rules")
+@Entity(
+    tableName = "custom_parser_rules",
+    indices = [Index(value = ["isEnabled", "priority"])]
+)
 data class CustomParserRuleEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,

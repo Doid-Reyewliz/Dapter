@@ -55,7 +55,7 @@ import app.dapter.finance.data.notification.BankNotificationExtractor
         CustomParserRuleEntity::class,
         ChatMessageEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -231,10 +231,31 @@ abstract class FinDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_timestamp` ON `transactions` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_accountId` ON `transactions` (`accountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_categoryId` ON `transactions` (`categoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_subcategoryId` ON `transactions` (`subcategoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_splitParentId` ON `transactions` (`splitParentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_budgets_monthKey` ON `budgets` (`monthKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_budgets_categoryId` ON `budgets` (`categoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recurring_rules_isAutoRecord_nextDueDate` ON `recurring_rules` (`isAutoRecord`, `nextDueDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recurring_rules_accountId` ON `recurring_rules` (`accountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_impulse_cooldowns_status` ON `impulse_cooldowns` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_parser_rules_isEnabled_priority` ON `custom_parser_rules` (`isEnabled`, `priority`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_messages_timestampMillis` ON `chat_messages` (`timestampMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_p2p_rules_contactPattern` ON `p2p_rules` (`contactPattern`)")
+            }
+        }
+
         fun getCurrentInstance(): FinDatabase? = INSTANCE
 
         fun getInstance(context: Context): FinDatabase {
-            return INSTANCE ?: getDatabase(context, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO))
+            return INSTANCE ?: getDatabase(
+                context,
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+            )
         }
 
         suspend fun restoreDefaultData() {
@@ -248,7 +269,14 @@ abstract class FinDatabase : RoomDatabase() {
                     FinDatabase::class.java,
                     "finoffline.db"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                    .addMigrations(
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
+                    )
                     .build()
                 INSTANCE = instance
                 scope.launch(Dispatchers.IO) {
@@ -842,15 +870,16 @@ abstract class FinDatabase : RoomDatabase() {
             val recurringDao = database.recurringRuleDao()
             val userSettingsDao = database.userSettingsDao()
 
-            subcategoryDao.insertSubcategories(DEFAULT_SUBCATEGORIES)
-
-            // 0. Default User Settings in Room for 100% offline persistence
+            // 0. Default User Settings in Room
             if (userSettingsDao.getUserSettings() == null) {
                 userSettingsDao.insertOrUpdateSettings(UserSettingsEntity())
             }
 
-            // 1. Initial Categories
+            // 1. Initial Categories (must be inserted BEFORE Subcategories due to ForeignKey)
             categoryDao.insertCategories(DEFAULT_CATEGORIES)
+
+            // 1b. Initial Subcategories referencing parent Categories
+            subcategoryDao.insertSubcategories(DEFAULT_SUBCATEGORIES)
 
             // 2. Initial Kazakhstan Bank Accounts
             val accKaspi = AccountEntity(

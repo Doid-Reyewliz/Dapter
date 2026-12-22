@@ -451,6 +451,9 @@ fun CategoriesScreen(
         }
 
         // 3. Categories Grid (max 3 columns; outer Column applies 32.dp total horizontal padding)
+        val subcategoriesByCategory = remember(state.subcategories) {
+            state.subcategories.groupBy { it.categoryId }
+        }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val columns = when {
                 maxWidth >= 800.dp -> 3
@@ -468,7 +471,7 @@ fun CategoriesScreen(
                 items(filteredCategories, key = { it.id }) { cat ->
                     val txCount = txCountMap[cat.id] ?: 0
                     val txAmount = txAmountMap[cat.id] ?: 0.0
-                    val catSubs = state.subcategories.filter { it.categoryId == cat.id }
+                    val catSubs = subcategoriesByCategory[cat.id].orEmpty()
 
                     CategoryCardItem(
                         category = cat,

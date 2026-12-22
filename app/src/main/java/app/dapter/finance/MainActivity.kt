@@ -71,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.snapshotFlow
 import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.AppStrings
@@ -168,8 +169,8 @@ class MainActivity : FragmentActivity() {
         handleShortcutIntent(intent)
 
         setContent {
-            val themeConfig by viewModel.themeConfigState.collectAsState()
-            val isLocked by authManager.isLocked.collectAsState()
+            val themeConfig by viewModel.themeConfigState.collectAsStateWithLifecycle()
+            val isLocked by authManager.isLocked.collectAsStateWithLifecycle()
             val isDark = when (themeConfig.themeMode) {
                 "DARK" -> true
                 "LIGHT" -> false
@@ -646,7 +647,7 @@ fun MainAppContent(
 
 @Composable
 private fun DashboardTabHost(viewModel: MainViewModel) {
-    val state by viewModel.dashboardTabState.collectAsState()
+    val state by viewModel.dashboardTabState.collectAsStateWithLifecycle()
     DashboardScreen(
         state = state,
         onAccountSelect = viewModel::selectAccount,
@@ -671,7 +672,7 @@ private fun DashboardTabHost(viewModel: MainViewModel) {
 
 @Composable
 private fun TransactionsTabHost(viewModel: MainViewModel) {
-    val state by viewModel.transactionsTabState.collectAsState()
+    val state by viewModel.transactionsTabState.collectAsStateWithLifecycle()
     val onGroupTransactions = remember(viewModel) {
         { parentId: Long, childIds: List<Long> -> viewModel.groupTransactions(parentId, childIds) }
     }
@@ -711,6 +712,8 @@ private fun TransactionsTabHost(viewModel: MainViewModel) {
         onOnlyThisOneCategoryMove = viewModel::onlyThisOneCategoryMove,
         onUndoLearnedCategoryMove = viewModel::undoLearnedCategoryMove,
         onDismissLearnedCategoryMove = viewModel::dismissLearnedCategoryMove,
+        onConfirmInternalTransfer = viewModel::confirmInternalTransfer,
+        onDismissInternalTransfer = viewModel::dismissInternalTransfer,
         onProfileAvatarClick = viewModel::openSettings
     )
 }
@@ -720,7 +723,7 @@ private fun AnalyticsTabHost(
     viewModel: MainViewModel,
     isDark: Boolean
 ) {
-    val state by viewModel.analyticsTabState.collectAsState()
+    val state by viewModel.analyticsTabState.collectAsStateWithLifecycle()
     val latestIsDark by rememberUpdatedState(isDark)
     val onToggleDarkMode = remember(viewModel) {
         { viewModel.toggleDarkMode(latestIsDark) }

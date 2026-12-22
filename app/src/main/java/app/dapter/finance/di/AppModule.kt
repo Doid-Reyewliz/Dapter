@@ -60,7 +60,9 @@ val appModule = module {
             p2pRuleDao = get(),
             impulseCooldownDao = get(),
             debtDao = get(),
-            customParserRuleDao = get()
+            customParserRuleDao = get(),
+            database = get(),
+            chatMessageDao = get()
         )
     }
 
