@@ -1,8 +1,11 @@
 package app.dapter.finance.data.repository
 
+import androidx.room.withTransaction
+import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.data.local.dao.AccountDao
 import app.dapter.finance.data.local.dao.BudgetDao
 import app.dapter.finance.data.local.dao.CategoryDao
+import app.dapter.finance.data.local.dao.ChatMessageDao
 import app.dapter.finance.data.local.dao.CustomParserRuleDao
 import app.dapter.finance.data.local.dao.DebtDao
 import app.dapter.finance.data.local.dao.GoalDao
@@ -51,8 +54,17 @@ class FinanceRepository(
     private val p2pRuleDao: P2PRuleDao? = null,
     private val impulseCooldownDao: ImpulseCooldownDao? = null,
     private val debtDao: DebtDao? = null,
-    private val customParserRuleDao: CustomParserRuleDao? = null
+    private val customParserRuleDao: CustomParserRuleDao? = null,
+    private val database: FinDatabase? = null,
+    private val chatMessageDao: ChatMessageDao? = null
 ) {
+    private suspend fun <T> runAtomic(block: suspend () -> T): T {
+        val db = database
+        return if (db != null) db.withTransaction { block() } else block()
+    }
+
+    private fun escapeSqlLikeQuery(raw: String): String =
+        raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     // Accounts
     val allAccounts: Flow<List<Account>> = accountDao.getAllAccounts().map { entities ->
         entities.map { it.toDomain() }
@@ -69,7 +81,7 @@ class FinanceRepository(
     suspend fun updateAccount(account: Account) =
         accountDao.updateAccount(AccountEntity.fromDomain(account))
 
-    suspend fun deleteAccount(id: Long) {
+    suspend fun deleteAccount(id: Long) = runAtomic {
         transactionDao.deleteTransactionsByAccount(id)
         accountDao.deleteAccountById(id)
     }
@@ -94,9 +106,8 @@ class FinanceRepository(
             entities.map { it.toDomain() }
         }
 
-    suspend fun insertTransaction(tx: Transaction): Long {
+    suspend fun insertTransaction(tx: Transaction): Long = runAtomic {
         val id = transactionDao.insertTransaction(TransactionEntity.fromDomain(tx))
-        // Adjust balances
         when (tx.type) {
             TransactionType.EXPENSE -> {
                 accountDao.updateBalance(tx.accountId, -tx.amount)
@@ -111,26 +122,40 @@ class FinanceRepository(
                 }
             }
         }
-        return id
+        id
     }
 
-    suspend fun insertTransactionsBatch(txList: List<Transaction>): List<Long> {
+    suspend fun insertTransactionsBatch(txList: List<Transaction>): List<Long> = runAtomic {
+        if (txList.isEmpty()) return@runAtomic emptyList()
         val entities = txList.map { TransactionEntity.fromDomain(it) }
         val ids = transactionDao.insertTransactions(entities)
+        // Aggregate balance deltas per account to avoid N separate UPDATE statements
+        val deltasByAccount = LinkedHashMap<Long, Double>()
         for (tx in txList) {
             when (tx.type) {
-                TransactionType.EXPENSE -> accountDao.updateBalance(tx.accountId, -tx.amount)
-                TransactionType.INCOME -> accountDao.updateBalance(tx.accountId, tx.amount)
+                TransactionType.EXPENSE -> {
+                    deltasByAccount[tx.accountId] = (deltasByAccount[tx.accountId] ?: 0.0) - tx.amount
+                }
+                TransactionType.INCOME -> {
+                    deltasByAccount[tx.accountId] = (deltasByAccount[tx.accountId] ?: 0.0) + tx.amount
+                }
                 TransactionType.TRANSFER -> {
-                    accountDao.updateBalance(tx.accountId, -tx.amount)
-                    tx.toAccountId?.let { accountDao.updateBalance(it, tx.amount) }
+                    deltasByAccount[tx.accountId] = (deltasByAccount[tx.accountId] ?: 0.0) - tx.amount
+                    tx.toAccountId?.let { toId ->
+                        deltasByAccount[toId] = (deltasByAccount[toId] ?: 0.0) + tx.amount
+                    }
                 }
             }
         }
-        return ids
+        for ((accountId, delta) in deltasByAccount) {
+            if (delta != 0.0) {
+                accountDao.updateBalance(accountId, delta)
+            }
+        }
+        ids
     }
 
-    suspend fun updateTransactionWithBalanceAdjustment(oldTx: Transaction, newTx: Transaction) {
+    suspend fun updateTransactionWithBalanceAdjustment(oldTx: Transaction, newTx: Transaction) = runAtomic {
         // 1. Revert old balance impact
         when (oldTx.type) {
             TransactionType.EXPENSE -> accountDao.updateBalance(oldTx.accountId, oldTx.amount)
@@ -160,29 +185,62 @@ class FinanceRepository(
     suspend fun getTransactionById(id: Long): Transaction? =
         transactionDao.getTransactionById(id)?.toDomain()
 
-    suspend fun deleteTransaction(tx: Transaction) {
+    suspend fun deleteTransaction(tx: Transaction) = runAtomic {
         transactionDao.clearSplitChildren(tx.id)
-        transactionDao.deleteTransactionById(tx.id)
-        // Reverse balance adjustment
-        when (tx.type) {
-            TransactionType.EXPENSE -> accountDao.updateBalance(tx.accountId, tx.amount)
-            TransactionType.INCOME -> accountDao.updateBalance(tx.accountId, -tx.amount)
-            TransactionType.TRANSFER -> {
-                accountDao.updateBalance(tx.accountId, tx.amount)
-                tx.toAccountId?.let { toId ->
-                    accountDao.updateBalance(toId, -tx.amount)
+        val deletedRows = transactionDao.deleteTransactionById(tx.id)
+        // Guard against concurrent double-delete refunding account balance twice
+        if (deletedRows > 0) {
+            when (tx.type) {
+                TransactionType.EXPENSE -> accountDao.updateBalance(tx.accountId, tx.amount)
+                TransactionType.INCOME -> accountDao.updateBalance(tx.accountId, -tx.amount)
+                TransactionType.TRANSFER -> {
+                    accountDao.updateBalance(tx.accountId, tx.amount)
+                    tx.toAccountId?.let { toId ->
+                        accountDao.updateBalance(toId, -tx.amount)
+                    }
                 }
             }
         }
     }
 
-    suspend fun deleteTransaction(id: Long) {
-        val tx = getTransactionById(id)
+    suspend fun deleteTransaction(id: Long) = runAtomic {
+        val tx = transactionDao.getTransactionById(id)?.toDomain()
         if (tx != null) {
-            deleteTransaction(tx)
+            transactionDao.clearSplitChildren(tx.id)
+            val deletedRows = transactionDao.deleteTransactionById(tx.id)
+            if (deletedRows > 0) {
+                when (tx.type) {
+                    TransactionType.EXPENSE -> accountDao.updateBalance(tx.accountId, tx.amount)
+                    TransactionType.INCOME -> accountDao.updateBalance(tx.accountId, -tx.amount)
+                    TransactionType.TRANSFER -> {
+                        accountDao.updateBalance(tx.accountId, tx.amount)
+                        tx.toAccountId?.let { toId ->
+                            accountDao.updateBalance(toId, -tx.amount)
+                        }
+                    }
+                }
+            }
         } else {
             transactionDao.deleteTransactionById(id)
         }
+    }
+
+    /**
+     * Atomically records an auto-recurring payment transaction and advances the recurring rule's
+     * next due date inside a single SQLite transaction to prevent double-billing on worker retry.
+     */
+    suspend fun recordAutoRecurringPayment(tx: Transaction, updatedRule: RecurringRule): Long = runAtomic {
+        val id = transactionDao.insertTransaction(TransactionEntity.fromDomain(tx))
+        when (tx.type) {
+            TransactionType.EXPENSE -> accountDao.updateBalance(tx.accountId, -tx.amount)
+            TransactionType.INCOME -> accountDao.updateBalance(tx.accountId, tx.amount)
+            TransactionType.TRANSFER -> {
+                accountDao.updateBalance(tx.accountId, -tx.amount)
+                tx.toAccountId?.let { accountDao.updateBalance(it, tx.amount) }
+            }
+        }
+        recurringRuleDao.updateRule(RecurringRuleEntity.fromDomain(updatedRule))
+        id
     }
 
     // Categories
@@ -213,10 +271,13 @@ class FinanceRepository(
 
     suspend fun bulkUpdateCategoryForTransactions(targetCategoryId: Long, query: String): Int {
         if (query.isBlank()) return 0
-        return transactionDao.updateCategoryForTransactionsByName(targetCategoryId, query.trim())
+        return transactionDao.updateCategoryForTransactionsByName(
+            targetCategoryId,
+            escapeSqlLikeQuery(query.trim())
+        )
     }
 
-    suspend fun deleteCategory(id: Long) {
+    suspend fun deleteCategory(id: Long) = runAtomic {
         val allCats = categoryDao.getAllCategoriesSync()
         val fallback = allCats.find { it.id != id && (it.name.contains("Другое", ignoreCase = true) || it.name.contains("Other", ignoreCase = true)) }
             ?: allCats.firstOrNull { it.id != id }
@@ -323,8 +384,8 @@ class FinanceRepository(
 
     suspend fun deleteGoal(id: Long) = goalDao.deleteGoalById(id)
 
-    suspend fun contributeToGoal(goalId: Long, amount: Double, sourceAccountId: Long?, note: String = "") {
-        if (amount <= 0.0) return
+    suspend fun contributeToGoal(goalId: Long, amount: Double, sourceAccountId: Long?, note: String = "") = runAtomic {
+        if (amount <= 0.0) return@runAtomic
         goalDao.addContribution(goalId, amount)
         if (sourceAccountId != null) {
             accountDao.updateBalance(sourceAccountId, -amount)
@@ -459,11 +520,11 @@ class FinanceRepository(
     suspend fun getSplitChildren(parentId: Long): List<Transaction> =
         transactionDao.getSplitChildren(parentId).map { it.toDomain() }
 
-    suspend fun groupTransactions(parentId: Long, childIds: List<Long>) {
-        val parent = transactionDao.getTransactionById(parentId) ?: return
+    suspend fun groupTransactions(parentId: Long, childIds: List<Long>) = runAtomic {
+        transactionDao.getTransactionById(parentId) ?: return@runAtomic
         for (childId in childIds) {
             if (childId == parentId) continue
-            val child = transactionDao.getTransactionById(childId) ?: continue
+            transactionDao.getTransactionById(childId) ?: continue
             transactionDao.updateSplitParentAndExcluded(childId, parentId, true)
         }
     }
@@ -543,9 +604,8 @@ class FinanceRepository(
         customParserRuleDao?.incrementMatchCount(id)
     }
 
-    // Complete Offline Wipe (Zero telemetry, 100% device local)
-    // Categories are preserved as schema and classification rules (do not delete on wipe)
-    suspend fun deleteAllData() {
+    // Complete Local Data Wipe (categories preserved as classification schema)
+    suspend fun deleteAllData() = runAtomic {
         transactionDao.deleteAllTransactions()
         budgetDao.deleteAllBudgets()
         recurringRuleDao.deleteAllRecurringRules()
@@ -556,5 +616,6 @@ class FinanceRepository(
         impulseCooldownDao?.deleteAllCooldowns()
         debtDao?.deleteAllDebts()
         customParserRuleDao?.deleteAllRules()
+        chatMessageDao?.clearAll()
     }
 }

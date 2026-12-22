@@ -28,12 +28,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -606,78 +614,111 @@ fun DapyAiMascot(
     val isTemporarilyHappy = happyUntilMs > 0L
     val effectiveMood = if (isTemporarilyHappy) DapyMascotMood.HAPPY else mood
 
-    val infinite = rememberInfiniteTransition(label = "aiMascotTransition")
-
-    val floatPhase = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = when (effectiveMood) {
-                    DapyMascotMood.THINKING -> 2200
-                    DapyMascotMood.SPEAKING, DapyMascotMood.MAKING_CHANGES -> 1900
-                    else -> 2800
-                },
-                easing = LinearEasing,
-            ),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "mascotFloatPhase",
-    )
-
-    // Dedicated continuous phase for living eye movement across ALL emotions
-    val eyeGazePhase = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "mascotEyeGazePhase",
-    )
-
-    // Dedicated continuous phase for THINKING loupe scan & MAKING_CHANGES pencil writing
-    val propPhase = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (effectiveMood == DapyMascotMood.MAKING_CHANGES) 1800 else 2600,
-                easing = LinearEasing,
-            ),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "mascotPropPhase",
-    )
-
-    val blinkOpenness = infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 3800
-                1f at 0
-                1f at 3380
-                0.08f at 3500 using FastOutSlowInEasing
-                1f at 3640 using FastOutSlowInEasing
-                1f at 3800
-            },
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "mascotBlink",
-    )
-
-    val activityPulse = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 680, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "mascotActivityPulse",
-    )
-
     val isCompact = size <= 44.dp
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isLifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isLifecycleResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Pause 5 continuous infinite transitions when reduced-motion is enabled, app is backgrounded,
+    // or rendering the compact static IDLE header badge (eliminates 120Hz GPU drain on primary tabs).
+    val runContinuousAnimations = animatorsEnabled &&
+        isLifecycleResumed &&
+        (!isCompact || effectiveMood != DapyMascotMood.IDLE)
+
+    val zeroPhaseState = remember { mutableFloatStateOf(0f) }
+    val openEyeState = remember { mutableFloatStateOf(1f) }
+
+    val floatPhase: State<Float>
+    val eyeGazePhase: State<Float>
+    val propPhase: State<Float>
+    val blinkOpenness: State<Float>
+    val activityPulse: State<Float>
+
+    if (runContinuousAnimations) {
+        val infinite = rememberInfiniteTransition(label = "aiMascotTransition")
+
+        floatPhase = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = when (effectiveMood) {
+                        DapyMascotMood.THINKING -> 2200
+                        DapyMascotMood.SPEAKING, DapyMascotMood.MAKING_CHANGES -> 1900
+                        else -> 2800
+                    },
+                    easing = LinearEasing,
+                ),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "mascotFloatPhase",
+        )
+
+        eyeGazePhase = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "mascotEyeGazePhase",
+        )
+
+        propPhase = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = if (effectiveMood == DapyMascotMood.MAKING_CHANGES) 1800 else 2600,
+                    easing = LinearEasing,
+                ),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "mascotPropPhase",
+        )
+
+        blinkOpenness = infinite.animateFloat(
+            initialValue = 1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = keyframes {
+                    durationMillis = 3800
+                    1f at 0
+                    1f at 3380
+                    0.08f at 3500 using FastOutSlowInEasing
+                    1f at 3640 using FastOutSlowInEasing
+                    1f at 3800
+                },
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "mascotBlink",
+        )
+
+        activityPulse = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "mascotActivityPulse",
+        )
+    } else {
+        floatPhase = zeroPhaseState
+        eyeGazePhase = zeroPhaseState
+        propPhase = zeroPhaseState
+        blinkOpenness = openEyeState
+        activityPulse = zeroPhaseState
+    }
 
     val interactionModifier = if (interactive || onTap != null) {
         val interactionSource = remember { MutableInteractionSource() }

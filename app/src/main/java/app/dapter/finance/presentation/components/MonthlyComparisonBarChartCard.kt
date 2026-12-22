@@ -355,7 +355,7 @@ fun MonthlyComparisonBarChartCard(
             val outlineColor = MaterialTheme.colorScheme.outlineVariant
             val avgRatio = if (maxExpense > 0) (averageMonthlyExpense / maxExpense).toFloat().coerceIn(0f, 1f) else 0f
 
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(180.dp)
@@ -409,8 +409,8 @@ fun MonthlyComparisonBarChartCard(
                         val isCurrent = monthItem.isCurrentMonth
 
                         val rawRatio = if (maxExpense > 0) (monthItem.expense / maxExpense).toFloat() else 0f
-                        // Minimum height representation so even 0-expense months have an interactable base
-                        val targetRatio = rawRatio.coerceIn(0.04f, 1.0f)
+                        // Honest zero state per GEMINI.md §4: 0 expense renders an empty bar
+                        val targetRatio = rawRatio.coerceIn(0.0f, 1.0f)
 
                         val animatedRatioState = animateFloatAsState(
                             targetValue = targetRatio,

@@ -48,10 +48,10 @@ interface TransactionDao {
     @Query("UPDATE transactions SET subcategoryId = NULL WHERE subcategoryId = :subcategoryId")
     suspend fun clearSubcategory(subcategoryId: Long): Int
 
-    @Query("UPDATE transactions SET categoryId = :targetCategoryId WHERE merchant LIKE '%' || :nameQuery || '%' OR rawNotificationText LIKE '%' || :nameQuery || '%' OR note LIKE '%' || :nameQuery || '%'")
+    @Query("UPDATE transactions SET categoryId = :targetCategoryId WHERE merchant LIKE '%' || :nameQuery || '%' ESCAPE '\\' OR rawNotificationText LIKE '%' || :nameQuery || '%' ESCAPE '\\' OR note LIKE '%' || :nameQuery || '%' ESCAPE '\\'")
     suspend fun updateCategoryForTransactionsByName(targetCategoryId: Long, nameQuery: String): Int
 
-    @Query("UPDATE transactions SET categoryId = :targetCategoryId, subcategoryId = :targetSubcategoryId WHERE merchant LIKE '%' || :nameQuery || '%' OR rawNotificationText LIKE '%' || :nameQuery || '%' OR note LIKE '%' || :nameQuery || '%'")
+    @Query("UPDATE transactions SET categoryId = :targetCategoryId, subcategoryId = :targetSubcategoryId WHERE merchant LIKE '%' || :nameQuery || '%' ESCAPE '\\' OR rawNotificationText LIKE '%' || :nameQuery || '%' ESCAPE '\\' OR note LIKE '%' || :nameQuery || '%' ESCAPE '\\'")
     suspend fun updateSubcategoryForTransactionsByName(targetCategoryId: Long, targetSubcategoryId: Long?, nameQuery: String): Int
 
     @Query("UPDATE transactions SET categoryId = :newCategoryId WHERE categoryId = :oldCategoryId")
@@ -64,7 +64,7 @@ interface TransactionDao {
     suspend fun getTransactionById(id: Long): TransactionEntity?
 
     @Query("DELETE FROM transactions WHERE id = :id")
-    suspend fun deleteTransactionById(id: Long)
+    suspend fun deleteTransactionById(id: Long): Int
 
     @Query("DELETE FROM transactions WHERE accountId = :accountId")
     suspend fun deleteTransactionsByAccount(accountId: Long)

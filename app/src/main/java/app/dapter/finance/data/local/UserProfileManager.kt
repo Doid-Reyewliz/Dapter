@@ -129,7 +129,13 @@ class UserProfileManager(
 
     private fun loadProfile(): UserProfile {
         val savedPhotoUri = prefs.getString("user_photo_uri", null)
-        val resolvedPhotoUri = validateOrResolvePhotoUri(savedPhotoUri)
+        // Avoid synchronous bitmap/contentResolver disk I/O during main-thread construction;
+        // transient content:// URIs are migrated on Dispatchers.IO inside init {}.
+        val resolvedPhotoUri = if (savedPhotoUri?.startsWith("content://") == true) {
+            savedPhotoUri
+        } else {
+            validateOrResolvePhotoUri(savedPhotoUri)
+        }
         return UserProfile(
             name = prefs.getString("user_name", "Alihan") ?: "Alihan",
             photoUri = resolvedPhotoUri,

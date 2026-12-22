@@ -17,8 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -1779,7 +1779,7 @@ internal fun BudgetCategorySubCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(10.dp)
@@ -1806,10 +1806,13 @@ internal fun BudgetCategorySubCard(
                 }
                 Box(
                     modifier = Modifier
-                        .offset {
-                            val totalPx = (maxWidth.toPx() - 2.dp.toPx()).coerceAtLeast(0f)
-                            val rawPx = maxWidth.toPx() * pace.todayFraction - 1.dp.toPx()
-                            IntOffset(x = rawPx.coerceIn(0f, totalPx).roundToInt(), y = 0)
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints.copy(minWidth = 0))
+                            val totalPx = (constraints.maxWidth - placeable.width).coerceAtLeast(0)
+                            val rawPx = (constraints.maxWidth * pace.todayFraction - placeable.width / 2f).roundToInt()
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeRelative(x = rawPx.coerceIn(0, totalPx), y = 0)
+                            }
                         }
                         .width(2.dp)
                         .fillMaxHeight()
@@ -1982,7 +1985,7 @@ private fun ExpandedBudgetDetailCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(12.dp)
@@ -2009,10 +2012,13 @@ private fun ExpandedBudgetDetailCard(
                 }
                 Box(
                     modifier = Modifier
-                        .offset {
-                            val totalPx = (maxWidth.toPx() - 2.dp.toPx()).coerceAtLeast(0f)
-                            val rawPx = maxWidth.toPx() * pace.todayFraction - 1.dp.toPx()
-                            IntOffset(x = rawPx.coerceIn(0f, totalPx).roundToInt(), y = 0)
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints.copy(minWidth = 0))
+                            val totalPx = (constraints.maxWidth - placeable.width).coerceAtLeast(0)
+                            val rawPx = (constraints.maxWidth * pace.todayFraction - placeable.width / 2f).roundToInt()
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeRelative(x = rawPx.coerceIn(0, totalPx), y = 0)
+                            }
                         }
                         .width(2.dp)
                         .fillMaxHeight()

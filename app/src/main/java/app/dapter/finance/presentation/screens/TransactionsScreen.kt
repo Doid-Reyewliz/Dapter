@@ -1360,26 +1360,12 @@ fun TransactionsScreen(
                                 { targetPair: InternalTransferPair ->
                                     onConfirmInternalTransfer?.invoke(targetPair)
                                         ?: onMergeInternalTransfer?.invoke(targetPair)
-                                        ?: run {
-                                            try {
-                                                org.koin.core.context.GlobalContext.getOrNull()
-                                                    ?.get<MainViewModel>()
-                                                    ?.confirmInternalTransfer(targetPair)
-                                            } catch (_: Throwable) {}
-                                        }
                                     Unit
                                 }
                             }
                             val onDismissPair = remember(onDismissInternalTransfer) {
                                 { targetPair: InternalTransferPair ->
                                     onDismissInternalTransfer?.invoke(targetPair)
-                                        ?: run {
-                                            try {
-                                                org.koin.core.context.GlobalContext.getOrNull()
-                                                    ?.get<MainViewModel>()
-                                                    ?.dismissInternalTransfer(targetPair)
-                                            } catch (_: Throwable) {}
-                                        }
                                     Unit
                                 }
                             }

@@ -1761,7 +1761,7 @@ fun AddTransactionScreen(
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        itemsIndexed(recentMerchants) { idx, merch ->
+                        itemsIndexed(recentMerchants, key = { _, merch -> merch }) { idx, merch ->
                             val itemShape = listItemPositionShape(
                                 resolveListItemPosition(idx, recentMerchants.size),
                                 outerRadius = 24.dp,

@@ -517,6 +517,11 @@ class MainViewModel(
         }
     }
 
+    override fun onCleared() {
+        super.onCleared()
+        CustomRuleEngine.onRuleMatchedListener = null
+    }
+
     private data class CoreRepoData(
         val accounts: List<Account>,
         val transactions: List<Transaction>,
@@ -573,9 +578,14 @@ class MainViewModel(
     )
 
     private data class RepoDerivedCacheKey(
-        val repoData: RepoData,
+        val accounts: List<Account>,
+        val transactions: List<Transaction>,
+        val categories: List<Category>,
+        val recurringRules: List<RecurringRule>,
+        val debts: List<Debt>,
         val rates: Map<String, Double>,
-        val currentMonthKey: String
+        val currentMonthKey: String,
+        val appLanguage: String
     )
 
     private data class RepoDerivedCacheValue(
@@ -637,12 +647,12 @@ class MainViewModel(
         val subcategoryDistributionItems: List<SubcategoryDistributionItem>
     )
 
-    private var cachedRepoKey: RepoDerivedCacheKey? = null
-    private var cachedRepoValue: RepoDerivedCacheValue? = null
-    private var cachedFilterKey: FilterCacheKey? = null
-    private var cachedFilterValue: FilterCacheValue? = null
-    private var cachedAnalyticsKey: AnalyticsCacheKey? = null
-    private var cachedAnalyticsValue: AnalyticsCacheValue? = null
+    @Volatile private var cachedRepoKey: RepoDerivedCacheKey? = null
+    @Volatile private var cachedRepoValue: RepoDerivedCacheValue? = null
+    @Volatile private var cachedFilterKey: FilterCacheKey? = null
+    @Volatile private var cachedFilterValue: FilterCacheValue? = null
+    @Volatile private var cachedAnalyticsKey: AnalyticsCacheKey? = null
+    @Volatile private var cachedAnalyticsValue: AnalyticsCacheValue? = null
 
     val uiState: StateFlow<MainUiState> = combine(
         _uiState,
@@ -660,7 +670,16 @@ class MainViewModel(
             val repoData = raw.repoData
             val rates = baseState.exchangeRates
 
-            val repoKey = RepoDerivedCacheKey(repoData, rates, baseState.currentMonthKey)
+            val repoKey = RepoDerivedCacheKey(
+                accounts = repoData.accounts,
+                transactions = repoData.transactions,
+                categories = repoData.categories,
+                recurringRules = repoData.recurringRules,
+                debts = repoData.debts,
+                rates = rates,
+                currentMonthKey = baseState.currentMonthKey,
+                appLanguage = raw.profile.appLanguage
+            )
             val repoDerived = if (cachedRepoKey == repoKey && cachedRepoValue != null) {
                 cachedRepoValue!!
             } else {
@@ -681,7 +700,12 @@ class MainViewModel(
                     recurringRules = repoData.recurringRules,
                     enforceEarlyMonthGuard = true
                 )
-                val sixMonths = MainUiStateCalculations.computeSixMonthComparison(repoData.transactions, repoData.categories, rates)
+                val sixMonths = MainUiStateCalculations.computeSixMonthComparison(
+                    transactions = repoData.transactions,
+                    categories = repoData.categories,
+                    rates = rates,
+                    locale = java.util.Locale.forLanguageTag(raw.profile.appLanguage)
+                )
                 val cashFlowDays = MainUiStateCalculations.computeCashFlowDays(repoData.transactions, rates)
                 val catSpending = MainUiStateCalculations.computeCategorySpendingMap(monthlyTxs, rates)
                 val largestExp = MainUiStateCalculations.computeLargestMonthlyExpense(monthlyTxs, rates)
@@ -1600,18 +1624,20 @@ class MainViewModel(
 
     fun restoreBackup(context: Context, uri: Uri, onResult: (Result<BackupRestoreSummary>) -> Unit) {
         viewModelScope.launch {
-            val db = database ?: FinDatabase.getInstance(context)
-            try {
-                val stream = context.contentResolver.openInputStream(uri)
-                if (stream == null) {
-                    onResult(Result.failure(Exception("Не удалось открыть файл")))
-                    return@launch
+            val appCtx = context.applicationContext
+            val result = withContext(Dispatchers.IO) {
+                val db = database ?: FinDatabase.getInstance(appCtx)
+                try {
+                    val stream = appCtx.contentResolver.openInputStream(uri)
+                        ?: return@withContext Result.failure<BackupRestoreSummary>(Exception("Не удалось открыть файл"))
+                    stream.use { input ->
+                        BackupManager.restoreBackup(appCtx, db, userProfileManager, input)
+                    }
+                } catch (e: Exception) {
+                    Result.failure(e)
                 }
-                val result = BackupManager.restoreBackup(context, db, userProfileManager, stream)
-                onResult(result)
-            } catch (e: Exception) {
-                onResult(Result.failure(e))
             }
+            onResult(result)
         }
     }
 
@@ -1738,16 +1764,18 @@ class MainViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isExportingCsv = true) }
             val state = uiState.value
-            val accountsMap = state.accounts.associateBy { it.id }
-            val categoriesMap = state.categories.associateBy { it.id }
-            val subcategoriesMap = state.subcategories.associateBy { it.id }
-            val success = app.dapter.finance.domain.export.CsvExporter.exportAndShare(
-                context = context,
-                transactions = state.transactions,
-                accounts = accountsMap,
-                categories = categoriesMap,
-                subcategories = subcategoriesMap
-            )
+            val success = withContext(Dispatchers.IO) {
+                val accountsMap = state.accounts.associateBy { it.id }
+                val categoriesMap = state.categories.associateBy { it.id }
+                val subcategoriesMap = state.subcategories.associateBy { it.id }
+                app.dapter.finance.domain.export.CsvExporter.exportAndShare(
+                    context = context,
+                    transactions = state.transactions,
+                    accounts = accountsMap,
+                    categories = categoriesMap,
+                    subcategories = subcategoriesMap
+                )
+            }
             _uiState.update {
                 it.copy(
                     isExportingCsv = false,

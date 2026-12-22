@@ -1,10 +1,14 @@
 package app.dapter.finance.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import app.dapter.finance.domain.model.P2PRule
 
-@Entity(tableName = "p2p_rules")
+@Entity(
+    tableName = "p2p_rules",
+    indices = [Index(value = ["contactPattern"])]
+)
 data class P2PRuleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val contactPattern: String,
