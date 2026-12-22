@@ -1,12 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <exclude domain="sharedpref" path="ai_settings_prefs.xml" />
+    <exclude domain="database" path="finoffline.db" />
+    <exclude domain="database" path="finoffline.db-wal" />
+    <exclude domain="database" path="finoffline.db-shm" />
+    <exclude domain="sharedpref" path="user_profile_prefs.xml" />
+    <exclude domain="sharedpref" path="dapter_backup_prefs.xml" />
+    <exclude domain="sharedpref" path="dapter_security_prefs.xml" />
+    <exclude domain="sharedpref" path="finflow_security_prefs.xml" />
+    <exclude domain="sharedpref" path="dapter_bank_sync.xml" />
+    <exclude domain="sharedpref" path="finflow_bg_prefs.xml" />
     <exclude domain="file" path="models/" />
     <exclude domain="file" path="auto_backups/" />
     <exclude domain="external" path="auto_backups/" />

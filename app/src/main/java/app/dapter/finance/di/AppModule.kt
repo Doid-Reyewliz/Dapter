@@ -121,12 +121,16 @@ val appModule = module {
     single { BlindMcpRelayService() }
 
     single {
+        val appCtx = androidContext()
         LocalMcpLoopbackServer(
             relayService = get(),
             contextRepository = get(),
             repository = get(),
             uiStateHolder = get(),
-            scope = get()
+            scope = get(),
+            isAppLockedProvider = {
+                app.dapter.finance.data.security.BiometricAuthManager.getInstance(appCtx).isLocked.value
+            }
         )
     }
 

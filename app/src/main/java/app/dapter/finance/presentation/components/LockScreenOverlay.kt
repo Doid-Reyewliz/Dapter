@@ -57,11 +57,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.data.security.BiometricAuthManager
+import app.dapter.finance.presentation.localization.AppLanguage
+import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.ui.theme.DapterTheme
 import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 import app.dapter.finance.ui.theme.expressiveBounce
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -73,11 +77,27 @@ fun LockScreenOverlay(
     authManager: BiometricAuthManager,
     modifier: Modifier = Modifier,
     title: String = "Dapter",
-    subtitle: String = "Введите PIN-код для входа",
+    subtitle: String? = null,
     onUnlocked: () -> Unit = {}
 ) {
     val isLocked by authManager.isLocked.collectAsState()
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val resolvedSubtitle = subtitle ?: when (strings.language) {
+        AppLanguage.KAZAKH -> "Кіру үшін PIN-кодты енгізіңіз"
+        AppLanguage.RUSSIAN -> "Введите PIN-код для входа"
+        AppLanguage.ENGLISH -> "Enter PIN to unlock"
+    }
+    var lockoutSeconds by remember {
+        mutableStateOf(((authManager.getRemainingLockoutMs() + 999L) / 1000L).toInt())
+    }
+
+    LaunchedEffect(isLocked, lockoutSeconds) {
+        if (isLocked && lockoutSeconds > 0) {
+            delay(1000L)
+            lockoutSeconds = ((authManager.getRemainingLockoutMs() + 999L) / 1000L).toInt()
+        }
+    }
 
     LaunchedEffect(isLocked) {
         if (isLocked && authManager.isBiometricAvailable && authManager.isBiometricEnabled) {
@@ -92,7 +112,12 @@ fun LockScreenOverlay(
         isLocked = isLocked,
         onPinEntered = { pin ->
             val correct = authManager.checkPin(pin)
-            if (correct) onUnlocked()
+            if (correct) {
+                lockoutSeconds = 0
+                onUnlocked()
+            } else {
+                lockoutSeconds = ((authManager.getRemainingLockoutMs() + 999L) / 1000L).toInt()
+            }
             correct
         },
         onBiometricClick = {
@@ -104,7 +129,16 @@ fun LockScreenOverlay(
         isBiometricAvailable = authManager.isBiometricAvailable,
         isBiometricEnabled = authManager.isBiometricEnabled,
         title = title,
-        subtitle = subtitle,
+        subtitle = if (lockoutSeconds > 0) {
+            when (strings.language) {
+                AppLanguage.KAZAKH -> "Қате әрекеттер тым көп. $lockoutSeconds сек күтіңіз"
+                AppLanguage.RUSSIAN -> "Слишком много попыток. Подождите $lockoutSeconds сек"
+                AppLanguage.ENGLISH -> "Too many attempts. Try again in ${lockoutSeconds}s"
+            }
+        } else {
+            resolvedSubtitle
+        },
+        isLockedOut = lockoutSeconds > 0,
         modifier = modifier
     )
 }
@@ -120,7 +154,8 @@ fun LockScreenOverlay(
     modifier: Modifier = Modifier,
     title: String = "Dapter",
     subtitle: String = "Введите PIN-код для входа",
-    pinLength: Int = 4
+    pinLength: Int = 4,
+    isLockedOut: Boolean = false
 ) {
     val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
     BackHandler(enabled = isLocked) {}
@@ -133,6 +168,7 @@ fun LockScreenOverlay(
     ) {
         var enteredPin by remember { mutableStateOf("") }
         var isError by remember { mutableStateOf(false) }
+        var isVerifying by remember { mutableStateOf(false) }
         val shakeOffset = remember { Animatable(0f) }
         val scope = rememberCoroutineScope()
         val tactile = rememberTactileFeedback()
@@ -328,7 +364,7 @@ fun LockScreenOverlay(
                                                 )
                                             },
                                             onClick = {
-                                                if (enteredPin.isNotEmpty() && !isError) {
+                                                if (enteredPin.isNotEmpty() && !isError && !isVerifying && !isLockedOut) {
                                                     tactile.onClick()
                                                     enteredPin = enteredPin.dropLast(1)
                                                 }
@@ -339,19 +375,23 @@ fun LockScreenOverlay(
                                         KeypadDigitButton(
                                             digit = key,
                                             onClick = {
-                                                if (enteredPin.length < pinLength && !isError) {
+                                                if (enteredPin.length < pinLength && !isError && !isVerifying && !isLockedOut) {
                                                     tactile.onClick()
                                                     val newPin = enteredPin + key
                                                     enteredPin = newPin
 
                                                     if (newPin.length == pinLength) {
-                                                        val correct = onPinEntered(newPin)
-                                                        if (correct) {
-                                                            tactile.onSuccess()
-                                                            enteredPin = ""
-                                                        } else {
-                                                            tactile.onDelete()
-                                                            scope.launch {
+                                                        isVerifying = true
+                                                        scope.launch {
+                                                            val correct = withContext(Dispatchers.Default) {
+                                                                onPinEntered(newPin)
+                                                            }
+                                                            isVerifying = false
+                                                            if (correct) {
+                                                                tactile.onSuccess()
+                                                                enteredPin = ""
+                                                            } else {
+                                                                tactile.onDelete()
                                                                 isError = true
                                                                 if (ExpressiveMotionTokens.areSystemAnimatorsEnabled()) {
                                                                     val shakeTween = ExpressiveMotionTokens.effectsTween<Float>(45)

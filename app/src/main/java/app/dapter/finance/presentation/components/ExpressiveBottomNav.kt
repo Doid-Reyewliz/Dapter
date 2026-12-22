@@ -90,6 +90,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.presentation.viewmodel.NavTab
 import app.dapter.finance.ui.theme.DapterTheme
@@ -281,22 +282,18 @@ fun ExpressiveBottomNav(
             .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        val hasAiDapFab = onOpenAiChat != null
+        val strings = LocalAppStrings.current
         val isTransactions = displayedTabs.getOrNull(effectiveSelectedTabIndex) == NavTab.TRANSACTIONS
         val showCloseState = isTransactions && isFilterMenuExpanded
         val vibrantColors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()
 
         val targetFabContainerColor = if (showCloseState) {
             MaterialTheme.colorScheme.primaryContainer
-        } else if (isDark) {
-            Color(0xFFD6DCFF)
         } else {
             vibrantColors.fabContainerColor
         }
         val targetFabContentColor = if (showCloseState) {
             MaterialTheme.colorScheme.onPrimaryContainer
-        } else if (isDark) {
-            Color(0xFF1A1F4B)
         } else {
             vibrantColors.fabContentColor
         }
@@ -310,11 +307,8 @@ fun ExpressiveBottomNav(
             animationSpec = fastEffectsColorSpec,
             label = "fabContentColor"
         )
-        val fabCornerRadius by animateDpAsState(
-            targetValue = if (showCloseState) 28.dp else 16.dp,
-            animationSpec = ExpressiveMotionTokens.fastSpatial(),
-            label = "fabCornerRadius"
-        )
+        val fabShape = if (showCloseState) CircleShape else RoundedCornerShape(16.dp)
+        val toolbarHeight = if (showNavLabels) 64.dp else 56.dp
 
         Row(
             modifier = Modifier
@@ -334,16 +328,13 @@ fun ExpressiveBottomNav(
                 collapsedShadowElevation = 6.dp,
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .height(56.dp)
-                    .widthIn(max = if (hasAiDapFab) 348.dp else if (showNavLabels) 332.dp else 264.dp)
+                    .height(toolbarHeight)
+                    .widthIn(max = if (showNavLabels) 332.dp else 264.dp)
             ) {
-                val slotLefts = remember { mutableStateListOf(0f, 0f, 0f, 0f) }
-                val slotWidths = remember { mutableStateListOf(0f, 0f, 0f, 0f) }
-
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(toolbarHeight - 4.dp)
                         .drawBehind {
                             // Layer 1: Single continuous sliding capsule pill drawn in the draw phase (zero subcomposition)
                             val raw = indicatorProgress.value
@@ -355,31 +346,10 @@ fun ExpressiveBottomNav(
                             val inset = 2.dp.toPx()
                             val pillHeight = (size.height - inset * 2f).coerceAtLeast(0f)
                             val radius = pillHeight / 2f
-
-                            val low = safeProgress.toInt().coerceIn(0, displayedTabs.lastIndex)
-                            val high = (low + 1).coerceIn(0, displayedTabs.lastIndex)
-                            val frac = (safeProgress - low).coerceIn(0f, 1f)
-                            val lowW = slotWidths[low]
-                            val highW = slotWidths[high]
-
-                            val (pillLeft, pillWidth) = if (lowW > 0f && highW > 0f) {
-                                val x = slotLefts[low] + (slotLefts[high] - slotLefts[low]) * frac
-                                val w = lowW + (highW - lowW) * frac
-                                (x + inset) to (w - inset * 2f).coerceAtLeast(0f)
-                            } else {
-                                val visualSlotCount = if (hasAiDapFab) displayedTabs.size + 1 else displayedTabs.size.coerceAtLeast(1)
-                                val slotWidth = size.width / visualSlotCount
-                                val visualProgress = if (hasAiDapFab) {
-                                    when {
-                                        safeProgress <= 1f -> safeProgress
-                                        safeProgress < 2f -> 1f + (safeProgress - 1f) * 2f
-                                        else -> safeProgress + 1f
-                                    }
-                                } else {
-                                    safeProgress
-                                }
-                                (visualProgress * slotWidth + inset) to (slotWidth - inset * 2f).coerceAtLeast(0f)
-                            }
+                            val slotCount = displayedTabs.size.coerceAtLeast(1)
+                            val slotWidth = size.width / slotCount
+                            val pillLeft = safeProgress * slotWidth + inset
+                            val pillWidth = (slotWidth - inset * 2f).coerceAtLeast(0f)
 
                             drawRoundRect(
                                 color = activePillColor,
@@ -389,58 +359,12 @@ fun ExpressiveBottomNav(
                             )
                         }
                 ) {
-                    // Layer 2: Tab slots (+ centered live AI Mascot when active)
-                    val strings = LocalAppStrings.current
+                    // Layer 2: 4 equal fixed-width slots (zero width jumping per GEMINI.md §2)
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         displayedTabs.forEachIndexed { tabIndex, tab ->
-                            if (hasAiDapFab && tabIndex == 2) {
-                                // Centered live 2.5D/3D AI Mascot button right inside the floating pill
-                                val mascotInteractionSource = remember { MutableInteractionSource() }
-                                val isMascotPressed by mascotInteractionSource.collectIsPressedAsState()
-                                val mascotPressScale = animateFloatAsState(
-                                    targetValue = if (isMascotPressed && animatorsEnabled) 0.88f else 1f,
-                                    animationSpec = fabPressSpring,
-                                    label = "centerMascotScale"
-                                )
-                                Box(
-                                    modifier = (if (showNavLabels) {
-                                        Modifier.width(54.dp)
-                                    } else {
-                                        Modifier.weight(1f)
-                                    })
-                                        .fillMaxHeight()
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .graphicsLayer {
-                                            val s = mascotPressScale.value
-                                            scaleX = s
-                                            scaleY = s
-                                        }
-                                        .clickable(
-                                            interactionSource = mascotInteractionSource,
-                                            indication = null,
-                                            role = Role.Button,
-                                            onClick = {
-                                                tactile.onClick()
-                                                onOpenAiChat?.invoke()
-                                            }
-                                        )
-                                        .testTag("ai_chat_entry_button"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    DapyAiMascot(
-                                        size = 46.dp,
-                                        mood = DapyMascotMood.HAPPY,
-                                        mascotType = aiMascot,
-                                        showShadow = false,
-                                        interactive = false,
-                                        contentDescription = strings.aiChatTitle,
-                                    )
-                                }
-                            }
-
                             val isSelected = tabIndex == effectiveSelectedTabIndex
                             val iconVector = when (tab) {
                                 NavTab.DASHBOARD -> if (isSelected) Icons.Filled.Dashboard else Icons.Outlined.Dashboard
@@ -476,32 +400,12 @@ fun ExpressiveBottomNav(
                                 animationSpec = fastEffectsColorSpec,
                                 label = "tabContentColor"
                             )
-                            val targetSlotWeight = if (showNavLabels && isSelected) {
-                                (1.52f + shortNavLabel.length * 0.115f).coerceIn(1.95f, 2.55f)
-                            } else {
-                                1f
-                            }
-                            val slotWeight by animateFloatAsState(
-                                targetValue = targetSlotWeight,
-                                animationSpec = tabSettleSpring,
-                                label = "tabSlotWeight_$tabIndex"
-                            )
 
                             Box(
                                 modifier = Modifier
-                                    .weight(slotWeight.coerceAtLeast(0.5f))
+                                    .weight(1f)
                                     .fillMaxHeight()
-                                    .defaultMinSize(minWidth = 40.dp, minHeight = 48.dp)
-                                    .onPlaced { coords ->
-                                        val newX = coords.positionInParent().x
-                                        val newW = coords.size.width.toFloat()
-                                        if (abs(slotLefts[tabIndex] - newX) > 0.5f) {
-                                            slotLefts[tabIndex] = newX
-                                        }
-                                        if (abs(slotWidths[tabIndex] - newW) > 0.5f) {
-                                            slotWidths[tabIndex] = newW
-                                        }
-                                    }
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .graphicsLayer {
                                         val pillScale = tabPressScaleState.value
                                         scaleX = pillScale
@@ -536,56 +440,45 @@ fun ExpressiveBottomNav(
                                     scaleY = scale
                                 }
 
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = if (showNavLabels && isSelected) 8.dp else 0.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
+                                if (showNavLabels) {
+                                    androidx.compose.foundation.layout.Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 2.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = iconVector,
+                                            contentDescription = null,
+                                            tint = contentColor,
+                                            modifier = Modifier
+                                                .size(21.dp)
+                                                .then(iconScaleModifier)
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = shortNavLabel,
+                                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
+                                                fontSize = 10.sp,
+                                                lineHeight = 12.sp,
+                                                letterSpacing = (-0.2).sp
+                                            ),
+                                            color = contentColor,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                } else {
                                     Icon(
                                         imageVector = iconVector,
                                         contentDescription = null,
                                         tint = contentColor,
                                         modifier = Modifier
-                                            .size(if (showNavLabels && isSelected) 22.dp else 24.dp)
+                                            .size(24.dp)
                                             .then(iconScaleModifier)
                                     )
-                                    AnimatedVisibility(
-                                        visible = showNavLabels && isSelected,
-                                        enter = if (animatorsEnabled) {
-                                            fadeIn(fastEffectsSpec) + expandHorizontally(
-                                                animationSpec = labelExpandSpec,
-                                                expandFrom = Alignment.Start
-                                            )
-                                        } else {
-                                            EnterTransition.None
-                                        },
-                                        exit = if (animatorsEnabled) {
-                                            fadeOut(fastEffectsSpec) + shrinkHorizontally(
-                                                animationSpec = labelShrinkSpec,
-                                                shrinkTowards = Alignment.Start
-                                            )
-                                        } else {
-                                            ExitTransition.None
-                                        }
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Spacer(modifier = Modifier.width(5.dp))
-                                            Text(
-                                                text = shortNavLabel,
-                                                style = MaterialTheme.typography.labelMediumEmphasized.copy(
-                                                    fontSize = 12.sp,
-                                                    lineHeight = 14.sp,
-                                                    letterSpacing = (-0.1).sp
-                                                ),
-                                                color = contentColor,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -608,7 +501,7 @@ fun ExpressiveBottomNav(
                     onActionClick()
                 },
                 interactionSource = fabInteractionSource,
-                shape = RoundedCornerShape(fabCornerRadius),
+                shape = fabShape,
                 containerColor = fabContainerColor,
                 contentColor = fabContentColor,
                 elevation = FloatingActionButtonDefaults.elevation(
@@ -641,7 +534,11 @@ fun ExpressiveBottomNav(
                         isClose -> {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close Filters",
+                                contentDescription = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Сүзгілерді жабу"
+                                    AppLanguage.RUSSIAN -> "Закрыть фильтры"
+                                    AppLanguage.ENGLISH -> "Close Filters"
+                                },
                                 tint = fabContentColor,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -649,7 +546,11 @@ fun ExpressiveBottomNav(
                         onTransactionsTab -> {
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowUp,
-                                contentDescription = "Quick Filters",
+                                contentDescription = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Жылдам сүзгілер"
+                                    AppLanguage.RUSSIAN -> "Быстрые фильтры"
+                                    AppLanguage.ENGLISH -> "Quick Filters"
+                                },
                                 tint = fabContentColor,
                                 modifier = Modifier.size(26.dp)
                             )
@@ -657,7 +558,11 @@ fun ExpressiveBottomNav(
                         else -> {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "Add Transaction",
+                                contentDescription = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Операция қосу"
+                                    AppLanguage.RUSSIAN -> "Добавить операцию"
+                                    AppLanguage.ENGLISH -> "Add Transaction"
+                                },
                                 tint = fabContentColor,
                                 modifier = Modifier.size(26.dp)
                             )

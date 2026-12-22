@@ -72,6 +72,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.AppStrings
 import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.presentation.dialogs.CustomDateRangeDialog
@@ -125,9 +126,16 @@ class MainActivity : FragmentActivity() {
     private val chatViewModel: ChatViewModel by viewModel()
 
     private val authManager by lazy { BiometricAuthManager.getInstance(this) }
+    private var pendingShortcutIntent: android.content.Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!BuildConfig.DEBUG) {
+            window.setFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                android.view.WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
         chatViewModel.uiStateProvider = { viewModel.uiState.value }
         enableEdgeToEdge()
 
@@ -183,19 +191,39 @@ class MainActivity : FragmentActivity() {
                 headerConfig = themeConfig.headerConfig
             ) {
                 val shakePrivacyHidden by rememberShakePrivacyToggleState(persistState = true)
+                LaunchedEffect(isLocked, shakePrivacyHidden, authManager.isSecurityEnabled) {
+                    val requireSecureWindow = !BuildConfig.DEBUG || isLocked || shakePrivacyHidden || authManager.isSecurityEnabled
+                    if (requireSecureWindow) {
+                        window.setFlags(
+                            android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                            android.view.WindowManager.LayoutParams.FLAG_SECURE
+                        )
+                    } else {
+                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+                LaunchedEffect(isLocked) {
+                    if (!isLocked && pendingShortcutIntent != null) {
+                        val deferred = pendingShortcutIntent
+                        pendingShortcutIntent = null
+                        handleShortcutIntent(deferred)
+                    }
+                }
                 Box(modifier = Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         LocalAppStrings provides appStrings,
                         LocalPrivacyModeEnabled provides shakePrivacyHidden
                     ) {
-                        MainAppContent(viewModel = viewModel, chatViewModel = chatViewModel)
-                    }
-
-                    if (isLocked) {
-                        LockScreenOverlay(
-                            authManager = authManager,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (isLocked) {
+                            // Unmount MainAppContent and all Dialog/BottomSheet hosts while locked
+                            // so no Android dialog window can render above LockScreenOverlay.
+                            LockScreenOverlay(
+                                authManager = authManager,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            MainAppContent(viewModel = viewModel, chatViewModel = chatViewModel)
+                        }
                     }
                 }
             }
@@ -204,6 +232,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleShortcutIntent(intent)
     }
 
@@ -224,23 +253,33 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleShortcutIntent(intent: android.content.Intent?) {
-        if (intent?.getBooleanExtra("EXTRA_ACTION_RAPID_EXPENSE", false) == true) {
+        if (intent == null) return
+        if (authManager.isSecurityEnabled && authManager.isLocked.value) {
+            pendingShortcutIntent = android.content.Intent(intent)
+            return
+        }
+        if (intent.getBooleanExtra("EXTRA_ACTION_RAPID_EXPENSE", false)) {
+            intent.removeExtra("EXTRA_ACTION_RAPID_EXPENSE")
             viewModel.selectTab(NavTab.ADD_TRANSACTION)
             return
         }
-        when (intent?.getStringExtra("shortcut_action")) {
+        when (intent.getStringExtra("shortcut_action")) {
             "quick_expense" -> {
+                intent.removeExtra("shortcut_action")
                 viewModel.selectTab(NavTab.ADD_TRANSACTION)
             }
             "analytics" -> {
+                intent.removeExtra("shortcut_action")
                 viewModel.selectTab(NavTab.ANALYTICS)
             }
             "ai_chat" -> {
+                intent.removeExtra("shortcut_action")
                 viewModel.selectTab(NavTab.AI_CHAT)
             }
         }
-        val navTabExtra = intent?.getStringExtra("NAVIGATE_TAB")
+        val navTabExtra = intent.getStringExtra("NAVIGATE_TAB")
         if (!navTabExtra.isNullOrBlank()) {
+            intent.removeExtra("NAVIGATE_TAB")
             try {
                 viewModel.selectTab(NavTab.valueOf(navTabExtra.uppercase()))
             } catch (_: Exception) {}
@@ -408,10 +447,11 @@ fun MainAppContent(
     val aiChatVisible = !chrome.hasSelectedDetailTransaction &&
         !isFullScreenSecondary &&
         !(activeTab == NavTab.TRANSACTIONS && chrome.showFilterFabMenu)
-    val aiChatHeaderAction = remember(activeTab, onOpenAiChat) {
+    val aiChatHeaderAction = remember(activeTab, aiChatVisible, chrome.aiMascot, onOpenAiChat) {
         app.dapter.finance.presentation.components.AiChatHeaderAction(
             activeTab = activeTab,
-            visible = false, // Dapy AI mascot now lives in the bottom bar center slot
+            visible = aiChatVisible,
+            mascotType = AiMascotType.fromKey(chrome.aiMascot),
             onOpenAiChat = onOpenAiChat
         )
     }
@@ -523,18 +563,6 @@ fun MainAppContent(
                         )
                     }
 
-                    // Subtle non-interactive bottom gradient scrim behind all bottom chrome
-                    if (!chrome.hasSelectedDetailTransaction && !isFullScreenSecondary) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(bottomScrimBrush)
-                                .navigationBarsPadding()
-                                .height(96.dp)
-                        )
-                    }
-
                     // Floating Filter FAB Menu (pops up above the contextual button on Transactions tab)
                     FilterFabMenuHost(
                         visible = chrome.showFilterFabMenu &&
@@ -575,16 +603,38 @@ fun MainAppContent(
                             isFilterMenuExpanded = chrome.showFilterFabMenu,
                             showNavLabels = chrome.showNavLabels,
                             pagerProgress = pagerProgressProvider,
-                            onActionClick = onActionClick,
-                            onOpenAiChat = if (aiChatVisible) onOpenAiChat else null,
-                            aiMascot = AiMascotType.fromKey(chrome.aiMascot)
+                            onActionClick = onActionClick
                         )
                     }
 
                     // Material 3 Expressive Loading Overlay for Statement Parsing & Importing
                     M3ExpressiveLoadingOverlay(
-                        title = if (chrome.isImportingStatement) "Импорт транзакций..." else "Анализ банковской выписки...",
-                        subtitle = if (chrome.isImportingStatement) "Дедупликация и запись в базу данных" else "Чтение структуры документа и классификация",
+                        title = if (chrome.isImportingStatement) {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Операцияларды импорттау..."
+                                AppLanguage.RUSSIAN -> "Импорт транзакций..."
+                                AppLanguage.ENGLISH -> "Importing transactions..."
+                            }
+                        } else {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Банк үзіндісін талдау..."
+                                AppLanguage.RUSSIAN -> "Анализ банковской выписки..."
+                                AppLanguage.ENGLISH -> "Analyzing bank statement..."
+                            }
+                        },
+                        subtitle = if (chrome.isImportingStatement) {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Қайталануларды тексеру және сақтау"
+                                AppLanguage.RUSSIAN -> "Проверка дубликатов и сохранение"
+                                AppLanguage.ENGLISH -> "Deduplicating and saving records"
+                            }
+                        } else {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Құжат құрылымын оқу және жіктеу"
+                                AppLanguage.RUSSIAN -> "Чтение документа и классификация"
+                                AppLanguage.ENGLISH -> "Reading document and classifying"
+                            }
+                        },
                         visible = chrome.isParsingStatement || chrome.isImportingStatement
                     )
                 }

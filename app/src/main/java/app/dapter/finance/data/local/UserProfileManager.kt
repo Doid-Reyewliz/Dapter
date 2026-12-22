@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import app.dapter.finance.data.local.dao.UserSettingsDao
 import app.dapter.finance.data.local.entity.UserSettingsEntity
+import app.dapter.finance.data.security.KeyStoreSecretCipher
 import app.dapter.finance.ui.theme.HeaderTypographyConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -96,7 +97,11 @@ class UserProfileManager(
                         showNavLabels = prefs.getBoolean("show_nav_labels", true),
                         aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
                         aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
-                        googleHydrogenApiKey = prefs.getString("google_hydrogen_api_key", "") ?: "",
+                        googleHydrogenApiKey = KeyStoreSecretCipher.readOrMigrateSecret(
+                            prefs = prefs,
+                            prefKey = PREF_KEY_HYDROGEN_API_KEY,
+                            alias = PROFILE_SECRET_KEY_ALIAS
+                        ).orEmpty(),
                         enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false)
                     )
                     _profileFlow.value = roomProfile
@@ -157,7 +162,11 @@ class UserProfileManager(
             showNavLabels = prefs.getBoolean("show_nav_labels", true),
             aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
             aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
-            googleHydrogenApiKey = prefs.getString("google_hydrogen_api_key", "") ?: "",
+            googleHydrogenApiKey = KeyStoreSecretCipher.readOrMigrateSecret(
+                prefs = prefs,
+                prefKey = PREF_KEY_HYDROGEN_API_KEY,
+                alias = PROFILE_SECRET_KEY_ALIAS
+            ).orEmpty(),
             enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false)
         )
     }
@@ -495,7 +504,12 @@ class UserProfileManager(
 
     fun setGoogleHydrogenApiKey(apiKey: String) {
         val cleaned = apiKey.trim()
-        prefs.edit().putString("google_hydrogen_api_key", cleaned).apply()
+        KeyStoreSecretCipher.writeSecret(
+            prefs = prefs,
+            prefKey = PREF_KEY_HYDROGEN_API_KEY,
+            alias = PROFILE_SECRET_KEY_ALIAS,
+            plaintext = cleaned
+        )
         val updated = _profileFlow.value.copy(googleHydrogenApiKey = cleaned)
         _profileFlow.value = updated
     }
@@ -519,6 +533,8 @@ class UserProfileManager(
     }
 
     companion object {
+        private const val PROFILE_SECRET_KEY_ALIAS = "dapter_profile_secret_key"
+        private const val PREF_KEY_HYDROGEN_API_KEY = "google_hydrogen_api_key"
         private const val AVATAR_MAX_DIMENSION_PX = 512
         private const val AVATAR_COMPRESSION_QUALITY = 82
         private const val AVATAR_COMPACT_THRESHOLD_BYTES = 150L * 1024L
