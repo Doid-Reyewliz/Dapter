@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
@@ -76,6 +78,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -86,6 +89,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -105,6 +109,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -178,6 +183,7 @@ fun SettingsScreen(
     onSetAiMascot: (String) -> Unit = {},
     onSetAiEngineMode: (String) -> Unit = {},
     onSetGoogleHydrogenApiKey: (String) -> Unit = {},
+    onSetDeveloperMcpEnabled: (Boolean) -> Unit = {},
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -197,6 +203,11 @@ fun SettingsScreen(
     var hydrogenKeyVisible by remember { mutableStateOf(false) }
     var isTestingHydrogen by remember { mutableStateOf(false) }
     var hydrogenTestStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var autoBackupConfig by remember {
+        mutableStateOf(app.dapter.finance.data.worker.EncryptedBackupWorker.loadConfig(context))
+    }
+    var versionTapCount by remember { mutableStateOf(0) }
+    var devUnlockBanner by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.userProfile.googleHydrogenApiKey) {
         if (hydrogenKeyDraft != state.userProfile.googleHydrogenApiKey) {
@@ -245,6 +256,21 @@ fun SettingsScreen(
             } catch (t: Throwable) {
                 t.printStackTrace()
             }
+        }
+    }
+
+    val backupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri != null) {
+            runCatching {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }
+            val updated = autoBackupConfig.copy(folderUri = treeUri.toString())
+            autoBackupConfig = updated
+            app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
         }
     }
 
@@ -931,7 +957,7 @@ fun SettingsScreen(
                                 AppLanguage.RUSSIAN -> "Окто"
                                 AppLanguage.ENGLISH -> "Octo"
                             },
-                            Pair(Color(0xFF5B6CF6), Color(0xFF38BDF8))
+                            Pair(Color(0xFFEF4444), Color(0xFFFCA5A5))
                         ),
                         Triple(
                             AiMascotType.CAPY,
@@ -1613,9 +1639,9 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Күнделікті резервтік көшірме"
-                                    AppLanguage.RUSSIAN -> "Ежедневный бэкап"
-                                    AppLanguage.ENGLISH -> "Daily Backup"
+                                    AppLanguage.KAZAKH -> "Авто-резервтік көшірме"
+                                    AppLanguage.RUSSIAN -> "Авто-бэкап"
+                                    AppLanguage.ENGLISH -> "Auto-Backup"
                                 },
                                 style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -1623,12 +1649,38 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(2.dp))
+                            val freqSummary = if (!autoBackupConfig.enabled) {
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Өшірулі • қолмен баптау"
+                                    AppLanguage.RUSSIAN -> "Выключен • настройка расписания"
+                                    AppLanguage.ENGLISH -> "Disabled • tap to configure"
+                                }
+                            } else {
+                                val intervalLabel = when (autoBackupConfig.intervalHours) {
+                                    72L -> when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Әр 3 күнде"
+                                        AppLanguage.RUSSIAN -> "Раз в 3 дня"
+                                        AppLanguage.ENGLISH -> "Every 3 days"
+                                    }
+                                    168L -> when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Апта сайын"
+                                        AppLanguage.RUSSIAN -> "Раз в неделю"
+                                        AppLanguage.ENGLISH -> "Weekly"
+                                    }
+                                    else -> when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Күн сайын"
+                                        AppLanguage.RUSSIAN -> "Ежедневно"
+                                        AppLanguage.ENGLISH -> "Daily"
+                                    }
+                                }
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "$intervalLabel • ${autoBackupConfig.maxCopies} көшірме"
+                                    AppLanguage.RUSSIAN -> "$intervalLabel • до ${autoBackupConfig.maxCopies} копий"
+                                    AppLanguage.ENGLISH -> "$intervalLabel • up to ${autoBackupConfig.maxCopies} copies"
+                                }
+                            }
                             Text(
-                                text = when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Шифрланған көшірме 04:00-де сақталады"
-                                    AppLanguage.RUSSIAN -> "Шифрованная копия в 04:00"
-                                    AppLanguage.ENGLISH -> "Encrypted copy saved at 04:00 AM"
-                                },
+                                text = freqSummary,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subtitleColor,
                                 maxLines = 2,
@@ -2036,9 +2088,11 @@ fun SettingsScreen(
             app.dapter.finance.presentation.settings.StorageSettingsSection()
         }
 
-        // 7.6. Section: LOCAL BLIND MCP BRIDGE
-        item {
-            app.dapter.finance.presentation.settings.McpBridgeSettingsSection()
+        // 7.6. Section: LOCAL BLIND MCP BRIDGE (Personal / Developer-only, hidden behind 7 taps on App Version)
+        if (state.userProfile.enableDeveloperMcp) {
+            item {
+                app.dapter.finance.presentation.settings.McpBridgeSettingsSection()
+            }
         }
 
         // 8. Section: DATA MANAGEMENT (Delete All Data)
@@ -2120,6 +2174,71 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            // 9. App Version Footer (7 taps toggles Personal Developer Local MCP section)
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            tactile.onClick()
+                            if (state.userProfile.enableDeveloperMcp) {
+                                versionTapCount = 0
+                                onSetDeveloperMcpEnabled(false)
+                                devUnlockBanner = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Жергілікті MCP жасырылды"
+                                    AppLanguage.RUSSIAN -> "Локальный MCP скрыт"
+                                    AppLanguage.ENGLISH -> "Local MCP hidden"
+                                }
+                            } else {
+                                val next = versionTapCount + 1
+                                if (next >= 7) {
+                                    versionTapCount = 0
+                                    onSetDeveloperMcpEnabled(true)
+                                    devUnlockBanner = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Жеке жергілікті MCP ашылды"
+                                        AppLanguage.RUSSIAN -> "Личный локальный MCP открыт"
+                                        AppLanguage.ENGLISH -> "Personal Local MCP unlocked"
+                                    }
+                                } else {
+                                    versionTapCount = next
+                                    if (next >= 4) {
+                                        val left = 7 - next
+                                        devUnlockBanner = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "MCP ашуға тағы $left рет басыңыз"
+                                            AppLanguage.RUSSIAN -> "Ещё $left нажатия для открытия MCP"
+                                            AppLanguage.ENGLISH -> "$left more taps to unlock MCP"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        shape = PillShape,
+                        color = Color.Transparent,
+                        modifier = Modifier.testTag("settings_version_footer")
+                    ) {
+                        Text(
+                            text = "Dapter • v${app.dapter.finance.BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = subtitleColor.copy(alpha = 0.72f),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    devUnlockBanner?.let { banner ->
+                        Text(
+                            text = banner,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -2193,17 +2312,33 @@ fun SettingsScreen(
         }
     }
 
-    // Backup Options Dialog (Create or Restore Backup)
+    // Flexible Auto-Backup & Manual Backup Dialog
     if (showBackupOptionsDialog) {
+        val lastBackupFormatted = remember(autoBackupConfig.lastBackupTimestamp, strings.language) {
+            if (autoBackupConfig.lastBackupTimestamp > 0L) {
+                val fmt = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.forLanguageTag(strings.language.code))
+                fmt.format(java.util.Date(autoBackupConfig.lastBackupTimestamp))
+            } else {
+                when (strings.language) {
+                    AppLanguage.KAZAKH -> "Әлі жасалмаған"
+                    AppLanguage.RUSSIAN -> "Ещё не выполнялся"
+                    AppLanguage.ENGLISH -> "Not run yet"
+                }
+            }
+        }
         ExpressiveDialog(onDismissRequest = { showBackupOptionsDialog = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 600.dp)
+                    .heightIn(max = 640.dp)
                     .padding(24.dp)
             ) {
                 Text(
-                    text = "Daily Vault Backup",
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Автоматты бэкап баптаулары"
+                        AppLanguage.RUSSIAN -> "Автобэкап и резервные копии"
+                        AppLanguage.ENGLISH -> "Auto-Backup & Vault"
+                    },
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -2212,13 +2347,235 @@ fun SettingsScreen(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "Create an encrypted backup archive in your Downloads folder or restore from a previous backup file.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = subtitleColor
-                    )
+                    // 1. Enable / Disable Auto-Backup Switch
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Автоматты бэкап"
+                                    AppLanguage.RUSSIAN -> "Автоматический бэкап"
+                                    AppLanguage.ENGLISH -> "Automatic backup"
+                                },
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Соңғысы: $lastBackupFormatted"
+                                    AppLanguage.RUSSIAN -> "Последний: $lastBackupFormatted"
+                                    AppLanguage.ENGLISH -> "Last run: $lastBackupFormatted"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor
+                            )
+                        }
+                        Switch(
+                            checked = autoBackupConfig.enabled,
+                            onCheckedChange = { enabled ->
+                                tactile.onToggle()
+                                val updated = autoBackupConfig.copy(enabled = enabled)
+                                autoBackupConfig = updated
+                                app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                            },
+                            modifier = Modifier.testTag("auto_backup_enabled_switch")
+                        )
+                    }
+
+                    if (autoBackupConfig.enabled) {
+                        // 2. Frequency Selector (Daily / Every 3 days / Weekly)
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Жиілігі"
+                                AppLanguage.RUSSIAN -> "Периодичность"
+                                AppLanguage.ENGLISH -> "Schedule"
+                            },
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = subtitleColor
+                        )
+                        val intervals = listOf(
+                            24L to when (strings.language) {
+                                AppLanguage.KAZAKH -> "Күн сайын"
+                                AppLanguage.RUSSIAN -> "Ежедневно"
+                                AppLanguage.ENGLISH -> "Daily"
+                            },
+                            72L to when (strings.language) {
+                                AppLanguage.KAZAKH -> "3 күнде 1 рет"
+                                AppLanguage.RUSSIAN -> "Раз в 3 дня"
+                                AppLanguage.ENGLISH -> "Every 3d"
+                            },
+                            168L to when (strings.language) {
+                                AppLanguage.KAZAKH -> "Апта сайын"
+                                AppLanguage.RUSSIAN -> "Раз в неделю"
+                                AppLanguage.ENGLISH -> "Weekly"
+                            }
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            intervals.forEach { (hours, label) ->
+                                val selected = autoBackupConfig.intervalHours == hours
+                                Surface(
+                                    onClick = {
+                                        tactile.onToggle()
+                                        val updated = autoBackupConfig.copy(intervalHours = hours)
+                                        autoBackupConfig = updated
+                                        app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                                    },
+                                    shape = PillShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else softPillBg,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMediumEmphasized,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // 3. Retention Copies Selector (3 / 5 / 10)
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Сақталатын көшірмелер саны"
+                                AppLanguage.RUSSIAN -> "Хранить последних копий"
+                                AppLanguage.ENGLISH -> "Copies to keep"
+                            },
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = subtitleColor
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(3, 5, 10).forEach { count ->
+                                val selected = autoBackupConfig.maxCopies == count
+                                Surface(
+                                    onClick = {
+                                        tactile.onToggle()
+                                        val updated = autoBackupConfig.copy(maxCopies = count)
+                                        autoBackupConfig = updated
+                                        app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                                    },
+                                    shape = PillShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else softPillBg,
+                                ) {
+                                    Text(
+                                        text = "$count",
+                                        style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // 4. Require Charging Switch
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Тек қуаттау кезінде"
+                                    AppLanguage.RUSSIAN -> "Только на зарядке"
+                                    AppLanguage.ENGLISH -> "Only while charging"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = autoBackupConfig.requireCharging,
+                                onCheckedChange = { charging ->
+                                    tactile.onToggle()
+                                    val updated = autoBackupConfig.copy(requireCharging = charging)
+                                    autoBackupConfig = updated
+                                    app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                                }
+                            )
+                        }
+
+                        // 5. SAF Custom Folder Picker
+                        val hasCustomFolder = !autoBackupConfig.folderUri.isNullOrBlank()
+                        OutlinedButton(
+                            onClick = {
+                                tactile.onClick()
+                                backupFolderLauncher.launch(null)
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> if (hasCustomFolder) "Қалтаны өзгерту (SAF)" else "Бэкап қалтасын таңдау"
+                                    AppLanguage.RUSSIAN -> if (hasCustomFolder) "Сменить папку автобэкапа" else "Выбрать папку для автобэкапа"
+                                    AppLanguage.ENGLISH -> if (hasCustomFolder) "Change backup folder" else "Choose backup folder"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (hasCustomFolder) {
+                            TextButton(
+                                onClick = {
+                                    tactile.onClick()
+                                    val updated = autoBackupConfig.copy(folderUri = null)
+                                    autoBackupConfig = updated
+                                    app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                                }
+                            ) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Ішкі қоймаға қайтару"
+                                        AppLanguage.RUSSIAN -> "Сбросить на внутреннее хранилище"
+                                        AppLanguage.ENGLISH -> "Reset to private app storage"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+
+                        // 6. Run Auto-Backup Now
+                        FilledTonalButton(
+                            onClick = {
+                                tactile.onSuccess()
+                                app.dapter.finance.data.worker.EncryptedBackupWorker.runBackupNow(context)
+                                backupResultMsg = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Автобэкап фондық режимде іске қосылды"
+                                    AppLanguage.RUSSIAN -> "Автобэкап запущен в фоне"
+                                    AppLanguage.ENGLISH -> "Encrypted auto-backup started in background"
+                                }
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Қазір бэкап жасау"
+                                    AppLanguage.RUSSIAN -> "Выполнить автобэкап сейчас"
+                                    AppLanguage.ENGLISH -> "Run auto-backup now"
+                                }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = dividerColor)
+
                     Button(
                         onClick = {
                             tactile.onClick()
@@ -2264,7 +2621,7 @@ fun SettingsScreen(
                         Text(strings.btnRestoreBackup)
                     }
                 }
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -2279,7 +2636,13 @@ fun SettingsScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Text("Close")
+                        Text(
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Жабу"
+                                AppLanguage.RUSSIAN -> "Закрыть"
+                                AppLanguage.ENGLISH -> "Close"
+                            }
+                        )
                     }
                 }
             }

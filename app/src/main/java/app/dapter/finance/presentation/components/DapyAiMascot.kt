@@ -182,52 +182,52 @@ fun rememberAiMascotChatTheme(mascotType: AiMascotType): AiMascotChatTheme {
             }
 
             AiMascotType.OCTO -> {
-                val indigo = Color(0xFF4338CA)
-                val oceanCyan = Color(0xFF0EA5E9)
-                val periwinkle = Color(0xFF5B6CF6)
+                val crimson = Color(0xFFDC2626)
+                val coralRed = Color(0xFFEF4444)
+                val roseRed = Color(0xFFF43F5E)
                 if (isDark) {
                     AiMascotChatTheme(
-                        primaryAccent = periwinkle,
-                        secondaryAccent = oceanCyan,
-                        userBubbleBg = indigo.copy(alpha = 0.38f),
-                        userBubbleBorder = periwinkle.copy(alpha = 0.42f),
-                        userBubbleText = Color(0xFFE0ECFF),
-                        assistantBubbleBg = oceanCyan.copy(alpha = 0.32f),
-                        assistantBubbleBorder = Color(0xFF38BDF8).copy(alpha = 0.45f),
-                        assistantBubbleText = Color(0xFFE0F4FF),
-                        suggestionStart = indigo.copy(alpha = 0.36f),
-                        suggestionEnd = oceanCyan.copy(alpha = 0.34f),
-                        suggestionBorder = Color(0xFF38BDF8).copy(alpha = 0.18f),
-                        suggestionText = Color(0xFFE0F2FE),
-                        sendGradientStart = periwinkle.copy(alpha = 0.60f),
-                        sendGradientEnd = oceanCyan.copy(alpha = 0.68f),
-                        sendBorder = Color(0xFF7DD3FC).copy(alpha = 0.48f),
-                        inputBg = Color(0xFF172234).copy(alpha = 0.88f),
+                        primaryAccent = Color(0xFFF87171),
+                        secondaryAccent = Color(0xFFFB7185),
+                        userBubbleBg = crimson.copy(alpha = 0.36f),
+                        userBubbleBorder = Color(0xFFF87171).copy(alpha = 0.44f),
+                        userBubbleText = Color(0xFFFFE4E6),
+                        assistantBubbleBg = roseRed.copy(alpha = 0.32f),
+                        assistantBubbleBorder = Color(0xFFFB7185).copy(alpha = 0.46f),
+                        assistantBubbleText = Color(0xFFFFECEF),
+                        suggestionStart = crimson.copy(alpha = 0.36f),
+                        suggestionEnd = roseRed.copy(alpha = 0.34f),
+                        suggestionBorder = Color(0xFFFB7185).copy(alpha = 0.24f),
+                        suggestionText = Color(0xFFFFE4E6),
+                        sendGradientStart = coralRed.copy(alpha = 0.72f),
+                        sendGradientEnd = roseRed.copy(alpha = 0.78f),
+                        sendBorder = Color(0xFFFDA4AF).copy(alpha = 0.48f),
+                        inputBg = Color(0xFF28161C).copy(alpha = 0.88f),
                         inputBorder = Color.Transparent,
-                        inputFocusedBorder = Color(0xFF38BDF8).copy(alpha = 0.72f),
-                        ambientGlow = oceanCyan.copy(alpha = 0.15f),
+                        inputFocusedBorder = Color(0xFFF87171).copy(alpha = 0.74f),
+                        ambientGlow = coralRed.copy(alpha = 0.16f),
                     )
                 } else {
                     AiMascotChatTheme(
-                        primaryAccent = indigo,
-                        secondaryAccent = Color(0xFF0284C7),
-                        userBubbleBg = periwinkle.copy(alpha = 0.16f),
-                        userBubbleBorder = periwinkle.copy(alpha = 0.30f),
-                        userBubbleText = Color(0xFF1E1B5E),
-                        assistantBubbleBg = oceanCyan.copy(alpha = 0.16f),
-                        assistantBubbleBorder = oceanCyan.copy(alpha = 0.32f),
-                        assistantBubbleText = Color(0xFF063A59),
-                        suggestionStart = periwinkle.copy(alpha = 0.15f),
-                        suggestionEnd = oceanCyan.copy(alpha = 0.16f),
-                        suggestionBorder = oceanCyan.copy(alpha = 0.25f),
-                        suggestionText = Color(0xFF0C2D57),
-                        sendGradientStart = periwinkle.copy(alpha = 0.85f),
-                        sendGradientEnd = oceanCyan.copy(alpha = 0.88f),
-                        sendBorder = oceanCyan.copy(alpha = 0.35f),
-                        inputBg = Color(0xFFECF7FF),
+                        primaryAccent = crimson,
+                        secondaryAccent = Color(0xFFE11D48),
+                        userBubbleBg = coralRed.copy(alpha = 0.15f),
+                        userBubbleBorder = coralRed.copy(alpha = 0.30f),
+                        userBubbleText = Color(0xFF5C1116),
+                        assistantBubbleBg = roseRed.copy(alpha = 0.14f),
+                        assistantBubbleBorder = roseRed.copy(alpha = 0.28f),
+                        assistantBubbleText = Color(0xFF6B1024),
+                        suggestionStart = coralRed.copy(alpha = 0.15f),
+                        suggestionEnd = roseRed.copy(alpha = 0.15f),
+                        suggestionBorder = coralRed.copy(alpha = 0.26f),
+                        suggestionText = Color(0xFF641219),
+                        sendGradientStart = coralRed.copy(alpha = 0.88f),
+                        sendGradientEnd = roseRed.copy(alpha = 0.90f),
+                        sendBorder = roseRed.copy(alpha = 0.36f),
+                        inputBg = Color(0xFFFFF1F2),
                         inputBorder = Color.Transparent,
-                        inputFocusedBorder = Color(0xFF0284C7).copy(alpha = 0.65f),
-                        ambientGlow = oceanCyan.copy(alpha = 0.10f),
+                        inputFocusedBorder = crimson.copy(alpha = 0.65f),
+                        ambientGlow = coralRed.copy(alpha = 0.11f),
                     )
                 }
             }
@@ -723,6 +723,16 @@ fun DapyAiMascot(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            if (!isCompact) {
+                drawMascotOrbitParticles(
+                    mascotType = mascotType,
+                    mood = effectiveMood,
+                    isDark = isDark,
+                    floatPhase = floatPhase.value,
+                    activityPulse = activityPulse.value,
+                    showShadow = showShadow,
+                )
+            }
             when (mascotType) {
                 AiMascotType.DAPY -> drawDapyMascot(
                     mood = effectiveMood,
@@ -1288,7 +1298,7 @@ private fun DrawScope.drawDapySvgGlassesFace(
 }
 
 // ============================================================================
-// 2. OCTO — Cute 3D Baby Octopus (Deep Indigo-Periwinkle + Cyan Bubbles)
+// 2. OCTO — Cute 3D Baby Octopus (Glossy Crimson-Red + Coral-Rose Bubbles)
 // ============================================================================
 private fun DrawScope.drawOctoMascot(
     isDark: Boolean,
@@ -1320,12 +1330,12 @@ private fun DrawScope.drawOctoMascot(
     val headW = minDim * (if (showShadow) 0.64f else 0.72f)
     val headH = headW * 0.90f
 
-    val octoTop = Color(0xFFA5B4FC)
-    val octoMid = Color(0xFF5B6CF6)
-    val octoDeep = Color(0xFF282B8A)
-    val octoTentacleDark = Color(0xFF312E81)
-    val cyanGlow = Color(0xFF67E8F9)
-    val cyanRim = Color(0xFF38BDF8)
+    val octoTop = Color(0xFFFCA5A5)
+    val octoMid = Color(0xFFEF4444)
+    val octoDeep = Color(0xFF991B1B)
+    val octoTentacleDark = Color(0xFF7F1D1D)
+    val coralGlow = Color(0xFFFDA4AF)
+    val coralRim = Color(0xFFFB7185)
 
     if (showShadow) {
         drawFloatingShadow(
@@ -1335,7 +1345,7 @@ private fun DrawScope.drawOctoMascot(
             h = minDim * 0.09f,
             floatOffsetY = floatOffsetY,
             minDim = minDim,
-            shadowColor = if (isDark) Color(0xFF020617) else Color(0xFF312E81),
+            shadowColor = if (isDark) Color(0xFF1A0509) else Color(0xFF7F1D1D),
         )
     }
 
@@ -1385,7 +1395,7 @@ private fun DrawScope.drawOctoMascot(
                             cornerRadius = CornerRadius(tentW * 0.5f, tentW * 0.5f),
                         )
                         drawCircle(
-                            color = Color(0xFF7DD3FC).copy(alpha = 0.80f),
+                            color = Color(0xFFFDA4AF).copy(alpha = 0.82f),
                             radius = tentW * 0.22f,
                             center = Offset(tx, tentBaseY + tentH * 0.58f),
                         )
@@ -1413,7 +1423,7 @@ private fun DrawScope.drawOctoMascot(
                 )
                 drawOval(
                     brush = Brush.radialGradient(
-                        colors = listOf(cyanGlow.copy(alpha = 0.36f), Color.Transparent),
+                        colors = listOf(coralGlow.copy(alpha = 0.36f), Color.Transparent),
                         center = Offset(cx, headTop + headH * 0.94f),
                         radius = headW * 0.50f,
                     ),
@@ -1441,8 +1451,8 @@ private fun DrawScope.drawOctoMascot(
                     mood = mood,
                     blinkOpenness = blinkOpenness,
                     activityPulse = activityPulse,
-                    eyeFill = Color(0xFF0B1426),
-                    cheekGlow = cyanGlow,
+                    eyeFill = Color(0xFF23080D),
+                    cheekGlow = coralGlow,
                     isCompact = isCompact,
                 )
             }
@@ -1457,8 +1467,8 @@ private fun DrawScope.drawOctoMascot(
         draw3dPearl(
             center = b1Center,
             radius = minDim * (if (isCompact) 0.048f else 0.042f) * (1f + activityPulse * 0.12f),
-            topColor = cyanGlow,
-            bottomColor = cyanRim,
+            topColor = coralGlow,
+            bottomColor = coralRim,
         )
         if (!isCompact) {
             val b2Center = Offset(
@@ -1469,7 +1479,91 @@ private fun DrawScope.drawOctoMascot(
                 center = b2Center,
                 radius = minDim * 0.026f,
                 topColor = Color.White,
-                bottomColor = cyanGlow,
+                bottomColor = coralGlow,
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawMascotOrbitParticles(
+    mascotType: AiMascotType,
+    mood: DapyMascotMood,
+    isDark: Boolean,
+    floatPhase: Float,
+    activityPulse: Float,
+    showShadow: Boolean,
+) {
+    val minDim = minOf(size.width, size.height)
+    if (minDim < 72f) return
+    val cx = size.width * 0.50f
+    val cy = size.height * (if (showShadow) 0.44f else 0.48f)
+
+    val (primaryColor, secondaryColor) = when (mascotType) {
+        AiMascotType.DAPY -> Color(0xFF7DD3FC) to Color(0xFFA78BFA)
+        AiMascotType.OCTO -> Color(0xFFFDA4AF) to Color(0xFFEF4444)
+        AiMascotType.CAPY -> Color(0xFFFDE68A) to Color(0xFFFB923C)
+    }
+    val isActive = mood == DapyMascotMood.THINKING || mood == DapyMascotMood.SPEAKING || mood == DapyMascotMood.MAKING_CHANGES
+    val baseAlpha = (if (isDark) 0.72f else 0.62f) + (if (isActive) activityPulse * 0.20f else 0f)
+
+    // 7 delicate floating micro-particles orbiting gently around the mascot
+    val orbitSpecs = arrayOf(
+        floatArrayOf(-0.43f, -0.32f, 0.022f, 0.0f, 1f),   // top-left sparkle
+        floatArrayOf(0.44f, -0.26f, 0.020f, 1.3f, 0f),    // top-right orb
+        floatArrayOf(-0.46f, 0.08f, 0.015f, 2.4f, 0f),    // mid-left dot
+        floatArrayOf(0.47f, 0.14f, 0.023f, 3.6f, 1f),     // mid-right sparkle
+        floatArrayOf(-0.34f, 0.34f, 0.014f, 4.7f, 0f),    // bottom-left dot
+        floatArrayOf(0.35f, -0.40f, 0.014f, 5.4f, 0f),    // upper-right tiny dot
+        floatArrayOf(-0.18f, -0.44f, 0.016f, 0.8f, 0f),   // crown dot
+    )
+
+    for (i in orbitSpecs.indices) {
+        val spec = orbitSpecs[i]
+        val phaseOffset = spec[3]
+        val driftX = cos(floatPhase + phaseOffset) * minDim * 0.024f
+        val driftY = sin(floatPhase * 1.15f + phaseOffset) * minDim * 0.032f
+        val px = cx + spec[0] * minDim + driftX
+        val py = cy + spec[1] * minDim + driftY
+        val twinkle = 0.55f + 0.45f * sin(floatPhase * 1.5f + phaseOffset * 1.7f)
+        val radius = minDim * spec[2] * (0.85f + twinkle * 0.30f)
+        val color = if (i % 2 == 0) primaryColor else secondaryColor
+        val alpha = (baseAlpha * twinkle).coerceIn(0.18f, 0.92f)
+
+        // Soft ambient glow halo
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(color.copy(alpha = alpha * 0.55f), Color.Transparent),
+                center = Offset(px, py),
+                radius = radius * 2.8f,
+            ),
+            radius = radius * 2.8f,
+            center = Offset(px, py),
+        )
+
+        if (spec[4] > 0.5f) {
+            // Soft 4-point luminous diamond sparkle (pure decorative particle, never on cards/avatars)
+            val rLong = radius * 1.65f
+            val rShort = radius * 0.42f
+            val sparklePath = Path().apply {
+                moveTo(px, py - rLong)
+                quadraticTo(px + rShort, py - rShort, px + rLong, py)
+                quadraticTo(px + rShort, py + rShort, px, py + rLong)
+                quadraticTo(px - rShort, py + rShort, px - rLong, py)
+                quadraticTo(px - rShort, py - rShort, px, py - rLong)
+                close()
+            }
+            drawPath(path = sparklePath, color = Color.White.copy(alpha = alpha * 0.90f))
+            drawPath(path = sparklePath, color = color.copy(alpha = alpha * 0.55f))
+        } else {
+            drawCircle(
+                color = color.copy(alpha = alpha),
+                radius = radius,
+                center = Offset(px, py),
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = alpha * 0.72f),
+                radius = radius * 0.45f,
+                center = Offset(px - radius * 0.2f, py - radius * 0.2f),
             )
         }
     }

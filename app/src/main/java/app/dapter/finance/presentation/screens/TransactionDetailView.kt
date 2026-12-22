@@ -951,8 +951,15 @@ fun TransactionDetailView(
                         }
                     }
 
-                    // Tags Section (if any)
-                    if (transaction.tags.isNotEmpty()) {
+                    // Tags Section (hide internal auto_captured technical tag)
+                    val visibleTags = remember(transaction.tags) {
+                        transaction.tags.filterNot { tag ->
+                            val clean = tag.removePrefix("#").trim()
+                            clean.equals("auto_captured", ignoreCase = true) ||
+                                clean.equals("auto captured", ignoreCase = true)
+                        }
+                    }
+                    if (visibleTags.isNotEmpty()) {
                         BentoCard(
                             modifier = Modifier.fillMaxWidth(),
                             cornerSize = 22.dp,
@@ -977,7 +984,7 @@ fun TransactionDetailView(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    transaction.tags.forEach { tag ->
+                                    visibleTags.forEach { tag ->
                                         Surface(
                                             shape = ChipShape,
                                             color = MaterialTheme.colorScheme.surfaceContainerHighest

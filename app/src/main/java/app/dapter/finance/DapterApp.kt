@@ -261,8 +261,8 @@ class DapterApp : Application(), ImageLoaderFactory {
                                 categoryId = currentCats.find { it.name.contains("Перевод", ignoreCase = true) || it.name.contains("Финансы", ignoreCase = true) }?.id ?: 9L,
                                 merchant = "Снятие наличных в банкомате",
                                 timestamp = notification.timestamp,
-                                note = "Авто-перевод в буфер наличных",
-                                tags = listOf("cash_buffer", "atm", "auto_captured"),
+                                note = "auto captured",
+                                tags = listOf("cash_buffer", "atm"),
                                 isAutoCaptured = true,
                                 rawNotificationText = notification.rawText
                             )
@@ -321,8 +321,8 @@ class DapterApp : Application(), ImageLoaderFactory {
                             subcategoryId = finalSubcategoryId,
                             merchant = finalMerchant,
                             timestamp = notification.timestamp,
-                            note = "Auto-captured from ${notification.bankBrand.displayName}",
-                            tags = listOf("auto_captured"),
+                            note = "auto captured",
+                            tags = emptyList(),
                             isAutoCaptured = true,
                             rawNotificationText = notification.rawText
                         )

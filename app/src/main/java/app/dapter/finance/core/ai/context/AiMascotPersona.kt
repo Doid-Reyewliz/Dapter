@@ -31,6 +31,23 @@ enum class AiMascotPersona(
         }
     }
 
+    fun greetingHeadline(language: AppLanguage, userName: String): String {
+        val cleanName = userName.trim()
+        return if (cleanName.isNotEmpty()) {
+            when (language) {
+                AppLanguage.KAZAKH -> "Сәлем, $cleanName!"
+                AppLanguage.RUSSIAN -> "Привет, $cleanName!"
+                AppLanguage.ENGLISH -> "Hi, $cleanName!"
+            }
+        } else {
+            when (language) {
+                AppLanguage.KAZAKH -> "Сәлем!"
+                AppLanguage.RUSSIAN -> "Привет!"
+                AppLanguage.ENGLISH -> "Hello!"
+            }
+        }
+    }
+
     fun greetingSubtitle(language: AppLanguage): String = when (this) {
         DAPY -> when (language) {
             AppLanguage.KAZAKH -> "Dapy • Қаржы бойынша не көмектесейін?"

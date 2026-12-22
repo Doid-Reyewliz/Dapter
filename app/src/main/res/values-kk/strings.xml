@@ -15,4 +15,6 @@
     <string name="shortcut_scan_long">Чекті сканерлеу</string>
     <string name="safe_to_spend_title">Бүгінге қолжетімді</string>
     <string name="add_expense_action">+ Шығыс</string>
+    <string name="dapy_widget_label">Dapy AI</string>
+    <string name="dapy_widget_description">Күндік лимит және ЖИ-чатқа жылдам өту бар Dapy маскоты</string>
 </resources>

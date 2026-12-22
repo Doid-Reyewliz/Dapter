@@ -321,15 +321,15 @@ class AppStrings(val language: AppLanguage) {
 
     // Transaction Grouping
     val groupTransactions: String = when (language) {
-        AppLanguage.KAZAKH -> "1-ге топтастыру"
-        AppLanguage.RUSSIAN -> "Сгруппировать в 1"
-        AppLanguage.ENGLISH -> "Group into 1"
+        AppLanguage.KAZAKH -> "Біріктіру"
+        AppLanguage.RUSSIAN -> "Объединить"
+        AppLanguage.ENGLISH -> "Group"
     }
 
     val groupTransactionsTitle: String = when (language) {
-        AppLanguage.KAZAKH -> "Транзакцияларды топтастыру"
-        AppLanguage.RUSSIAN -> "Группировка транзакций"
-        AppLanguage.ENGLISH -> "Group Transactions"
+        AppLanguage.KAZAKH -> "Топтастыру"
+        AppLanguage.RUSSIAN -> "Группировка"
+        AppLanguage.ENGLISH -> "Grouping"
     }
 
     val groupedBadge: String = when (language) {

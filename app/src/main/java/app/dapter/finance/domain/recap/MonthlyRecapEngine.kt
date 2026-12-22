@@ -134,6 +134,120 @@ object MonthlyRecapEngine {
     }
 
     /**
+     * Computes full-year financial recap statistics ("Итоги года") for [year] across Jan 1..Dec 31 UTC.
+     */
+    fun computeYearlyRecap(
+        transactions: List<Transaction>,
+        categories: List<Category>,
+        year: Int,
+        exchangeRates: Map<String, Double> = emptyMap(),
+        groupedChildrenMap: Map<Long, List<Transaction>> = emptyMap(),
+        displayLocale: Locale = Locale.US
+    ): MonthlyRecapData {
+        val utc = TimeZone.getTimeZone("UTC")
+        val cal = Calendar.getInstance(utc).apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, Calendar.JANUARY)
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val startTime = cal.timeInMillis
+        val daysInYear = cal.getActualMaximum(Calendar.DAY_OF_YEAR).coerceAtLeast(365)
+        cal.set(Calendar.MONTH, Calendar.DECEMBER)
+        cal.set(Calendar.DAY_OF_MONTH, 31)
+        cal.set(Calendar.HOUR_OF_DAY, 23)
+        cal.set(Calendar.MINUTE, 59)
+        cal.set(Calendar.SECOND, 59)
+        cal.set(Calendar.MILLISECOND, 999)
+        val endTime = cal.timeInMillis
+
+        val nowCal = Calendar.getInstance(utc)
+        val elapsedDays = if (nowCal.get(Calendar.YEAR) == year) {
+            nowCal.get(Calendar.DAY_OF_YEAR).coerceIn(1, daysInYear)
+        } else {
+            daysInYear
+        }
+
+        val yearlyTxs = transactions.filter { tx ->
+            tx.splitParentId == null &&
+                !tx.isExcludedFromAnalytics &&
+                tx.timestamp in startTime..endTime &&
+                tx.type != TransactionType.TRANSFER
+        }
+
+        var totalIncome = 0.0
+        var totalExpenses = 0.0
+        val categoryExpenses = mutableMapOf<Long, Double>()
+        var largestExpense: Transaction? = null
+        var maxExpenseKzt = -1.0
+
+        for (tx in yearlyTxs) {
+            val effectiveKzt = MainUiStateCalculations.effectiveTxAmountInKzt(
+                tx = tx,
+                groupedChildrenMap = groupedChildrenMap,
+                exchangeRates = exchangeRates
+            )
+            when (tx.type) {
+                TransactionType.INCOME -> totalIncome += effectiveKzt
+                TransactionType.EXPENSE -> {
+                    totalExpenses += effectiveKzt
+                    categoryExpenses[tx.categoryId] = categoryExpenses.getOrDefault(tx.categoryId, 0.0) + effectiveKzt
+                    if (effectiveKzt > maxExpenseKzt) {
+                        maxExpenseKzt = effectiveKzt
+                        largestExpense = tx
+                    }
+                }
+                TransactionType.TRANSFER -> Unit
+            }
+        }
+
+        val netBalance = totalIncome - totalExpenses
+        val savingsRate = if (totalIncome > 0.0) {
+            ((netBalance / totalIncome) * 100.0).coerceIn(-100.0, 100.0)
+        } else {
+            0.0
+        }
+
+        val categoryMap = categories.associateBy { it.id }
+        val topCategories = categoryExpenses.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { (catId, amount) ->
+                val category = categoryMap[catId]
+                TopCategoryRecapItem(
+                    categoryId = catId,
+                    categoryName = category?.name ?: "Uncategorized",
+                    iconName = category?.iconName ?: "category",
+                    colorHex = category?.colorHex ?: "#94A3B8",
+                    amount = amount,
+                    percentageOfTotal = if (totalExpenses > 0.0) (amount / totalExpenses) * 100.0 else 0.0
+                )
+            }
+
+        val displayLabel = when (displayLocale.language.lowercase()) {
+            "kk" -> "$year жыл"
+            "ru" -> "$year год"
+            else -> year.toString()
+        }
+
+        return MonthlyRecapData(
+            monthKey = year.toString(),
+            monthDisplayName = displayLabel,
+            totalIncome = totalIncome,
+            totalExpenses = totalExpenses,
+            netBalance = netBalance,
+            savingsRate = savingsRate,
+            topCategories = topCategories,
+            totalTransactionCount = yearlyTxs.size,
+            dailyAverageSpending = if (elapsedDays > 0) totalExpenses / elapsedDays else 0.0,
+            largestExpense = largestExpense
+        )
+    }
+
+    /**
      * Parses a month key of form "YYYY-MM" into (year, month), falling back to the current UTC month.
      */
     fun parseYearMonth(monthKey: String?): Pair<Int, Int> {

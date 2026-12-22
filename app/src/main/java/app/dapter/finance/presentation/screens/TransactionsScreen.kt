@@ -644,8 +644,9 @@ fun TransactionsScreen(
                                 itemVerticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
+                                    modifier = Modifier.weight(1f, fill = false),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     IconButton(
                                         onClick = {
@@ -664,7 +665,7 @@ fun TransactionsScreen(
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
                                         Text(
                                             text = "${strings.selectedCount}: ${state.selectedTransactionIdsForGrouping.size}",
                                             style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),

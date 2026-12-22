@@ -3014,6 +3014,10 @@ class MainViewModel(
         userProfileManager.setGoogleHydrogenApiKey(apiKey)
     }
 
+    fun setDeveloperMcpEnabled(enabled: Boolean) {
+        userProfileManager.setDeveloperMcpEnabled(enabled)
+    }
+
     fun selectAnalyticsMonth(monthKey: String?) {
         _uiState.update { it.copy(analyticsSelectedMonthKey = monthKey, analyticsSelectedCategoryId = null) }
     }
