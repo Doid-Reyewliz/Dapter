@@ -15,3 +15,5 @@ debug.keystore
 skills-lock.json
 *.litertlm
 local-models/
+*.md
+!README.md
