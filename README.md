@@ -6,12 +6,13 @@
 
 <p align="center">
   <b>100% автономное, приватное приложение для учёта личных финансов и бюджетирования на Android</b><br/>
-  <i>Автоматический перехват уведомлений банков Казахстана, офлайн-парсинг PDF/CSV выписок, сканер ОФД-чеков, умные правила и аналитика Material 3 Expressive</i>
+  <i>Локальный мультимодальный AI-ассистент (Gemma 4 / Qwen3), перехват уведомлений банков Казахстана, офлайн-парсинг PDF/CSV выписок, сканер ОФД-чеков и аналитика Material 3 Expressive</i>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Platform: Android" />
-  <img src="https://img.shields.io/badge/Version-1.2.0-10B981?style=for-the-badge" alt="Version 1.2.0" />
+  <img src="https://img.shields.io/badge/Version-2.0.0-10B981?style=for-the-badge" alt="Version 2.0.0" />
+  <img src="https://img.shields.io/badge/On--Device_AI-Gemma_4_%2F_Qwen3-7C3AED?style=for-the-badge&logo=google&logoColor=white" alt="On-Device AI" />
   <img src="https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack_Compose-Material_3_Expressive-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Compose & M3" />
   <img src="https://img.shields.io/badge/minSdk-24_(Android_7.0%2B)-informational?style=for-the-badge" alt="minSdk 24" />
@@ -24,11 +25,11 @@
 
 ## 📖 О проекте
 
-**Dapter** (`app.dapter.finance`) — современное Android-приложение для управления личными финансами с фокусом на **абсолютную приватность данных** и экосистему банков Казахстана и Центральной Азии.
+**Dapter** (`app.dapter.finance`) — современное Android-приложение для управления личными финансами с фокусом на **абсолютную приватность данных**, локальный on-device AI и экосистему банков Казахстана и Центральной Азии.
 
-Dapter **не требует регистрации, не использует облачный бэкенд и не собирает телеметрию**. Все транзакции, балансы, выписки, чеки и зашифрованные бэкапы хранятся исключительно локально на устройстве в базе Room.
+Dapter **не требует регистрации, не использует облачный бэкенд и не собирает телеметрию**. Все транзакции, балансы, выписки, чеки, зашифрованные бэкапы и работа локального ИИ выполняются исключительно на вашем устройстве.
 
-Интерфейс построен на **Material 3 Expressive** с адаптивной Светлой/Тёмной темами, плавной навигацией и интерактивными **Bento Grid** карточками аналитики.
+Интерфейс построен на **Material 3 Expressive** (`HorizontalFloatingToolbar`, `SegmentedListItem`, `MotionScheme.expressive()`) с адаптивной Светлой/Тёмной темами, плавной навигацией и интерактивными **Bento Grid** карточками аналитики.
 
 ---
 
@@ -40,56 +41,71 @@ Dapter **не требует регистрации, не использует �
 
 ---
 
-## ✨ Ключевые возможности (v1.2.0)
+## ✨ Ключевые возможности (v2.0.0)
 
-### ⚡ 1. Автозахват банковских уведомлений, SMS и свои правила парсинга
+### 🤖 1. Локальный мультимодальный AI-ассистент (LiteRT-LM + Gemma 4 / Qwen3)
+- **Каталог из 4 локальных моделей (`LocalAiModelCatalogSheet`)** с автоматическим подбором под ОЗУ устройства (`DeviceRamAdvisor`):
+  - **Gemma 4 E4B** (Vision + Audio + Thinking) — флагманская точность и мультимодальность (рекомендуется для 12+ ГБ RAM).
+  - **Gemma 4 E2B** (Vision + Audio) — сбалансированная мультимодальная модель для 8+ ГБ RAM.
+  - **Qwen3 1.7B** и **Qwen3 0.6B** — быстрые компактные текстовые модели для устройств с меньшим объёмом памяти.
+- **Ускорение Gemma 4**: включён `SpeculativeDecodingMode.ON` (**+72%** скорости генерации на Pixel 10 Pro) и адаптивная загрузка Vision/Audio-энкодеров (прелоад на 12+ ГБ RAM, ленивая подгрузка на 8–11 ГБ RAM).
+- **Нативный read-only Function Calling (`DapterFinanceToolSet`)**: 6 безопасных `@Tool`-инструментов с журналированием provenance (`TurnToolLedger`) — модель запрашивает точные суммы, категории, бюджеты и долги напрямую из локальной Room БД без права её изменять.
+- **Anti-Hallucination Verifier v2 и кликабельные источники (`GroundedSourceChip`)**: проверка цифр и фактов в аналитических ответах + интерактивные чипы-ссылки на реальные операции и периоды.
+- **Gemma 4 Vision (фото чеков и скриншоты банков)**: анализ изображений прямо в сканере чеков (`ReceiptScannerScreen`) и в чате (`+` → `ModalBottomSheet` → `AddReviewCard`).
+- **Офлайн-голосовой ввод (Gemma 4 Audio)**: локальная запись 16 кГц WAV (`OfflineWavAudioRecorder`) и расшифровка на устройстве без интернета с автоматическим fallback на Android `SpeechRecognizer`.
+- **Режим «Глубокий анализ» (Thinking)**, настраиваемый маскот **Dapy** (5 настроений + домашний виджет) и опциональный гибридный режим.
+
+### ⚡ 2. Автозахват банковских уведомлений, SMS и свои правила парсинга
 - **Перехват в реальном времени**: `BankNotificationService` (`NotificationListenerService`), `FinFlowForegroundService` и `BootReceiver` фиксируют покупки, переводы, пополнения, кэшбэк, последние 4 цифры карты и актуальный баланс.
 - **Сканер SMS-входящих (`SmsInboxScanner`)**: импорт исторических банковских SMS без облака.
 - **Конструктор правил (`ParserRulesScreen` + `TeachMessageSheet`)**: обучение парсера на любых новых шаблонах сообщений (`CustomRuleEngine`, `MessageTemplate`), адаптивное обучение категориям (`LearnCategoryUseCase`) и P2P-правила.
 - **Дедупликация (`TransactionDeduplicator`)**: склейка дублей между Push, SMS и выписками + tombstone-хеши удалённых операций.
 
-### 🏦 2. Поддержка банков Казахстана и офлайн-импорт выписок (PDF & CSV)
+### 🏦 3. Поддержка банков Казахстана и офлайн-импорт выписок (PDF & CSV)
 Реестр БИК/IBAN Национального Банка РК (`BankCodeRegistry`) и офлайн-парсинг выписок на устройстве через `pdfbox-android` (UTF-8 / Windows-1251):
 - **Kaspi Bank** (Gold, Pay, Red), **Freedom Bank** (SuperCard, Цифра, MyFreedom), **Halyk Bank** (Homebank), **ForteBank**, **Bereke Bank**, **Bank CenterCredit (BCC.KZ)**, **Jusan Bank**, **Eurasian Bank**, **Home Credit Bank (HCB)**, **Altyn Bank, Bank RBK, Otbasy Bank, KMF, Kazpost** и др.
 
-### 🧾 3. Сканер чеков, ОФД QR и точный сплит (`MoneyMath`)
-- **Сканер чеков (`ReceiptScannerScreen`)**: распознавание чеков (`ReceiptImageAnalyzer`) и казахстанских фискальных QR-кодов ОФД (`FiscalQrParser`).
+### 🧾 4. Сканер чеков, ОФД QR и точный сплит (`MoneyMath`)
+- **Сканер чеков (`ReceiptScannerScreen`)**: распознавание чеков (`ReceiptImageAnalyzer` + `AiReceiptStructurer` на Gemma 4 Vision) и казахстанских фискальных QR-кодов ОФД (`FiscalQrParser`).
 - **Разделение чеков (`ReceiptSplitter`)**: пресеты и произвольные доли с точной десятичной математикой **`MoneyMath`** (`BigDecimal`, `HALF_UP`, без потери тиынов/копеек).
 
-### 🧠 4. Умные финансовые инструменты
+### 🧠 5. Умные финансовые инструменты
 - **Долги и займы (`DebtsScreen`)**: учёт «Мне должны / Я должен», пометка любой транзакции как долга (`MarkTransactionAsLoanUseCase`), частичные и полные возвраты.
 - **Группировка и пакетное редактирование**: объединение операций в группы (`TransactionGroup`), массовое изменение категории/счёта (`BatchEditTransactionsBottomSheet`) и **Inbox Zero** свайп-разбор (`InboxZeroSwipeScreen`).
 - **Бюджеты, Копилка, Подписки и Анти-импульс**: лимиты по категориям с контролем темпа (`BudgetPace`), финансовые цели (`Goals`), календарь регулярных списаний (`SubscriptionCalendarEngine`, `RecurringPaymentWorker`) и вишлист с таймером охлаждения (`ImpulseCooldown`).
 - **Эвристики**: автоматчинг внутренних переводов (`InternalTransferMatcher`), возвратов и кэшбэка (`SplitRefundMatcher`), детектор подписок-утечек (`LeakHunterEngine`), `ConscienceDetectors` и **Time-Cost Lens** (стоимость покупок в часах работы).
 
-### 📊 5. Глубокая аналитика и Monthly Recap
+### 📊 6. Глубокая аналитика и Monthly Recap
 - **Financial Health Score**, **прогноз кэшфлоу** (`CashflowForecast`, `SpendOutlook`) и **симулятор сценариев** (`ScenarioSandbox`).
 - **Визуализации**: 26-недельная тепловая карта (`CashFlow26WeekHeatmapCard`), недельный ритм, суточные привычки трат, месячное сравнение и интерактивная лента календаря.
 - **Monthly Recap (`MonthlyRecapScreen`)**: сторис-итоги месяца с экспортом **PNG-постера** (`RecapImageExporter`), **PDF-отчёта** (`RecapPdfExporter`) и карточек для шаринга (`ShareCard`).
 
-### 🔐 6. Безопасность, виджет и системные интеграции
-- **Блокировка приложения**: биометрия (`BiometricAuthManager`) / PIN-код (`LockScreenOverlay`) и режим приватности (встряхивание через `ShakeDetector`).
+### 🔐 7. Безопасность, виджеты и системные интеграции
+- **Блокировка приложения и Android KeyStore**: биометрия (`BiometricAuthManager`) / PIN-код (`LockScreenOverlay`), защищённое хранение ключей и режим приватности (встряхивание через `ShakeDetector`).
 - **Шифрованные бэкапы AES-256-GCM**: автоматический и ручной бэкап через SAF с ротацией последних 5 копий (`EncryptedBackupWorker`, `BackupManager`) + экспорт в CSV (`CsvExporter`).
-- **Виджет и быстрый доступ**: домашний виджет **Safe-to-Spend** (`SafeToSpendGlanceWidget` на Jetpack Glance) и плитка быстрых настроек (`QuickExpenseTileService`).
+- **Виджеты и быстрый доступ**: домашние виджеты **Safe-to-Spend** (`SafeToSpendGlanceWidget`) и **Dapy** на Jetpack Glance, а также плитка быстрых настроек (`QuickExpenseTileService`).
 - **Мультиязычность и мультивалютность**: 🇰🇿 **Қазақша**, 🇷🇺 **Русский**, 🇬🇧 **English** (per-app language `AppCompatDelegate`) и поддержка мировых валют (`CurrencyRateService`).
 
 ---
 
 ## 🛠 Технологический стек и архитектура
 
-- **Язык и UI**: Kotlin 2.0+, Jetpack Compose, Material 3 Expressive (`material3`), Jetpack Glance, Coroutines & Flow
-- **DI и БД**: Koin DI (`AppModule`), Room DB v9 (раздельные `entity/` и `dao/`, безопасные миграции), `BigDecimal` (`MoneyMath`)
+- **Язык и UI**: Kotlin 2.0+, Jetpack Compose, Material 3 Expressive (`material3:1.5+`), Jetpack Glance, Coroutines & Flow
+- **On-Device AI**: `litertlm-android:0.20.1` (Gemma 4 E2B/E4B Vision & Audio, Speculative Decoding, `@Tool` Function Calling, Qwen3 0.6B/1.7B)
+- **DI и БД**: Koin DI (`AppModule`), Room DB v11 (индексы, `withTransaction`, раздельные `entity/` и `dao/`, безопасные миграции), `BigDecimal` (`MoneyMath`)
 - **Фоновая работа и парсинг**: WorkManager (`EncryptedBackupWorker`, `RecurringPaymentWorker`), `NotificationListenerService`, `pdfbox-android`
-- **Тестирование**: JUnit, Robolectric, Compose UI Tests (`700+` unit-тестов)
+- **Тестирование**: JUnit, Robolectric, Compose UI Tests, on-device LLM benchmark & instrumented E2E suites
 
 ```text
 app/src/main/java/app/dapter/finance/
-├── core/            # TransactionDeduplicator, MessageTemplate, SmsInboxScanner, ShakeDetector, motion/UI
-├── data/            # Room FinDatabase (v9), entity/, dao/, repository/, notification/, security/, worker/, currency/
+├── core/
+│   ├── ai/          # LiteRtLm runtime, LocalAiModelManager, DapterFinanceToolSet, ChatMessageFacts, AiReceiptStructurer
+│   └── ...          # TransactionDeduplicator, MessageTemplate, SmsInboxScanner, ShakeDetector, motion/UI
+├── data/            # Room FinDatabase (v11), entity/, dao/, repository/, notification/, security/, worker/, currency/
 ├── di/              # Koin AppModule
 ├── domain/          # backup/, export/ (CSV/PNG/PDF), heuristics/, model/, parser/, recap/, usecase/, util/MoneyMath
-├── presentation/    # screens/, components/, dialogs/, settings/, navigation/, localization/, widget/, tiles/, viewmodel/
-└── ui/theme/        # Material 3 Expressive Color, Type, Shape, Motion, AtmosphericBackground
+├── presentation/    # chat/ (ChatScreen, VoiceInputController, OfflineWavAudioRecorder), screens/, components/, dialogs/, settings/, localization/, widget/, viewmodel/
+└── ui/theme/        # Material 3 Expressive Color, Type, Shape, Motion
 ```
 
 ---
@@ -98,7 +114,7 @@ app/src/main/java/app/dapter/finance/
 
 ### Требования
 - Android Studio Ladybug / Meerkat+ (JDK 11+)
-- Android SDK (`minSdk 24`, `targetSdk 36`)
+- Android SDK (`minSdk 24`, `targetSdk 36`, `compileSdk 37`)
 
 ### Команды Gradle
 ```bash
@@ -108,23 +124,25 @@ app/src/main/java/app/dapter/finance/
 # Запуск unit-тестов
 ./gradlew testDebugUnitTest
 
-# Сборка Release APK (требуется keystore или используется debugConfig fallback)
+# Сборка Release APK (требует my-upload-key.jks + переменные STORE_PASSWORD и KEY_PASSWORD)
 ./gradlew assembleRelease
 ```
 
 ### Настройка после установки
 1. Выдайте доступ к уведомлениям (*Настройки → Уведомления → Доступ к уведомлениям → Dapter*) для автоматического захвата операций банков.
 2. Отключите оптимизацию батареи для Dapter (*Настройки → Приложения → Dapter → Батарея → Без ограничений*) для стабильной работы в фоне.
+3. Для локального ИИ откройте **Настройки → Локальный AI** и выберите подходящую модель (`Gemma 4 E4B / E2B` или `Qwen3 1.7B / 0.6B`) — веса загружаются локально на устройство.
 
 ---
 
 ## 🌐 English Summary
 
-**Dapter** (`app.dapter.finance`) is a 100% offline, privacy-first personal finance & budgeting app for Android built with **Kotlin**, **Jetpack Compose (Material 3 Expressive)**, **Room**, **Koin**, and **Jetpack Glance**. A native **iOS 17+ SwiftUI (Liquid Glass)** client with full v1.2.0 parity is available on the [`ios`](../../tree/ios) branch.
+**Dapter** (`app.dapter.finance`) is a 100% offline, privacy-first personal finance & budgeting app for Android built with **Kotlin**, **Jetpack Compose (Material 3 Expressive)**, **Room v11**, **Koin**, **Jetpack Glance**, and **LiteRT-LM**. A native **iOS 17+ SwiftUI (Liquid Glass)** client with full v1.2.0 parity is available on the [`ios`](../../tree/ios) branch.
 
-- **Zero Cloud & Zero Telemetry**: All data stays locally on-device with biometric/PIN lock, Privacy Mode, and AES-256-GCM encrypted backups.
+- **On-Device Multimodal AI (v2.0.0)**: 4-model local catalog (`Gemma 4 E4B/E2B`, `Qwen3 1.7B/0.6B`) with `DeviceRamAdvisor`, `SpeculativeDecodingMode.ON` (+72% throughput), read-only `@Tool` function calling (`DapterFinanceToolSet`), Anti-Hallucination Verifier v2 with clickable source chips, Gemma 4 Vision receipt/screenshot parsing, and offline 16 kHz WAV voice input via Gemma 4 Audio.
+- **Zero Cloud & Zero Telemetry**: All data stays locally on-device with Android KeyStore hardening, biometric/PIN lock, Privacy Mode, and AES-256-GCM encrypted backups.
 - **Automated Capture & Offline Statements**: Real-time Kazakhstan bank push/SMS capture, custom parser rules & Teach Message, deduplication, and offline PDF/CSV statement import (`pdfbox-android`).
-- **Smart Finance & Deep Analytics**: OFD QR receipt scanner & exact `BigDecimal` `ReceiptSplitter`, Debts, Transaction Grouping & Batch Edit, Inbox Zero Swipe, Subscription Calendar, Impulse Cooldown, Cashflow Forecast, Scenario Sandbox, 26-Week Heatmap, Leak Hunter, Monthly Recap (PNG/PDF export), Safe-to-Spend Glance Widget, and KK/RU/EN localization.
+- **Smart Finance & Deep Analytics**: OFD QR + Vision receipt scanner & exact `BigDecimal` `ReceiptSplitter`, Debts, Transaction Grouping & Batch Edit, Inbox Zero Swipe, Subscription Calendar, Impulse Cooldown, Cashflow Forecast, Scenario Sandbox, 26-Week Heatmap, Leak Hunter, Monthly Recap (PNG/PDF export), Safe-to-Spend & Dapy Glance Widgets, and KK/RU/EN localization.
 
 ---
 
