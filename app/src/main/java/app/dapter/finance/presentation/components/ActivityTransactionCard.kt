@@ -224,7 +224,9 @@ fun ActivityTransactionCard(
     val strings = LocalAppStrings.current
     val isDark = isDapterDarkTheme()
     val tactile = rememberTactileFeedback()
-    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val timeFormat = remember(strings.language) {
+        SimpleDateFormat("HH:mm", Locale.forLanguageTag(strings.language.code))
+    }
 
     val isGroupParent = children.isNotEmpty()
     val netAmount = if (isGroupParent) TransactionGroup.calculateNetAmount(tx, children) else tx.amount

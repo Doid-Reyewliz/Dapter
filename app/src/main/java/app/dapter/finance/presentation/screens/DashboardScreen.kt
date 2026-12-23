@@ -189,7 +189,9 @@ fun DashboardScreen(
     val strings = LocalAppStrings.current
     var accountPendingDeletion by remember { mutableStateOf<Account?>(null) }
     var localAccountToEdit by remember { mutableStateOf<Account?>(null) }
-    val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
+    val dateFormat = remember(strings.language) {
+        SimpleDateFormat("dd MMM, HH:mm", Locale.forLanguageTag(strings.language.code))
+    }
     val tactile = rememberTactileFeedback()
     val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
     val accountMap = remember(state.accounts) { state.accounts.associateBy { it.id } }

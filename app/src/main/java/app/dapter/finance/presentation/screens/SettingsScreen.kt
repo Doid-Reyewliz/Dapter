@@ -856,9 +856,9 @@ fun SettingsScreen(
                                             .testTag("hydrogen_test_btn")
                                     ) {
                                         if (isTestingHydrogen) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
-                                                strokeWidth = 2.dp
+                                            app.dapter.finance.presentation.components.M3MiniLoadingIndicator(
+                                                dotSize = 4.dp,
+                                                dotColor = MaterialTheme.colorScheme.primary
                                             )
                                         } else {
                                             Text(
@@ -1712,10 +1712,9 @@ fun SettingsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isBackingUp) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    app.dapter.finance.presentation.components.M3MiniLoadingIndicator(
+                                        dotSize = 4.dp,
+                                        dotColor = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 } else {
                                     Text(

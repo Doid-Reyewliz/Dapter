@@ -258,7 +258,7 @@ fun CategoriesScreen(
                     },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(DapterShapes.large)
+                        .clip(CircleShape)
                         .background(
                             if (state.isRecategorizing)
                                 MaterialTheme.colorScheme.primaryContainer
@@ -268,10 +268,9 @@ fun CategoriesScreen(
                         .testTag("btn_auto_recategorize_categories")
                 ) {
                     if (state.isRecategorizing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary
+                        app.dapter.finance.presentation.components.M3MiniLoadingIndicator(
+                            dotSize = 4.dp,
+                            dotColor = MaterialTheme.colorScheme.primary
                         )
                     } else {
                         Box(contentAlignment = Alignment.Center) {
@@ -432,10 +431,9 @@ fun CategoriesScreen(
                             .testTag("btn_recategorize_categories_banner")
                     ) {
                         if (state.isRecategorizing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
+                            app.dapter.finance.presentation.components.M3MiniLoadingIndicator(
+                                dotSize = 4.dp,
+                                dotColor = MaterialTheme.colorScheme.primary
                             )
                         } else {
                             Text(
@@ -792,13 +790,16 @@ fun CategoriesScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
+                            app.dapter.finance.presentation.components.M3MiniLoadingIndicator(
+                                dotSize = 5.dp,
+                                dotColor = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "Идет перекатегоризация...",
+                                text = when (strings.language) {
+                                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Санаттар жаңартылуда..."
+                                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Идёт перекатегоризация..."
+                                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Recategorizing transactions..."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

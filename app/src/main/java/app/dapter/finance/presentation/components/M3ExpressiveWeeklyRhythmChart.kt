@@ -260,7 +260,11 @@ fun M3ExpressiveWeeklyRhythmChart(
                         val dayOfWeekLabel = strings.daysOfWeekShort.getOrElse(idx % 7) { "D$idx" }
                         val isWeekend = (idx % 7) >= 5
                         val isSelected = selectedDayIdx == idx
-                        val ratio = if (maxDayExpense > 0) (day.expense / maxDayExpense).toFloat().coerceIn(0.05f, 1f) else 0.05f
+                        val ratio = if (maxDayExpense > 0.0 && day.expense > 0.0) {
+                            (day.expense / maxDayExpense).toFloat().coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
 
                         val activeColor = when {
                             isSelected -> primaryTeal
@@ -292,7 +296,7 @@ fun M3ExpressiveWeeklyRhythmChart(
                                 maxLines = 1
                             )
 
-                            // Segmented pill bar with 3 segments
+                            // Honest 0% track per GEMINI.md §4: empty track when expense == 0
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
@@ -300,40 +304,43 @@ fun M3ExpressiveWeeklyRhythmChart(
                                     .clip(PillShape)
                                     .background(trackBg)
                             ) {
-                                val s1Ratio = (ratio * 0.45f).coerceAtLeast(0.02f)
-                                val s2Ratio = (ratio * 0.35f).coerceAtLeast(0.02f)
-                                val s3Ratio = (ratio * 0.20f).coerceAtLeast(0.02f)
+                                if (ratio > 0f) {
+                                    val s1Ratio = (ratio * 0.45f).coerceAtLeast(0.001f)
+                                    val s2Ratio = (ratio * 0.35f).coerceAtLeast(0.001f)
+                                    val s3Ratio = (ratio * 0.20f).coerceAtLeast(0.001f)
 
-                                Box(
-                                    modifier = Modifier
-                                        .weight(s1Ratio)
-                                        .fillMaxHeight()
-                                        .clip(PillShape)
-                                        .background(activeColor)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .weight(s2Ratio)
-                                        .fillMaxHeight()
-                                        .clip(PillShape)
-                                        .background(activeColor.copy(alpha = 0.85f))
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .weight(s3Ratio)
-                                        .fillMaxHeight()
-                                        .clip(PillShape)
-                                        .background(activeColor.copy(alpha = 0.65f))
-                                )
-                                // Remaining empty space in track
-                                val remainingRatio = (1f - ratio).coerceAtLeast(0.01f)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(remainingRatio)
-                                        .fillMaxHeight()
-                                )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(s1Ratio)
+                                            .fillMaxHeight()
+                                            .clip(PillShape)
+                                            .background(activeColor)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(s2Ratio)
+                                            .fillMaxHeight()
+                                            .clip(PillShape)
+                                            .background(activeColor.copy(alpha = 0.85f))
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(s3Ratio)
+                                            .fillMaxHeight()
+                                            .clip(PillShape)
+                                            .background(activeColor.copy(alpha = 0.65f))
+                                    )
+                                    val remainingRatio = (1f - ratio).coerceAtLeast(0f)
+                                    if (remainingRatio > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(remainingRatio)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                }
                             }
                         }
 

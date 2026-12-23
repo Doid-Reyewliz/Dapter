@@ -5,8 +5,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -117,6 +120,8 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -592,46 +597,36 @@ fun ChatScreenContent(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         quickPrompts.take(3).forEach { prompt ->
-                            val suggestionShape = RoundedCornerShape(24.dp)
-                            Box(
+                            val suggestionShape = PillShape
+                            Surface(
+                                onClick = {
+                                    tactile.onToggle()
+                                    onUserInteraction()
+                                    onSendMessage(prompt.message)
+                                },
+                                enabled = !isGenerating,
+                                shape = suggestionShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp,
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .clip(suggestionShape)
-                                    .background(
-                                        brush = Brush.horizontalGradient(
-                                            colors = listOf(
-                                                chatTheme.suggestionStart,
-                                                chatTheme.suggestionEnd,
-                                            ),
-                                        ),
-                                    )
-                                    .border(
-                                        width = 1.dp,
-                                        color = chatTheme.suggestionBorder,
-                                        shape = suggestionShape,
-                                    )
-                                    .expressiveBounce()
-                                    .clickable(
-                                        enabled = !isGenerating,
-                                        role = Role.Button,
-                                    ) {
-                                        tactile.onToggle()
-                                        onUserInteraction()
-                                        onSendMessage(prompt.message)
-                                    }
-                                    .padding(horizontal = 22.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
+                                    .expressiveBounce(),
                             ) {
-                                Text(
-                                    text = prompt.label,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = chatTheme.suggestionText,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = prompt.label,
+                                        style = MaterialTheme.typography.labelLargeEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -963,12 +958,7 @@ private fun DapyChatHeaderStage(
         label = "mascotHeroTopPadding",
     )
 
-    val isDark = isDapterDarkTheme()
-    val frostButtonBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.56f else 0.66f)
-    val frostButtonBorder = BorderStroke(
-        width = 0.75.dp,
-        color = Color.White.copy(alpha = if (isDark) 0.14f else 0.58f),
-    )
+    val tonalButtonBg = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Box(
         modifier = Modifier
@@ -978,8 +968,9 @@ private fun DapyChatHeaderStage(
         Surface(
             onClick = onBack,
             shape = CircleShape,
-            color = frostButtonBg,
-            border = frostButtonBorder,
+            color = tonalButtonBg,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .size(48.dp)
@@ -1015,8 +1006,9 @@ private fun DapyChatHeaderStage(
         Surface(
             onClick = onResetChat,
             shape = CircleShape,
-            color = frostButtonBg,
-            border = frostButtonBorder,
+            color = tonalButtonBg,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .size(48.dp)
@@ -1413,28 +1405,28 @@ private fun UserMessageBubble(
     chatTheme: AiMascotChatTheme,
 ) {
     val bubbleShape = RoundedCornerShape(
-        topStart = 28.dp,
-        bottomStart = 28.dp,
-        topEnd = 12.dp,
-        bottomEnd = 12.dp,
+        topStart = 24.dp,
+        bottomStart = 24.dp,
+        topEnd = 8.dp,
+        bottomEnd = 24.dp,
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
     ) {
+        // Compact right-aligned borderless tonal user prompt pill (Gemini Intelligence pattern)
         Surface(
             modifier = Modifier.widthIn(max = 310.dp),
             shape = bubbleShape,
-            color = chatTheme.userBubbleBg,
-            contentColor = chatTheme.userBubbleText,
-            border = BorderStroke(1.dp, chatTheme.userBubbleBorder),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
         ) {
             Text(
                 text = message.text,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 13.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
             )
         }
     }
@@ -1445,45 +1437,36 @@ private fun AssistantMessageBubble(
     message: ChatMessage,
     chatTheme: AiMascotChatTheme,
 ) {
-    val bubbleShape = RoundedCornerShape(
-        topStart = 12.dp,
-        bottomStart = 12.dp,
-        topEnd = 28.dp,
-        bottomEnd = 28.dp,
-    )
+    // Clean, readable borderless prose directly on surface (Gemini Intelligence design language)
+    val formattedText = remember(message.text) { formatAssistantBubbleText(message.text) }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .semantics {
+                if (message.isStreaming) {
+                    liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                }
+            },
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.Top,
     ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 310.dp),
-            shape = bubbleShape,
-            color = chatTheme.assistantBubbleBg,
-            contentColor = chatTheme.assistantBubbleText,
-            border = BorderStroke(1.dp, chatTheme.assistantBubbleBorder),
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val formattedText = remember(message.text) { formatAssistantBubbleText(message.text) }
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = formattedText,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = 21.sp,
-                    ),
-                    color = chatTheme.assistantBubbleText,
-                    modifier = Modifier.weight(1f, fill = false),
+            Text(
+                text = formattedText,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    lineHeight = 23.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (message.isStreaming) {
+                M3MiniLoadingIndicator(
+                    dotSize = 4.dp,
+                    dotColor = MaterialTheme.colorScheme.primary,
                 )
-                if (message.isStreaming) {
-                    M3MiniLoadingIndicator(
-                        dotSize = 4.dp,
-                        dotColor = chatTheme.assistantBubbleText.copy(alpha = 0.85f),
-                    )
-                }
             }
         }
     }
@@ -1624,37 +1607,35 @@ private fun GeneratingIndicatorBubble(
     chatTheme: AiMascotChatTheme,
 ) {
     val strings = LocalAppStrings.current
-    val bubbleShape = RoundedCornerShape(
-        topStart = 12.dp,
-        bottomStart = 12.dp,
-        topEnd = 28.dp,
-        bottomEnd = 28.dp,
-    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics {
+                liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+            }
             .testTag(ChatScreenTags.GENERATING_INDICATOR),
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            shape = bubbleShape,
-            color = chatTheme.assistantBubbleBg,
-            border = BorderStroke(1.dp, chatTheme.assistantBubbleBorder),
+            shape = PillShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 M3MiniLoadingIndicator(
                     dotSize = 5.dp,
-                    dotColor = chatTheme.assistantBubbleText,
+                    dotColor = MaterialTheme.colorScheme.primary,
                 )
                 Text(
                     text = strings.aiThinkingIndicator(isCloud),
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    color = chatTheme.assistantBubbleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -1673,144 +1654,183 @@ private fun ChatBottomComposer(
     onSend: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    val isDark = isDapterDarkTheme()
+    val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
     val canSend = inputText.isNotBlank() && !isGenerating
-    val frostRimColor = Color.White.copy(alpha = if (isDark) 0.14f else 0.58f)
+    val isAiEnergyActive = isListeningVoice || isGenerating
+    val energyAlphaState = animateFloatAsState(
+        targetValue = if (isAiEnergyActive && animatorsEnabled) 0.55f else 0f,
+        animationSpec = ExpressiveMotionTokens.defaultEffects(),
+        label = "geminiComposerEnergyAlpha",
+    )
+    val geminiPrimary = MaterialTheme.colorScheme.primary
+    val geminiTertiary = MaterialTheme.colorScheme.tertiary
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Offline-first Voice Input circular button
-        val micBg by animateColorAsState(
-            targetValue = if (isListeningVoice) {
-                MaterialTheme.colorScheme.errorContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.56f else 0.66f)
-            },
-            label = "micBg",
-        )
-        val micFg by animateColorAsState(
-            targetValue = if (isListeningVoice) {
-                MaterialTheme.colorScheme.onErrorContainer
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            label = "micFg",
-        )
+        // Unified borderless tonal pill composer with Gemini energy halo strictly during active listening/reasoning
         Surface(
-            onClick = onToggleVoice,
-            enabled = !isGenerating,
-            shape = CircleShape,
-            color = micBg,
-            contentColor = micFg,
-            border = BorderStroke(0.75.dp, frostRimColor),
-            modifier = Modifier
-                .size(48.dp)
-                .expressiveBounce()
-                .testTag(ChatScreenTags.MIC_BUTTON),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (isListeningVoice) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                    contentDescription = when (strings.language) {
-                        AppLanguage.KAZAKH -> if (isListeningVoice) "Тоқтату" else "Дауыспен енгізу"
-                        AppLanguage.RUSSIAN -> if (isListeningVoice) "Остановить запись" else "Голосовой ввод"
-                        AppLanguage.ENGLISH -> if (isListeningVoice) "Stop listening" else "Voice input"
-                    },
-                    modifier = Modifier.size(21.dp),
-                )
-            }
-        }
-
-        OutlinedTextField(
-            value = inputText,
-            onValueChange = onInputChange,
-            modifier = Modifier
-                .weight(1f)
-                .testTag(ChatScreenTags.INPUT_FIELD),
-            placeholder = {
-                Text(
-                    text = if (isListeningVoice) {
-                        when (strings.language) {
-                            AppLanguage.KAZAKH -> "Тыңдап тұрмын..."
-                            AppLanguage.RUSSIAN -> "Слушаю..."
-                            AppLanguage.ENGLISH -> "Listening..."
-                        }
-                    } else {
-                        strings.aiInputPlaceholder
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            maxLines = 4,
             shape = RoundedCornerShape(28.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = chatTheme.inputBg.copy(alpha = if (isDark) 0.68f else 0.74f),
-                unfocusedContainerColor = chatTheme.inputBg.copy(alpha = if (isDark) 0.52f else 0.60f),
-                focusedBorderColor = if (isListeningVoice) MaterialTheme.colorScheme.error else chatTheme.inputFocusedBorder,
-                unfocusedBorderColor = if (isListeningVoice) {
-                    MaterialTheme.colorScheme.error
-                } else if (chatTheme.inputBorder == Color.Transparent) {
-                    frostRimColor
-                } else {
-                    chatTheme.inputBorder
-                },
-            ),
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences,
-                imeAction = ImeAction.Send,
-            ),
-            keyboardActions = KeyboardActions(
-                onSend = { onSend() },
-            ),
-        )
-
-        AnimatedVisibility(
-            visible = showSendOrb,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            val alphaMultiplier = if (canSend) 1f else 0.65f
-            Box(
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                chatTheme.sendGradientStart.copy(alpha = (chatTheme.sendGradientStart.alpha * alphaMultiplier).coerceIn(0f, 1f)),
-                                chatTheme.sendGradientEnd.copy(alpha = (chatTheme.sendGradientEnd.alpha * alphaMultiplier).coerceIn(0f, 1f)),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val haloAlpha = energyAlphaState.value
+                    if (haloAlpha > 0.01f) {
+                        val strokePx = 2.dp.toPx()
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    geminiPrimary.copy(alpha = haloAlpha),
+                                    geminiTertiary.copy(alpha = haloAlpha),
+                                    geminiPrimary.copy(alpha = haloAlpha),
+                                ),
                             ),
-                        ),
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = chatTheme.sendBorder,
-                        shape = CircleShape,
-                    )
-                    .expressiveBounce()
-                    .clickable(
-                        enabled = canSend,
-                        role = Role.Button,
-                        onClick = onSend,
-                    )
-                    .testTag(ChatScreenTags.SEND_BUTTON),
-                contentAlignment = Alignment.Center,
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx(), 28.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx),
+                        )
+                    }
+                },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = strings.aiSendCd,
-                    tint = Color.White.copy(alpha = if (canSend) 0.96f else 0.55f),
-                    modifier = Modifier.size(20.dp),
+                val micBg by animateColorAsState(
+                    targetValue = if (isListeningVoice) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        Color.Transparent
+                    },
+                    animationSpec = ExpressiveMotionTokens.fastEffects(),
+                    label = "micBg",
                 )
+                val micFg by animateColorAsState(
+                    targetValue = if (isListeningVoice) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    animationSpec = ExpressiveMotionTokens.fastEffects(),
+                    label = "micFg",
+                )
+                Surface(
+                    onClick = onToggleVoice,
+                    enabled = !isGenerating,
+                    shape = CircleShape,
+                    color = micBg,
+                    contentColor = micFg,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .expressiveBounce()
+                        .testTag(ChatScreenTags.MIC_BUTTON),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isListeningVoice) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            contentDescription = when (strings.language) {
+                                AppLanguage.KAZAKH -> if (isListeningVoice) "Тоқтату" else "Дауыспен енгізу"
+                                AppLanguage.RUSSIAN -> if (isListeningVoice) "Остановить запись" else "Голосовой ввод"
+                                AppLanguage.ENGLISH -> if (isListeningVoice) "Stop listening" else "Voice input"
+                            },
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = onInputChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(ChatScreenTags.INPUT_FIELD),
+                    placeholder = {
+                        Text(
+                            text = if (isListeningVoice) {
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Тыңдап тұрмын..."
+                                    AppLanguage.RUSSIAN -> "Слушаю..."
+                                    AppLanguage.ENGLISH -> "Listening..."
+                                }
+                            } else {
+                                strings.aiInputPlaceholder
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Send,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSend = { onSend() },
+                    ),
+                )
+
+                AnimatedVisibility(
+                    visible = showSendOrb,
+                    enter = if (animatorsEnabled) fadeIn(ExpressiveMotionTokens.fastEffects()) else EnterTransition.None,
+                    exit = if (animatorsEnabled) fadeOut(ExpressiveMotionTokens.fastEffects()) else ExitTransition.None,
+                ) {
+                    Surface(
+                        onClick = onSend,
+                        enabled = canSend,
+                        shape = CircleShape,
+                        color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .expressiveBounce()
+                            .testTag(ChatScreenTags.SEND_BUTTON),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = strings.aiSendCd,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
+
+        // Grounded & honest AI disclaimer per GEMINI.md §1
+        Text(
+            text = when (strings.language) {
+                AppLanguage.KAZAKH -> "AI қателесуі мүмкін. Маңызды сомаларды тексеріңіз."
+                AppLanguage.RUSSIAN -> "AI может ошибаться. Проверяйте важные суммы."
+                AppLanguage.ENGLISH -> "AI can make mistakes. Verify important amounts."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -2072,12 +2092,14 @@ private fun OnDemandAiModelBanner(
                 is LocalModelState.Downloading -> {
                     val progress = state.progress
                     if (progress > 0f) {
-                        LinearProgressIndicator(
-                            progress = { progress },
+                        androidx.compose.material3.LinearWavyProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        androidx.compose.material3.LinearWavyProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

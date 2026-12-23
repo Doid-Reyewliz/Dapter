@@ -423,9 +423,9 @@ class AppStrings(val language: AppLanguage) {
     }
 
     val recategorizeDialogDesc: String = when (language) {
-        AppLanguage.KAZAKH -> "Санатсыз немесе «Басқа» санатындағы операцияларды классификатор арқылы талдап, санаттар мен ішкі санаттарды автоматты түрде тағайындау (100% офлайн)."
-        AppLanguage.RUSSIAN -> "Анализ операций без подкатегории или из категории «Другое» с автоматическим назначением подходящих категорий и подкатегорий (100% офлайн)."
-        AppLanguage.ENGLISH -> "Analyze transactions without subcategories or in 'Other' and automatically assign suitable categories and subcategories (100% offline)."
+        AppLanguage.KAZAKH -> "Санатсыз немесе «Басқа» санатындағы операцияларды классификатор арқылы талдап, санаттар мен ішкі санаттарды автоматты түрде тағайындау."
+        AppLanguage.RUSSIAN -> "Анализ операций без подкатегории или из категории «Другое» с автоматическим назначением подходящих категорий и подкатегорий."
+        AppLanguage.ENGLISH -> "Analyze transactions without subcategories or in 'Other' and automatically assign suitable categories and subcategories."
     }
 
     val recategorizeButton: String = when (language) {
@@ -581,9 +581,9 @@ class AppStrings(val language: AppLanguage) {
     }
 
     val offlinePersistence: String = when (language) {
-        AppLanguage.KAZAKH -> "100% ДЕРБЕС ЖҰМЫС (ОФЛАЙН)"
-        AppLanguage.RUSSIAN -> "100% ОФЛАЙН ХРАНЕНИЕ ROOM"
-        AppLanguage.ENGLISH -> "100% OFFLINE PERSISTENCE"
+        AppLanguage.KAZAKH -> "Деректер құрылғыда сақталады"
+        AppLanguage.RUSSIAN -> "Локальное хранение данных"
+        AppLanguage.ENGLISH -> "Private On-Device Storage"
     }
 
     val offlinePersistenceSubtitle: String = when (language) {

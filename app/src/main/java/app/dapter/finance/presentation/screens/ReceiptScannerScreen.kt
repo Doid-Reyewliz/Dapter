@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -301,7 +302,10 @@ fun ReceiptScannerScreen(
     }
 
 
-    val dateFormat = remember { SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag("ru")) }
+    val receiptStrings = app.dapter.finance.presentation.localization.LocalAppStrings.current
+    val dateFormat = remember(receiptStrings.language) {
+        SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag(receiptStrings.language.code))
+    }
 
     Column(
         modifier = Modifier
@@ -319,7 +323,7 @@ fun ReceiptScannerScreen(
                 onClick = onBack,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(DapterShapes.large)
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .testTag("receipt_back_btn")
             ) {

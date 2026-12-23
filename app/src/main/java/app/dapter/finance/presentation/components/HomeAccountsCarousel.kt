@@ -207,21 +207,18 @@ fun HomeAccountsCarousel(
                 val isSelected = selectedAccountId == account.id
                 val brandColor = remember(account) { CategoryVisualRegistry.getBankColor(account) }
 
-                val cardBg = remember(brandColor, isDark) {
-                    if (isDark) {
-                        lerp(Color(0xFF141822), brandColor, 0.24f)
-                    } else {
-                        lerp(Color(0xFFEEF3FA), brandColor, 0.15f)
-                    }
+                val baseSurface = if (isSelected) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
                 }
-                val cardBorderColor = remember(brandColor, isDark, isSelected) {
-                    brandColor.copy(
-                        alpha = when {
-                            isSelected -> if (isDark) 0.78f else 0.62f
-                            isDark -> 0.22f
-                            else -> 0.20f
-                        }
-                    )
+                val cardBg = remember(brandColor, baseSurface, isDark, isSelected) {
+                    val blendFactor = when {
+                        isSelected -> if (isDark) 0.30f else 0.22f
+                        isDark -> 0.20f
+                        else -> 0.13f
+                    }
+                    lerp(baseSurface, brandColor, blendFactor)
                 }
                 val isPrivacyHidden = app.dapter.finance.core.sensor.LocalPrivacyModeEnabled.current
 
@@ -230,10 +227,6 @@ fun HomeAccountsCarousel(
                         .fillMaxSize()
                         .maskClip(cardShape)
                         .background(cardBg)
-                        .maskBorder(
-                            border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, cardBorderColor),
-                            shape = cardShape
-                        )
                         .combinedClickable(
                             onClick = {
                                 tactile.onToggle()

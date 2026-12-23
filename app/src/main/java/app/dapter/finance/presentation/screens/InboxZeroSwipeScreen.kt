@@ -378,11 +378,14 @@ fun InboxZeroSwipeContent(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val inboxStrings = app.dapter.finance.presentation.localization.LocalAppStrings.current
+            val inboxLocale = remember(inboxStrings.language) { Locale.forLanguageTag(inboxStrings.language.code) }
             val currentCat = categories.find { it.id == currentTx.categoryId }
-            val formatter = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("ru-KZ")) }
-            val amountStr = remember(currentTx.amount) { formatter.format(currentTx.amount) }
-            val dateStr = remember(currentTx.timestamp) {
-                SimpleDateFormat("dd MMMM, HH:mm", Locale.forLanguageTag("ru-KZ")).format(Date(currentTx.timestamp))
+            val formatter = remember(inboxLocale) { NumberFormat.getNumberInstance(inboxLocale) }
+            val amountStr = remember(currentTx.amount, formatter) { formatter.format(currentTx.amount) }
+            val dateFormat = remember(inboxLocale) { SimpleDateFormat("dd MMMM, HH:mm", inboxLocale) }
+            val dateStr = remember(currentTx.timestamp, dateFormat) {
+                dateFormat.format(Date(currentTx.timestamp))
             }
 
             val categoryCount = categories.size
