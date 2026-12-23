@@ -1,9 +1,13 @@
 package app.dapter.finance.core.ai.receipt
 
+import android.graphics.Bitmap
 import android.util.Log
 import app.dapter.finance.core.ai.context.AiContextRepository
 import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.core.ai.runtime.LocalAiModelManager
+import app.dapter.finance.core.ai.runtime.LocalModelState
+import app.dapter.finance.domain.model.TransactionType
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +26,10 @@ data class StructuredReceiptResult(
     val timestampMillis: Long?,
     val items: List<StructuredReceiptLine>,
     val usedLlm: Boolean,
+    val currency: String = "KZT",
+    val transactionType: TransactionType = TransactionType.EXPENSE,
+    val bankHint: String? = null,
+    val usedVision: Boolean = false,
 )
 
 /**
@@ -34,6 +42,54 @@ class AiReceiptStructurer(
     private val llmService: LiteRtLmServiceImpl? = null,
     private val modelManager: LocalAiModelManager? = null,
 ) {
+
+    fun isVisionModelReady(): Boolean {
+        val installed = modelManager?.state?.value as? LocalModelState.Installed
+        return llmService != null && installed?.profile?.supportsVision == true
+    }
+
+    /**
+     * Direct on-device Gemma 4 Vision extraction for paper receipts and bank screenshots
+     * (Kaspi, Halyk, Freedom, Forte, Jusan). Returns `null` when Vision is unavailable so
+     * callers seamlessly fall back to MLKit OCR + [structureOcrReceipt].
+     */
+    suspend fun structureReceiptBitmap(
+        bitmap: Bitmap,
+        bypassProfileCheck: Boolean = false,
+    ): StructuredReceiptResult? = withContext(Dispatchers.Default) {
+        val service = llmService ?: return@withContext null
+        if (!bypassProfileCheck && !isVisionModelReady()) {
+            return@withContext null
+        }
+        if (bitmap.width <= 1 || bitmap.height <= 1) return@withContext null
+
+        val jpegBytes = compressBitmapForVision(bitmap) ?: return@withContext null
+        val systemPrompt = """
+            You extract structured financial data from photos of paper receipts or mobile banking transfer/payment screenshots (e.g., Kaspi, Halyk, Freedom, Forte, Jusan).
+            Reply ONLY with valid JSON:
+            {"merchant":"string","total":number,"currency":"KZT","type":"EXPENSE","bank":"string","date":"YYYY-MM-DD","items":[{"name":"string","price":number}]}
+            Rules:
+            - "total" must be the final paid amount (ignore VAT/НДС/ҚҚС or change/сдача).
+            - "type" is "INCOME" only for incoming transfers/salary/refunds, otherwise "EXPENSE".
+            - "items" may be empty [] for bank transfer screenshots.
+            - No markdown fences, no commentary.
+        """.trimIndent()
+
+        return@withContext try {
+            val raw = withTimeoutOrNull(LLM_VISION_TIMEOUT_MS) {
+                service.generateWithImage(
+                    systemPrompt = systemPrompt,
+                    imageBytes = jpegBytes,
+                    userPrompt = "Extract merchant, total paid amount, currency, type, bank, date, and line items as strict JSON.",
+                )
+            } ?: return@withContext null
+
+            parseStructuredJsonResponse(raw, usedVision = true)
+        } catch (t: Throwable) {
+            Log.w(TAG, "On-device Gemma 4 Vision receipt parsing skipped: ${t.message}")
+            null
+        }
+    }
 
     suspend fun structureOcrReceipt(rawOcrText: String): StructuredReceiptResult = withContext(Dispatchers.Default) {
         val sanitized = AiContextRepository.sanitizeText(rawOcrText).trim()
@@ -155,35 +211,86 @@ class AiReceiptStructurer(
                 )
             } ?: return null
 
-            val jsonStart = raw.indexOf('{')
-            val jsonEnd = raw.lastIndexOf('}')
-            if (jsonStart < 0 || jsonEnd <= jsonStart) return null
-            val obj = JSONObject(raw.substring(jsonStart, jsonEnd + 1))
-
-            val merchant = cleanMerchantHeader(obj.optString("merchant", ""))
-            val total = obj.optDouble("total", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-            val itemsArr = obj.optJSONArray("items")
-            val parsedItems = mutableListOf<StructuredReceiptLine>()
-            if (itemsArr != null) {
-                for (i in 0 until itemsArr.length()) {
-                    val itemObj = itemsArr.optJSONObject(i) ?: continue
-                    val name = cleanItemName(itemObj.optString("name", ""))
-                    val price = itemObj.optDouble("price", 0.0)
-                    if (name.length >= 2 && price.isFinite() && price > 0.0) {
-                        parsedItems += StructuredReceiptLine(name, price)
-                    }
-                }
-            }
-
-            StructuredReceiptResult(
-                merchant = merchant,
-                totalAmount = if (total > 0.0) total else parsedItems.sumOf { it.price },
-                timestampMillis = null,
-                items = parsedItems,
-                usedLlm = true,
-            )
+            parseStructuredJsonResponse(raw, usedVision = false)
         } catch (t: Throwable) {
             Log.w(TAG, "On-device LLM OCR receipt parsing skipped: ${t.message}")
+            null
+        }
+    }
+
+    internal fun parseStructuredJsonResponse(raw: String, usedVision: Boolean): StructuredReceiptResult? {
+        val jsonStart = raw.indexOf('{')
+        val jsonEnd = raw.lastIndexOf('}')
+        if (jsonStart < 0 || jsonEnd <= jsonStart) return null
+        val obj = JSONObject(raw.substring(jsonStart, jsonEnd + 1))
+
+        val merchant = cleanMerchantHeader(obj.optString("merchant", ""))
+        val total = obj.optDouble("total", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        val currency = obj.optString("currency", "KZT").trim().uppercase(Locale.US)
+            .takeIf { it in setOf("KZT", "USD", "EUR", "RUB", "GBP") } ?: "KZT"
+        val txType = when (obj.optString("type", "EXPENSE").trim().uppercase(Locale.US)) {
+            "INCOME" -> TransactionType.INCOME
+            "TRANSFER" -> TransactionType.TRANSFER
+            else -> TransactionType.EXPENSE
+        }
+        val bankHint = obj.optString("bank", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) }
+        val dateStr = obj.optString("date", "").trim()
+        val parsedTs = if (dateStr.isNotBlank()) extractReceiptTimestamp(dateStr) else null
+
+        val itemsArr = obj.optJSONArray("items")
+        val parsedItems = mutableListOf<StructuredReceiptLine>()
+        if (itemsArr != null) {
+            for (i in 0 until itemsArr.length()) {
+                val itemObj = itemsArr.optJSONObject(i) ?: continue
+                val name = cleanItemName(itemObj.optString("name", ""))
+                val price = itemObj.optDouble("price", 0.0)
+                if (name.length >= 2 && price.isFinite() && price > 0.0) {
+                    parsedItems += StructuredReceiptLine(name, price)
+                }
+            }
+        }
+
+        val resolvedTotal = if (total > 0.0) total else parsedItems.sumOf { it.price }
+        if (resolvedTotal <= 0.0 && merchant.isBlank() && parsedItems.isEmpty()) return null
+
+        return StructuredReceiptResult(
+            merchant = merchant,
+            totalAmount = resolvedTotal,
+            timestampMillis = parsedTs,
+            items = parsedItems,
+            usedLlm = true,
+            currency = currency,
+            transactionType = txType,
+            bankHint = bankHint,
+            usedVision = usedVision,
+        )
+    }
+
+    private fun compressBitmapForVision(source: Bitmap): ByteArray? {
+        return try {
+            val maxDim = MAX_VISION_DIMENSION_PX
+            val w = source.width
+            val h = source.height
+            val longest = maxOf(w, h)
+            val scaled = if (longest > maxDim) {
+                val ratio = maxDim.toFloat() / longest.toFloat()
+                Bitmap.createScaledBitmap(
+                    source,
+                    (w * ratio).toInt().coerceAtLeast(1),
+                    (h * ratio).toInt().coerceAtLeast(1),
+                    true,
+                )
+            } else {
+                source
+            }
+            val out = ByteArrayOutputStream(64 * 1024)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            if (scaled !== source) {
+                scaled.recycle()
+            }
+            out.toByteArray().takeIf { it.isNotEmpty() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed preparing bitmap for Vision: ${t.message}")
             null
         }
     }
@@ -211,6 +318,7 @@ class AiReceiptStructurer(
             "dd.MM.yyyy HH:mm",
             "dd/MM/yyyy HH:mm",
             "yyyy-MM-dd HH:mm",
+            "yyyy-MM-dd",
             "dd.MM.yyyy",
         )
         for (fmt in formats) {
@@ -242,6 +350,8 @@ class AiReceiptStructurer(
     companion object {
         private const val TAG = "AiReceiptStructurer"
         private const val LLM_RECEIPT_TIMEOUT_MS = 14_000L
+        private const val LLM_VISION_TIMEOUT_MS = 35_000L
+        private const val MAX_VISION_DIMENSION_PX = 1024
 
         private val TOTAL_LINE_REGEX = Regex(
             """(?iu)\b(?:итого(?:\s+к\s+оплате)?|к\s+оплате|всего|барлығы|жиыны|төлеуге|total|amount\s+due|grand\s+total)\b"""
@@ -268,7 +378,7 @@ class AiReceiptStructurer(
         )
 
         private val DATE_TIME_REGEX = Regex(
-            """\b(?:\d{2}[./]\d{2}[./]\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?|\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\b"""
+            """\b(?:\d{2}[./]\d{2}[./]\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?|\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?)\b"""
         )
     }
 }

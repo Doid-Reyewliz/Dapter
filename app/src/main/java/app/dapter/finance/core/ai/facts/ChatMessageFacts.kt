@@ -1,12 +1,32 @@
 package app.dapter.finance.core.ai.facts
 
+import app.dapter.finance.core.ai.context.AiFinancialContext
+import app.dapter.finance.domain.util.MoneyMath
+import java.util.Locale
 import kotlin.math.abs
 
 enum class FactViolation {
     AMOUNT_NOT_IN_MESSAGE,
     NOT_A_PAYMENT,
-    UNAPPROVED_STATE_CHANGE_CLAIM
+    UNAPPROVED_STATE_CHANGE_CLAIM,
+    UNGROUNDED_ANALYTICAL_NUMBER,
+    UNGROUNDED_BANK_NAME,
 }
+
+/** Tappable source pill attached to verified AI replies (tapping opens filtered Transactions). */
+data class GroundedSourceChip(
+    val label: String,
+    val amountText: String? = null,
+    val filterQuery: String? = null,
+)
+
+/** Result of post-generation numeric & bank grounding verification on analytical LLM replies. */
+data class AnalyticalGroundingResult(
+    val isClean: Boolean,
+    val ungroundedNumbers: List<Double> = emptyList(),
+    val ungroundedBanks: List<String> = emptyList(),
+    val sources: List<GroundedSourceChip> = emptyList(),
+)
 
 data class FactCheckResult(
     val isValid: Boolean,
@@ -104,7 +124,7 @@ object ChatMessageFacts {
     )
 
     private val STATE_CHANGE_CLAIM_REGEX = Regex(
-        pattern = """(?iu)${WB_START}(?:добавил[аи]?|добавлен[аоы]?|сохранил[аи]?|сохран[её]н[аоы]?|удалил[аи]?|удал[её]н[аоы]?|изменил[аи]?|измен[её]н[аоы]?|обновил[аи]?|обновл[её]н[аоы]?|записал[аи]?|записан[аоы]?|вн[её]с(?:ла|ли)?|внес[её]н[аоы]?|провел[аи]?|провед[её]н[аоы]?|создал[аи]?|создан[аоы]?|убрал[аи]?|убран[аоы]?|исправил[аи]?|исправлен[аоы]?|поправил[аи]?|поправлен[аоы]?|зафиксировал[аи]?|зафиксирован[аоы]?|қосылды|қостым|сақталды|сақтадым|өшірілді|өшірдім|өзгертілді|жаңартылды|added|saved|recorded|logged|deleted|removed|updated|modified|changed|created)${WB_END}"""
+        pattern = """(?iu)${WB_START}(?:добавил(?:[аи]|(?:а|о|и)сь|ся)?|добавлен[аоы]?|сохранил(?:[аи]|(?:а|о|и)сь|ся)?|сохран[её]н[аоы]?|удалил(?:[аи]|(?:а|о|и)сь|ся)?|удал[её]н[аоы]?|изменил(?:[аи]|(?:а|о|и)сь|ся)?|измен[её]н[аоы]?|обновил(?:[аи]|(?:а|о|и)сь|ся)?|обновл[её]н[аоы]?|записал(?:[аи]|(?:а|о|и)сь|ся)?|записан[аоы]?|вн[её]с(?:ла|ли|лась|лись)?|внес[её]н[аоы]?|провел[аи]?|провед[её]н[аоы]?|создал(?:[аи]|(?:а|о|и)сь|ся)?|создан[аоы]?|убрал(?:[аи]|(?:а|о|и)сь|ся)?|убран[аоы]?|исправил[аи]?|исправлен[аоы]?|поправил[аи]?|поправлен[аоы]?|зафиксировал[аи]?|зафиксирован[аоы]?|қосылды|қостым|сақталды|сақтадым|өшірілді|өшірдім|өзгертілді|жаңартылды|added|saved|recorded|logged|deleted|removed|updated|modified|changed|created)${WB_END}"""
     )
 
     private val NEGATED_CLAIM_REGEX = Regex(
@@ -312,6 +332,190 @@ object ChatMessageFacts {
         }
 
         return normalized.toDoubleOrNull()
+    }
+
+    private val KNOWN_KZ_BANKS = listOf(
+        "kaspi", "каспи",
+        "halyk", "халык",
+        "forte", "форте",
+        "jusan", "жусан",
+        "alatau", "алатау",
+        "freedom", "фридом",
+        "bcc", "бцк", "центркредит",
+        "bereke", "береке",
+        "rbk", "рбк",
+        "eurasian", "евразийск",
+        "home credit", "хоум кредит",
+    )
+
+    private val NEGATIVE_BANK_CONTEXT_REGEX = Regex(
+        pattern = """(?iu)(?:нет\s+(?:данных|информации|сч[её]та|карты)|отсутств|не\s+(?:найд|вижу|указан)|don'?t\s+have|no\s+(?:data|account|info|record)|жоқ|дерек\s+жоқ|табылмады)"""
+    )
+
+    /**
+     * Anti-Hallucination Verifier v2 for free-form analytical responses:
+     * 1. Cross-checks significant figures (>= 100 KZT) in [assistantReply] against [context],
+     *    [toolLedgerNumbers], [userMessage], and trivial derived sums/differences.
+     * 2. Flags KZ bank names affirmatively attributed to a balance when not present in user accounts.
+     * 3. Extracts up to 4 tappable [GroundedSourceChip] pills for transparent source attribution.
+     */
+    fun verifyAnalyticalReply(
+        assistantReply: String,
+        context: AiFinancialContext?,
+        userMessage: String = "",
+        toolLedgerNumbers: List<Double> = emptyList(),
+        toolSources: List<GroundedSourceChip> = emptyList(),
+        extraAllowedNumbers: List<Double> = emptyList(),
+    ): AnalyticalGroundingResult {
+        if (assistantReply.isBlank()) {
+            return AnalyticalGroundingResult(isClean = true, sources = toolSources.take(4))
+        }
+
+        val allowedNumbers = mutableListOf<Double>()
+        allowedNumbers.addAll(extractAmounts(userMessage))
+        allowedNumbers.addAll(toolLedgerNumbers)
+        allowedNumbers.addAll(extraAllowedNumbers)
+        if (context != null) {
+            allowedNumbers.addAll(extractAmounts(context.toSystemPrompt()))
+            allowedNumbers.add(context.accountsSummary.totalBalanceKzt)
+            context.accountsSummary.accounts.forEach { acc ->
+                allowedNumbers.add(acc.balance)
+                allowedNumbers.add(acc.balanceInKzt)
+            }
+            allowedNumbers.add(context.monthlyBudgetStatus.totalLimitKzt)
+            allowedNumbers.add(context.monthlyBudgetStatus.totalSpentInBudgetedCategoriesKzt)
+            allowedNumbers.add(context.monthlyBudgetStatus.totalRemainingKzt)
+            context.monthlyBudgetStatus.budgets.forEach { b ->
+                allowedNumbers.add(b.limitKzt)
+                allowedNumbers.add(b.spentKzt)
+                allowedNumbers.add(b.remainingKzt)
+            }
+            context.topCategories.forEach { allowedNumbers.add(it.amountKzt) }
+            context.recentTransactionsSanitized.forEach {
+                allowedNumbers.add(it.amount)
+                allowedNumbers.add(it.amountInKzt)
+            }
+            context.activeSubscriptions.forEach {
+                allowedNumbers.add(it.amount)
+                allowedNumbers.add(it.estimatedAnnualCost)
+            }
+            allowedNumbers.add(context.debtsOverview.totalLentRemaining)
+            allowedNumbers.add(context.debtsOverview.totalBorrowedRemaining)
+            context.debtsOverview.debts.forEach { allowedNumbers.add(it.remainingAmount) }
+            allowedNumbers.add(context.safeToSpendSnapshot.availableTodayKzt)
+            allowedNumbers.add(context.safeToSpendSnapshot.remainingCycleBudgetOrBalanceKzt)
+            allowedNumbers.add(context.anomaliesAndPace.dailyBurnRateKzt)
+            allowedNumbers.add(context.anomaliesAndPace.projectedEndOfMonthBalanceKzt)
+            context.monthlyHistory.forEach { m ->
+                allowedNumbers.add(m.totalExpenseKzt)
+                allowedNumbers.add(m.totalIncomeKzt)
+            }
+            // Also allow simple pairwise differences/sums between top balance & user-mentioned amounts
+            val userNums = extractAmounts(userMessage)
+            val totalBal = context.accountsSummary.totalBalanceKzt
+            for (u in userNums) {
+                if (u > 0.0 && totalBal >= u) allowedNumbers.add(totalBal - u)
+            }
+            if (context.monthlyHistory.size >= 2) {
+                val cur = context.monthlyHistory.last().totalExpenseKzt
+                val prev = context.monthlyHistory[context.monthlyHistory.size - 2].totalExpenseKzt
+                allowedNumbers.add(abs(cur - prev))
+            }
+        }
+
+        val replyNumbers = extractAmounts(assistantReply)
+        val ungroundedNumbers = replyNumbers.filter { n ->
+            n >= 100.0 && !containsMatchingAmountWithTolerance(allowedNumbers, n)
+        }.distinct()
+
+        // Check for affirmatively hallucinated bank names absent from user's actual accounts
+        val ungroundedBanks = mutableListOf<String>()
+        if (context != null) {
+            val userAccountNamesLower = context.accountsSummary.accounts.joinToString(" ") { it.name.lowercase(Locale.ROOT) }
+            val replyClauses = assistantReply.split(CLAUSE_SPLIT_REGEX)
+            for (clause in replyClauses) {
+                val clauseLower = clause.lowercase(Locale.ROOT)
+                if (NEGATIVE_BANK_CONTEXT_REGEX.containsMatchIn(clauseLower)) continue
+                val clauseHasNumber = extractAmounts(clause).any { it >= 100.0 }
+                if (!clauseHasNumber) continue
+                for (bankKw in KNOWN_KZ_BANKS) {
+                    if (clauseLower.contains(bankKw) && !userAccountNamesLower.contains(bankKw)) {
+                        val displayBank = bankKw.replaceFirstChar { it.uppercase() }
+                        if (displayBank !in ungroundedBanks) {
+                            ungroundedBanks.add(displayBank)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Build up to 4 clickable grounded source chips from tool outputs + context items cited in reply
+        val sources = mutableListOf<GroundedSourceChip>()
+        sources.addAll(toolSources)
+        if (context != null && sources.size < 4) {
+            val replyLower = assistantReply.lowercase(Locale.ROOT)
+            context.accountsSummary.accounts.forEach { acc ->
+                if (sources.size < 4 && acc.name.length >= 3 && replyLower.contains(acc.name.lowercase(Locale.ROOT))) {
+                    val chip = GroundedSourceChip(
+                        label = acc.name,
+                        amountText = "${MoneyMath.formatMoney(acc.balanceInKzt)} ₸",
+                        filterQuery = null,
+                    )
+                    if (sources.none { it.label.equals(chip.label, ignoreCase = true) }) sources.add(chip)
+                }
+            }
+            context.topCategories.forEach { cat ->
+                if (sources.size < 4 && cat.categoryName.length >= 3 && replyLower.contains(cat.categoryName.lowercase(Locale.ROOT))) {
+                    val chip = GroundedSourceChip(
+                        label = cat.categoryName,
+                        amountText = "${MoneyMath.formatMoney(cat.amountKzt)} ₸",
+                        filterQuery = cat.categoryName,
+                    )
+                    if (sources.none { it.label.equals(chip.label, ignoreCase = true) }) sources.add(chip)
+                }
+            }
+            context.recentTransactionsSanitized.forEach { tx ->
+                if (sources.size < 4 && tx.merchant.length >= 3 && replyLower.contains(tx.merchant.lowercase(Locale.ROOT))) {
+                    val chip = GroundedSourceChip(
+                        label = tx.merchant,
+                        amountText = "${MoneyMath.formatMoney(tx.amountInKzt)} ₸",
+                        filterQuery = tx.merchant,
+                    )
+                    if (sources.none { it.label.equals(chip.label, ignoreCase = true) }) sources.add(chip)
+                }
+            }
+            // If warning triggered and no chips matched yet, attach top real ground-truth facts
+            if ((ungroundedNumbers.isNotEmpty() || ungroundedBanks.isNotEmpty()) && sources.isEmpty()) {
+                sources.add(
+                    GroundedSourceChip(
+                        label = "Баланс",
+                        amountText = "${MoneyMath.formatMoney(context.accountsSummary.totalBalanceKzt)} ₸",
+                        filterQuery = null,
+                    ),
+                )
+                context.topCategories.firstOrNull()?.let { top ->
+                    sources.add(
+                        GroundedSourceChip(
+                            label = top.categoryName,
+                            amountText = "${MoneyMath.formatMoney(top.amountKzt)} ₸",
+                            filterQuery = top.categoryName,
+                        ),
+                    )
+                }
+            }
+        }
+
+        return AnalyticalGroundingResult(
+            isClean = ungroundedNumbers.isEmpty() && ungroundedBanks.isEmpty(),
+            ungroundedNumbers = ungroundedNumbers,
+            ungroundedBanks = ungroundedBanks,
+            sources = sources.take(4),
+        )
+    }
+
+    private fun containsMatchingAmountWithTolerance(candidates: List<Double>, target: Double): Boolean {
+        val tol = maxOf(1.5, abs(target) * 0.015)
+        return candidates.any { abs(it - target) <= tol }
     }
 
     private fun containsMatchingAmount(candidates: List<Double>, target: Double): Boolean {

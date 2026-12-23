@@ -18,6 +18,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -43,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -51,7 +54,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
@@ -61,6 +66,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
@@ -73,19 +79,25 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -153,6 +165,7 @@ import app.dapter.finance.core.ai.query.HistoryQueryResult
 import app.dapter.finance.core.ai.runtime.BackendMode
 import app.dapter.finance.core.ai.runtime.LocalAiModelProfile
 import app.dapter.finance.core.ai.runtime.LocalModelState
+import app.dapter.finance.presentation.components.LocalAiModelCatalogSheet
 import app.dapter.finance.data.local.AppStorageManager
 import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.ui.theme.BentoCardShape
@@ -201,6 +214,10 @@ object ChatScreenTags {
     const val BLOCKED_VIOLATION_BADGE: String = "ai_chat_blocked_violation_badge"
     const val RESET_CHAT_BUTTON: String = "ai_chat_reset_button"
     const val MIC_BUTTON: String = "ai_chat_mic_button"
+    const val ATTACH_BUTTON: String = "ai_chat_attach_button"
+    const val ATTACH_SHEET: String = "ai_chat_attach_sheet"
+    const val GROUNDING_WARNING_CHIP: String = "ai_grounding_warning_chip"
+    const val SOURCE_CHIP_PREFIX: String = "ai_source_chip_"
     const val CONFIRM_ALL_BUTTON: String = "ai_chat_confirm_all_button"
     const val QUERY_RESULT_CARD: String = "ai_chat_query_result_card"
     const val SAVINGS_PLAN_CARD: String = "ai_chat_savings_plan_card"
@@ -232,6 +249,8 @@ fun ChatScreen(
     val pendingReview by viewModel.pendingReview.collectAsState()
     val pendingReviews by viewModel.pendingReviews.collectAsState()
     val isGenerating by viewModel.isGenerating.collectAsState()
+    val isTranscribingVoice by viewModel.isTranscribingVoice.collectAsState()
+    val isAnalyzingImage by viewModel.isAnalyzingImage.collectAsState()
     val activeBackend by viewModel.activeBackend.collectAsState()
     val isModelLoadedInRam by viewModel.isModelLoadedInRam.collectAsState()
     val allocatedRamBytes by viewModel.allocatedRamBytes.collectAsState()
@@ -245,6 +264,21 @@ fun ChatScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.importLocalModel(uri, uri.lastPathSegment)
+        }
+    }
+    val chatContext = androidx.compose.ui.platform.LocalContext.current
+    val chatPhotoCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview(),
+    ) { bmp ->
+        if (bmp != null) {
+            viewModel.analyzeAttachedBitmap(bmp)
+        }
+    }
+    val chatPhotoGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.analyzeAttachedImage(chatContext, uri)
         }
     }
 
@@ -288,6 +322,16 @@ fun ChatScreen(
         userName = userName,
         onOpenSettings = onOpenSettings,
         localModelState = localModelState,
+        recommendedModelProfile = viewModel.recommendedLocalModelProfile(),
+        deviceRamGb = viewModel.deviceRamGb(),
+        isTranscribingVoice = isTranscribingVoice,
+        isAnalyzingImage = isAnalyzingImage,
+        preferOfflineLlmAudio = viewModel.supportsOfflineVoiceAudio(),
+        onOfflineWavCaptured = { wav, onDone, onErr ->
+            viewModel.transcribeOfflineVoice(wavBytes = wav, onTranscribed = onDone, onError = onErr)
+        },
+        onAttachFromCamera = { chatPhotoCameraLauncher.launch(null) },
+        onAttachFromGallery = { chatPhotoGalleryLauncher.launch("image/*") },
         onDownloadModel = { profile -> viewModel.downloadLocalModel(profile) },
         onCancelModelDownload = { viewModel.cancelLocalModelDownload() },
         onImportModelClick = { modelImportLauncher.launch(arrayOf("*/*")) },
@@ -329,6 +373,14 @@ fun ChatScreenContent(
     userName: String = "",
     onOpenSettings: () -> Unit = {},
     localModelState: LocalModelState = LocalModelState.Installed("local", "", 0L, null),
+    recommendedModelProfile: LocalAiModelProfile = LocalAiModelProfile.GEMMA4_E2B,
+    deviceRamGb: Int = 8,
+    isTranscribingVoice: Boolean = false,
+    isAnalyzingImage: Boolean = false,
+    preferOfflineLlmAudio: Boolean = false,
+    onOfflineWavCaptured: ((ByteArray, (String) -> Unit, (String) -> Unit) -> Unit)? = null,
+    onAttachFromCamera: () -> Unit = {},
+    onAttachFromGallery: () -> Unit = {},
     onDownloadModel: (LocalAiModelProfile) -> Unit = {},
     onCancelModelDownload: () -> Unit = {},
     onImportModelClick: () -> Unit = {},
@@ -347,6 +399,7 @@ fun ChatScreenContent(
     val listState = rememberLazyListState()
     var inputText by rememberSaveable { mutableStateOf("") }
     var voiceError by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAttachSheet by remember { mutableStateOf(false) }
 
     val voiceController = rememberVoiceInputController(
         language = strings.language,
@@ -362,6 +415,24 @@ fun ChatScreenContent(
         },
         onError = { err ->
             voiceError = err
+        },
+        preferOfflineLlmAudio = preferOfflineLlmAudio,
+        onOfflineWavCaptured = if (onOfflineWavCaptured != null) {
+            { wav ->
+                voiceError = null
+                onUserInteraction()
+                onOfflineWavCaptured(
+                    wav,
+                    { transcript ->
+                        inputText = if (inputText.isBlank()) transcript else "$inputText $transcript"
+                    },
+                    { err ->
+                        voiceError = err
+                    },
+                )
+            }
+        } else {
+            null
         },
     )
 
@@ -654,6 +725,8 @@ fun ChatScreenContent(
                                 onDownloadModel = onDownloadModel,
                                 onCancelDownload = onCancelModelDownload,
                                 onImportModelClick = onImportModelClick,
+                                recommendedProfile = recommendedModelProfile,
+                                deviceRamGb = deviceRamGb,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -772,6 +845,8 @@ fun ChatScreenContent(
                         onDownloadModel = onDownloadModel,
                         onCancelDownload = onCancelModelDownload,
                         onImportModelClick = onImportModelClick,
+                        recommendedProfile = recommendedModelProfile,
+                        deviceRamGb = deviceRamGb,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -835,14 +910,22 @@ fun ChatScreenContent(
             )
             ChatBottomComposer(
                 inputText = inputText,
-                isGenerating = isGenerating,
+                isGenerating = isGenerating || isAnalyzingImage,
                 isListeningVoice = voiceController.isListening,
+                isTranscribingVoice = isTranscribingVoice,
+                isAnalyzingImage = isAnalyzingImage,
+                voiceRmsLevel = voiceController.rmsLevel,
                 showSendOrb = !isNewChat || inputText.isNotBlank(),
                 chatTheme = chatTheme,
                 onInputChange = { updated ->
                     voiceError = null
                     inputText = updated
                     onUserInteraction()
+                },
+                onAttachClick = {
+                    tactile.onClick()
+                    onUserInteraction()
+                    showAttachSheet = true
                 },
                 onToggleVoice = {
                     tactile.onClick()
@@ -856,6 +939,21 @@ fun ChatScreenContent(
                     }
                     submitMessage()
                 },
+            )
+        }
+
+        if (showAttachSheet) {
+            ChatAttachmentBottomSheet(
+                language = strings.language,
+                onCameraClick = {
+                    showAttachSheet = false
+                    onAttachFromCamera()
+                },
+                onGalleryClick = {
+                    showAttachSheet = false
+                    onAttachFromGallery()
+                },
+                onDismiss = { showAttachSheet = false },
             )
         }
     }
@@ -1373,7 +1471,11 @@ private fun ChatMessageBubble(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showLiveBubble) {
-                        AssistantMessageBubble(message = message, chatTheme = chatTheme)
+                        AssistantMessageBubble(
+                            message = message,
+                            chatTheme = chatTheme,
+                            onOpenTransactions = onOpenTransactions,
+                        )
                     }
                     when {
                         coach != null -> AffordabilityCoachCard(
@@ -1392,7 +1494,11 @@ private fun ChatMessageBubble(
                     }
                 }
             } else {
-                AssistantMessageBubble(message = message, chatTheme = chatTheme)
+                AssistantMessageBubble(
+                    message = message,
+                    chatTheme = chatTheme,
+                    onOpenTransactions = onOpenTransactions,
+                )
             }
         }
         ChatAuthor.SYSTEM -> SystemMessageBubble(message = message)
@@ -1436,7 +1542,9 @@ private fun UserMessageBubble(
 private fun AssistantMessageBubble(
     message: ChatMessage,
     chatTheme: AiMascotChatTheme,
+    onOpenTransactions: (String?) -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
     // Clean, readable borderless prose directly on surface (Gemini Intelligence design language)
     val formattedText = remember(message.text) { formatAssistantBubbleText(message.text) }
     Row(
@@ -1453,7 +1561,7 @@ private fun AssistantMessageBubble(
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = formattedText,
@@ -1467,6 +1575,75 @@ private fun AssistantMessageBubble(
                     dotSize = 4.dp,
                     dotColor = MaterialTheme.colorScheme.primary,
                 )
+            } else {
+                if (message.hasGroundingWarning) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(ChatScreenTags.GROUNDING_WARNING_CHIP),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Деректер бойынша сандарды тексеріңіз"
+                                    AppLanguage.RUSSIAN -> "Проверьте цифры по данным приложения"
+                                    AppLanguage.ENGLISH -> "Verify figures against your records"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+                if (message.groundedSources.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        message.groundedSources.forEachIndexed { idx, chip ->
+                            Surface(
+                                onClick = { onOpenTransactions(chip.filterQuery) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("${ChatScreenTags.SOURCE_CHIP_PREFIX}$idx"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = chip.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!chip.amountText.isNullOrBlank()) {
+                                        Text(
+                                            text = "• ${chip.amountText}",
+                                            style = MaterialTheme.typography.labelMedium.tabularMoney(),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1647,18 +1824,28 @@ private fun ChatBottomComposer(
     inputText: String,
     isGenerating: Boolean,
     isListeningVoice: Boolean,
+    isTranscribingVoice: Boolean = false,
+    isAnalyzingImage: Boolean = false,
+    voiceRmsLevel: Float = 0f,
     showSendOrb: Boolean,
     chatTheme: AiMascotChatTheme,
     onInputChange: (String) -> Unit,
+    onAttachClick: () -> Unit = {},
     onToggleVoice: () -> Unit,
     onSend: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
-    val canSend = inputText.isNotBlank() && !isGenerating
-    val isAiEnergyActive = isListeningVoice || isGenerating
+    val canSend = inputText.isNotBlank() && !isGenerating && !isTranscribingVoice
+    val isAiEnergyActive = isListeningVoice || isGenerating || isTranscribingVoice || isAnalyzingImage
+    val targetHalo = when {
+        !animatorsEnabled -> 0f
+        isListeningVoice -> (0.45f + voiceRmsLevel * 0.45f).coerceIn(0.45f, 0.90f)
+        isAiEnergyActive -> 0.55f
+        else -> 0f
+    }
     val energyAlphaState = animateFloatAsState(
-        targetValue = if (isAiEnergyActive && animatorsEnabled) 0.55f else 0f,
+        targetValue = targetHalo,
         animationSpec = ExpressiveMotionTokens.defaultEffects(),
         label = "geminiComposerEnergyAlpha",
     )
@@ -1704,8 +1891,34 @@ private fun ChatBottomComposer(
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                Surface(
+                    onClick = onAttachClick,
+                    enabled = !isGenerating && !isListeningVoice && !isTranscribingVoice,
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .expressiveBounce()
+                        .testTag(ChatScreenTags.ATTACH_BUTTON),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Чек немесе фото қосу"
+                                AppLanguage.RUSSIAN -> "Прикрепить чек или фото"
+                                AppLanguage.ENGLISH -> "Attach receipt or photo"
+                            },
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
                 val micBg by animateColorAsState(
                     targetValue = if (isListeningVoice) {
                         MaterialTheme.colorScheme.errorContainer
@@ -1726,14 +1939,14 @@ private fun ChatBottomComposer(
                 )
                 Surface(
                     onClick = onToggleVoice,
-                    enabled = !isGenerating,
+                    enabled = !isGenerating && !isTranscribingVoice,
                     shape = CircleShape,
                     color = micBg,
                     contentColor = micFg,
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .expressiveBounce()
                         .testTag(ChatScreenTags.MIC_BUTTON),
                 ) {
@@ -1758,14 +1971,23 @@ private fun ChatBottomComposer(
                         .testTag(ChatScreenTags.INPUT_FIELD),
                     placeholder = {
                         Text(
-                            text = if (isListeningVoice) {
-                                when (strings.language) {
+                            text = when {
+                                isListeningVoice -> when (strings.language) {
                                     AppLanguage.KAZAKH -> "Тыңдап тұрмын..."
                                     AppLanguage.RUSSIAN -> "Слушаю..."
                                     AppLanguage.ENGLISH -> "Listening..."
                                 }
-                            } else {
-                                strings.aiInputPlaceholder
+                                isTranscribingVoice -> when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Дауысты мәтінге айналдыру..."
+                                    AppLanguage.RUSSIAN -> "Расшифровываю голос..."
+                                    AppLanguage.ENGLISH -> "Transcribing voice..."
+                                }
+                                isAnalyzingImage -> when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Чек фотосын талдау..."
+                                    AppLanguage.RUSSIAN -> "Распознаю чек с фото..."
+                                    AppLanguage.ENGLISH -> "Reading receipt photo..."
+                                }
+                                else -> strings.aiInputPlaceholder
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -2032,9 +2254,13 @@ private fun OnDemandAiModelBanner(
     onDownloadModel: (LocalAiModelProfile) -> Unit,
     onCancelDownload: () -> Unit,
     onImportModelClick: () -> Unit,
+    recommendedProfile: LocalAiModelProfile = LocalAiModelProfile.GEMMA4_E2B,
+    deviceRamGb: Int = 8,
     modifier: Modifier = Modifier,
 ) {
     val locale = Locale.forLanguageTag(language.code)
+    var showCatalogSheet by remember { mutableStateOf(false) }
+    val recommendedSize = AppStorageManager.formatBytes(recommendedProfile.approxSizeBytes, locale)
     Surface(
         modifier = modifier,
         shape = CardShape,
@@ -2133,24 +2359,27 @@ private fun OnDemandAiModelBanner(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
-                            onClick = { onDownloadModel(LocalAiModelProfile.COMPACT_INT4) },
+                            onClick = { onDownloadModel(recommendedProfile) },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
                                 text = when (language) {
-                                    AppLanguage.KAZAKH -> "Қайталау (~328 МБ)"
-                                    AppLanguage.RUSSIAN -> "Повторить (~328 МБ)"
-                                    AppLanguage.ENGLISH -> "Retry (~328 MB)"
+                                    AppLanguage.KAZAKH -> "Қайталау ($recommendedSize)"
+                                    AppLanguage.RUSSIAN -> "Повторить ($recommendedSize)"
+                                    AppLanguage.ENGLISH -> "Retry ($recommendedSize)"
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        FilledTonalButton(onClick = onImportModelClick) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
+                        FilledTonalButton(onClick = { showCatalogSheet = true }) {
+                            Text(
+                                text = when (language) {
+                                    AppLanguage.KAZAKH -> "Модельдер"
+                                    AppLanguage.RUSSIAN -> "Модели"
+                                    AppLanguage.ENGLISH -> "Models"
+                                },
+                                maxLines = 1,
                             )
                         }
                     }
@@ -2161,31 +2390,25 @@ private fun OnDemandAiModelBanner(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
-                            onClick = { onDownloadModel(LocalAiModelProfile.COMPACT_INT4) },
+                            onClick = { onDownloadModel(recommendedProfile) },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
-                                text = when (language) {
-                                    AppLanguage.KAZAKH -> "Жылдам (~328 МБ)"
-                                    AppLanguage.RUSSIAN -> "Лёгкая (~328 МБ)"
-                                    AppLanguage.ENGLISH -> "Compact (~328 MB)"
-                                },
+                                text = "${recommendedProfile.displayName} ($recommendedSize)",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                         FilledTonalButton(
-                            onClick = { onDownloadModel(LocalAiModelProfile.FULL_Q8) },
-                            modifier = Modifier.weight(1f),
+                            onClick = { showCatalogSheet = true },
                         ) {
                             Text(
                                 text = when (language) {
-                                    AppLanguage.KAZAKH -> "Толық (1.5 ГБ)"
-                                    AppLanguage.RUSSIAN -> "Полная (1.5 ГБ)"
-                                    AppLanguage.ENGLISH -> "Full (1.5 GB)"
+                                    AppLanguage.KAZAKH -> "Барлығы (4)"
+                                    AppLanguage.RUSSIAN -> "Все 4"
+                                    AppLanguage.ENGLISH -> "All 4"
                                 },
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -2212,6 +2435,24 @@ private fun OnDemandAiModelBanner(
                 }
             }
         }
+    }
+
+    if (showCatalogSheet) {
+        LocalAiModelCatalogSheet(
+            modelState = state,
+            deviceRamGb = deviceRamGb,
+            language = language,
+            onSelectProfile = { profile ->
+                showCatalogSheet = false
+                onDownloadModel(profile)
+            },
+            onCancelDownload = onCancelDownload,
+            onImportFromDevice = {
+                showCatalogSheet = false
+                onImportModelClick()
+            },
+            onDismiss = { showCatalogSheet = false },
+        )
     }
 }
 
@@ -3164,5 +3405,129 @@ private fun CoachMetricRow(label: String, value: String) {
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatAttachmentBottomSheet(
+    language: AppLanguage,
+    onCameraClick: () -> Unit,
+    onGalleryClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag(ChatScreenTags.ATTACH_SHEET),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = when (language) {
+                    AppLanguage.KAZAKH -> "Чек немесе скриншот қосу"
+                    AppLanguage.RUSSIAN -> "Добавить чек или скриншот"
+                    AppLanguage.ENGLISH -> "Attach Receipt or Screenshot"
+                },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                SegmentedListItem(
+                    onClick = onCameraClick,
+                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                    colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    leadingContent = {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CameraAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    },
+                    supportingContent = {
+                        Text(
+                            text = when (language) {
+                                AppLanguage.KAZAKH -> "Қағаз чекті суретке түсіру"
+                                AppLanguage.RUSSIAN -> "Сфотографировать бумажный чек"
+                                AppLanguage.ENGLISH -> "Take a photo of a paper receipt"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    },
+                ) {
+                    Text(
+                        text = when (language) {
+                            AppLanguage.KAZAKH -> "Камера"
+                            AppLanguage.RUSSIAN -> "Сделать фото"
+                            AppLanguage.ENGLISH -> "Camera"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+
+                SegmentedListItem(
+                    onClick = onGalleryClick,
+                    shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                    colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    leadingContent = {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    },
+                    supportingContent = {
+                        Text(
+                            text = when (language) {
+                                AppLanguage.KAZAKH -> "Kaspi / Halyk скриншоты немесе чек суреті"
+                                AppLanguage.RUSSIAN -> "Скриншот Kaspi / Halyk или фото чека"
+                                AppLanguage.ENGLISH -> "Bank transfer screenshot or receipt image"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    },
+                ) {
+                    Text(
+                        text = when (language) {
+                            AppLanguage.KAZAKH -> "Галереядан таңдау"
+                            AppLanguage.RUSSIAN -> "Выбрать из галереи"
+                            AppLanguage.ENGLISH -> "Choose from Gallery"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+        }
     }
 }

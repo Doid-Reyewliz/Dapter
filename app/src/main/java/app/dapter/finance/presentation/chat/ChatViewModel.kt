@@ -1,5 +1,8 @@
 package app.dapter.finance.presentation.chat
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,16 +15,21 @@ import app.dapter.finance.core.ai.context.AiFinancialContext
 import app.dapter.finance.core.ai.facts.ChatMessageFacts
 import app.dapter.finance.core.ai.facts.FactCheckResult
 import app.dapter.finance.core.ai.facts.FactViolation
+import app.dapter.finance.core.ai.facts.GroundedSourceChip
 import app.dapter.finance.core.ai.query.FinancialHistoryQueryEngine
 import app.dapter.finance.core.ai.query.HistoryQueryResult
+import app.dapter.finance.core.ai.receipt.AiReceiptStructurer
 import app.dapter.finance.core.ai.runtime.BackendMode
 import app.dapter.finance.core.ai.runtime.GoogleHydrogenClient
 import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.core.ai.runtime.LlmTurn
 import app.dapter.finance.core.ai.runtime.LlmTurnRole
+import app.dapter.finance.core.ai.runtime.LocalAiModelFamily
 import app.dapter.finance.core.ai.runtime.LocalAiModelManager
 import app.dapter.finance.core.ai.runtime.LocalAiModelProfile
 import app.dapter.finance.core.ai.runtime.LocalModelState
+import app.dapter.finance.core.ai.tools.DapterFinanceToolSet
+import app.dapter.finance.core.ai.tools.TurnToolLedger
 import app.dapter.finance.data.local.dao.ChatMessageDao
 import app.dapter.finance.data.local.entity.ChatMessageEntity
 import app.dapter.finance.data.repository.FinanceRepository
@@ -35,9 +43,13 @@ import app.dapter.finance.domain.model.ImpulseCooldown
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.parser.CategoryClassifier
+import app.dapter.finance.domain.parser.DefaultReceiptImageAnalyzer
+import app.dapter.finance.domain.parser.ImageCaptureSource
+import app.dapter.finance.domain.parser.ReceiptImageAnalyzer
 import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.AppStrings
 import app.dapter.finance.presentation.viewmodel.MainUiState
+import com.google.ai.edge.litertlm.tool
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -141,6 +153,8 @@ data class ChatMessage(
     val affordabilityReport: AffordabilityReport? = null,
     val savingsPlanReport: SavingsPlanReport? = null,
     val hasLiveAiCommentary: Boolean = false,
+    val groundedSources: List<GroundedSourceChip> = emptyList(),
+    val hasGroundingWarning: Boolean = false,
 )
 
 /** Abstraction for committing confirmed mutations (real Room repository or test fake). */
@@ -297,6 +311,8 @@ class ChatViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val modelManager: LocalAiModelManager? = null,
     private val chatMessageDao: ChatMessageDao? = null,
+    private val receiptStructurer: AiReceiptStructurer? = null,
+    private val receiptImageAnalyzer: ReceiptImageAnalyzer = DefaultReceiptImageAnalyzer(),
 ) : ViewModel() {
 
     private val effectiveLlmService: LiteRtLmServiceImpl =
@@ -370,6 +386,12 @@ class ChatViewModel(
     private val _isGenerating = MutableStateFlow(false)
     val isGenerating: StateFlow<Boolean> = _isGenerating.asStateFlow()
 
+    private val _isTranscribingVoice = MutableStateFlow(false)
+    val isTranscribingVoice: StateFlow<Boolean> = _isTranscribingVoice.asStateFlow()
+
+    private val _isAnalyzingImage = MutableStateFlow(false)
+    val isAnalyzingImage: StateFlow<Boolean> = _isAnalyzingImage.asStateFlow()
+
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
@@ -392,8 +414,231 @@ class ChatViewModel(
         modelManager?.refreshState()
     }
 
-    fun downloadLocalModel(profile: LocalAiModelProfile = LocalAiModelProfile.COMPACT_INT4) {
-        modelManager?.downloadModel(profile) { ok ->
+    fun recommendedLocalModelProfile(): LocalAiModelProfile =
+        modelManager?.recommendedProfile() ?: LocalAiModelProfile.GEMMA4_E2B
+
+    fun deviceRamGb(): Int =
+        modelManager?.deviceRamGb() ?: 8
+
+    fun isLocalModelHeavyForDevice(profile: LocalAiModelProfile): Boolean =
+        modelManager?.isProfileHeavyForDevice(profile) ?: false
+
+    fun supportsOfflineVoiceAudio(): Boolean {
+        val state = uiStateProvider()
+        if (state.userProfile.aiEngineMode.equals("CLOUD_HYDROGEN", ignoreCase = true)) return false
+        val installed = (localModelState.value as? LocalModelState.Installed)?.profile
+        return installed?.supportsAudio == true
+    }
+
+    fun supportsOfflineVision(): Boolean {
+        val installed = (localModelState.value as? LocalModelState.Installed)?.profile
+        return installed?.supportsVision == true
+    }
+
+    /**
+     * Transcribes 16 kHz mono WAV audio offline using Gemma 4 Audio (`Content.AudioBytes`)
+     * and delivers the clean transcript back to the chat composer field.
+     */
+    fun transcribeOfflineVoice(
+        wavBytes: ByteArray,
+        onTranscribed: (String) -> Unit,
+        onError: (String) -> Unit = {},
+    ) {
+        if (wavBytes.size <= 44 || _isTranscribingVoice.value) return
+        val strings = resolveStrings(uiStateProvider())
+        effectiveScope.launch(ioDispatcher) {
+            _isTranscribingVoice.value = true
+            try {
+                val transcript = effectiveLlmService.transcribeAudio(
+                    wavBytes = wavBytes,
+                    language = strings.language,
+                ).trim()
+                if (transcript.isNotEmpty()) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                        onTranscribed(transcript)
+                    }
+                } else {
+                    val emptyMsg = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Сөйлеу анықталмады, қайталап көріңіз"
+                        AppLanguage.RUSSIAN -> "Речь не распознана, попробуйте ещё раз"
+                        AppLanguage.ENGLISH -> "No speech detected, please try again"
+                    }
+                    kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                        onError(emptyMsg)
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                val msg = t.message?.takeIf { it.isNotBlank() } ?: "Offline voice transcription failed"
+                kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                    onError(msg)
+                }
+            } finally {
+                _isTranscribingVoice.value = false
+            }
+        }
+    }
+
+    /**
+     * Analyzes an attached receipt photo or bank transfer screenshot via:
+     * 1) Instant ZXing OFD QR decoding
+     * 2) Gemma 4 Vision (`Content.ImageBytes`) when active model supports Vision
+     * 3) MLKit OCR + `AiReceiptStructurer` fallback for Qwen3 / non-Vision models
+     * Always pauses in `AddReviewCard` — never auto-mutates Room DB.
+     */
+    fun analyzeAttachedImage(context: Context, uri: Uri) {
+        if (_isAnalyzingImage.value) return
+        effectiveScope.launch(ioDispatcher) {
+            val bitmap = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (bitmap != null) {
+                analyzeAttachedBitmapSuspend(bitmap)
+            } else {
+                val strings = resolveStrings(uiStateProvider())
+                appendMessage(
+                    author = ChatAuthor.ASSISTANT,
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Суретті ашу мүмкін болмады. Басқа фотоны таңдап көріңіз."
+                        AppLanguage.RUSSIAN -> "Не удалось открыть изображение. Попробуйте выбрать другое фото."
+                        AppLanguage.ENGLISH -> "Could not open the image. Please try another photo."
+                    },
+                )
+            }
+        }
+    }
+
+    fun analyzeAttachedBitmap(bitmap: Bitmap) {
+        if (_isAnalyzingImage.value) return
+        effectiveScope.launch(ioDispatcher) {
+            analyzeAttachedBitmapSuspend(bitmap)
+        }
+    }
+
+    private suspend fun analyzeAttachedBitmapSuspend(bitmap: Bitmap) {
+        _isAnalyzingImage.value = true
+        val state = uiStateProvider()
+        val strings = resolveStrings(state)
+        try {
+            val qrOrOcr = receiptImageAnalyzer.analyzeBitmap(bitmap, ImageCaptureSource.GALLERY)
+            var merchant = ""
+            var totalAmount = 0.0
+            var currency = "KZT"
+            var txType = TransactionType.EXPENSE
+            var bankHint: String? = null
+            var itemsSummary = ""
+            var usedVision = false
+
+            if (qrOrOcr.fiscalQr != null && qrOrOcr.fiscalQr.totalAmount > 0.0) {
+                totalAmount = qrOrOcr.fiscalQr.totalAmount
+                merchant = when (strings.language) {
+                    AppLanguage.KAZAKH -> "Фискалдық чек"
+                    AppLanguage.RUSSIAN -> "Фискальный чек"
+                    AppLanguage.ENGLISH -> "Fiscal Receipt"
+                }
+            } else {
+                val structurer = receiptStructurer ?: AiReceiptStructurer(
+                    llmService = effectiveLlmService,
+                    modelManager = modelManager,
+                )
+                val visionRes = if (supportsOfflineVision()) {
+                    runCatching { structurer.structureReceiptBitmap(bitmap) }.getOrNull()
+                } else {
+                    null
+                }
+                val resolved = visionRes ?: if (qrOrOcr.rawText.isNotBlank()) {
+                    runCatching { structurer.structureOcrReceipt(qrOrOcr.rawText) }.getOrNull()
+                } else {
+                    null
+                }
+                if (resolved != null) {
+                    merchant = resolved.merchant
+                    totalAmount = resolved.totalAmount
+                    currency = resolved.currency
+                    txType = resolved.transactionType
+                    bankHint = resolved.bankHint
+                    usedVision = resolved.usedVision
+                    if (resolved.items.isNotEmpty()) {
+                        itemsSummary = resolved.items.take(4).joinToString(", ") { it.name }
+                    }
+                }
+            }
+
+            if (totalAmount <= 0.0) {
+                appendMessage(
+                    author = ChatAuthor.ASSISTANT,
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Фотодан нақты соманы табу мүмкін болмады. Анығырақ чек немесе соманы мәтінмен жазыңыз."
+                        AppLanguage.RUSSIAN -> "Не удалось разобрать сумму на фото. Попробуйте более чёткий чек или напишите сумму текстом."
+                        AppLanguage.ENGLISH -> "Couldn't read a clear total from the image. Try a sharper photo or type the amount."
+                    },
+                )
+                return
+            }
+
+            val finalMerchant = merchant.ifBlank {
+                bankHint ?: when (strings.language) {
+                    AppLanguage.KAZAKH -> "Чек"
+                    AppLanguage.RUSSIAN -> "Чек покупки"
+                    AppLanguage.ENGLISH -> "Receipt"
+                }
+            }
+            val matchedAcc = bankHint?.let { hint ->
+                state.accounts.firstOrNull { !it.isArchived && it.name.contains(hint, ignoreCase = true) }
+            } ?: state.accounts.firstOrNull { !it.isArchived }
+            val classified = CategoryClassifier.classifyWithSubcategories(
+                merchant = finalMerchant,
+                rawDetails = itemsSummary,
+                type = txType,
+                availableCategories = state.categories,
+                availableSubcategories = state.subcategories,
+                userHistory = state.transactions,
+            )
+            val matchedCat = classified.categoryId?.let { id -> state.categories.firstOrNull { it.id == id } }
+                ?: state.categories.firstOrNull { it.type == txType }
+                ?: state.categories.firstOrNull()
+
+            val syntheticUserText = "${finalMerchant} ${totalAmount.toLong()} $currency"
+            val pending = buildPendingToolCall(
+                toolName = MutationToolType.ADD_TRANSACTION.toolName,
+                userMessage = syntheticUserText,
+                amount = totalAmount,
+                currency = currency,
+                transactionType = txType,
+                merchant = finalMerchant,
+                categoryName = matchedCat?.name.orEmpty(),
+                categoryId = matchedCat?.id ?: 1L,
+                accountId = matchedAcc?.id ?: 1L,
+                note = itemsSummary,
+                isPaymentIntent = true,
+                verifyAmountInMessage = true,
+                accountName = matchedAcc?.name.orEmpty(),
+            )
+            setPendingReviewsList(listOf(pending))
+
+            val amountLabel = formatCompactKzt(totalAmount)
+            val modeTag = if (usedVision) " (Gemma 4 Vision)" else ""
+            val itemsPart = if (itemsSummary.isNotBlank()) " — $itemsSummary" else ""
+            appendMessage(
+                author = ChatAuthor.ASSISTANT,
+                text = when (strings.language) {
+                    AppLanguage.KAZAKH -> "Фотодан танылды$modeTag: **$finalMerchant** — **$amountLabel**$itemsPart. Төмендегі жобаны тексеріп, растаңыз."
+                    AppLanguage.RUSSIAN -> "Распознал с фото$modeTag: **$finalMerchant** — **$amountLabel**$itemsPart. Проверь черновик ниже и подтверди запись."
+                    AppLanguage.ENGLISH -> "Extracted from photo$modeTag: **$finalMerchant** — **$amountLabel**$itemsPart. Review and confirm the draft below."
+                },
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            _lastError.value = t.message ?: "Image analysis failed"
+        } finally {
+            _isAnalyzingImage.value = false
+        }
+    }
+
+    fun downloadLocalModel(profile: LocalAiModelProfile = recommendedLocalModelProfile()) {
+        modelManager?.downloadModel(profile = profile, llmService = effectiveLlmService) { ok ->
             if (ok) {
                 _lastError.value = null
             }
@@ -407,7 +652,7 @@ class ChatViewModel(
     fun importLocalModel(uri: Uri, suggestedName: String? = null) {
         val manager = modelManager ?: return
         effectiveScope.launch(ioDispatcher) {
-            val res = manager.importModelFromUri(uri, suggestedName)
+            val res = manager.importModelFromUri(uri, suggestedName, llmService = effectiveLlmService)
             res.onSuccess {
                 _lastError.value = null
             }.onFailure { err ->
@@ -706,6 +951,21 @@ class ChatViewModel(
                 _latestContext.value = context
                 val localSystemPrompt = context.toSystemPrompt()
 
+                val turnToolLedger = TurnToolLedger()
+                val installedProfile = (localModelState.value as? LocalModelState.Installed)?.profile
+                val useNativeTools = !useCloudHydrogen && installedProfile?.family == LocalAiModelFamily.GEMMA4
+                val nativeTools = if (useNativeTools) {
+                    val toolSet = DapterFinanceToolSet(
+                        state = state,
+                        allTransactions = fullHistoryForSavings,
+                        ledger = turnToolLedger,
+                        nowMillis = clock(),
+                    )
+                    listOf(tool(toolSet))
+                } else {
+                    emptyList()
+                }
+
                 val responseStream = if (useCloudHydrogen) {
                     if (hydrogenApiKey.isEmpty()) {
                         val keyRequiredMsg = when (strings.language) {
@@ -731,6 +991,8 @@ class ChatViewModel(
                         systemPrompt = localSystemPrompt,
                         history = localHistory,
                         userMessage = sanitizedUserText,
+                        enableThinking = state.userProfile.aiEnableThinking,
+                        tools = nativeTools,
                     )
                 }
 
@@ -800,11 +1062,20 @@ class ChatViewModel(
                     } else {
                         val sanitizedFinal = AiContextRepository.sanitizeAssistantReply(rawReply)
                         if (sanitizedFinal.isNotEmpty()) {
+                            val grounding = factsVerifier.verifyAnalyticalReply(
+                                assistantReply = sanitizedFinal,
+                                context = context,
+                                userMessage = sanitizedUserText,
+                                toolLedgerNumbers = turnToolLedger.verifiedNumbers,
+                                toolSources = turnToolLedger.sources,
+                            )
                             streamingMessageId = upsertAssistantStreamingMessage(
                                 existingId = streamingMessageId,
                                 text = sanitizedFinal,
                                 isStreaming = false,
                                 backendMode = backendUsed,
+                                groundedSources = grounding.sources,
+                                hasGroundingWarning = !grounding.isClean,
                             )
                         } else {
                             streamingMessageId?.let { removeMessageById(it) }
@@ -1888,6 +2159,8 @@ class ChatViewModel(
         text: String,
         isStreaming: Boolean,
         backendMode: BackendMode?,
+        groundedSources: List<GroundedSourceChip> = emptyList(),
+        hasGroundingWarning: Boolean = false,
     ): String {
         val targetId = existingId ?: UUID.randomUUID().toString()
         val now = clock()
@@ -1899,6 +2172,8 @@ class ChatViewModel(
                         text = text,
                         isStreaming = isStreaming,
                         backendMode = backendMode,
+                        groundedSources = if (groundedSources.isNotEmpty()) groundedSources else this[idx].groundedSources,
+                        hasGroundingWarning = hasGroundingWarning,
                     )
                 }
             } else {
@@ -1909,6 +2184,8 @@ class ChatViewModel(
                     timestampMillis = now,
                     isStreaming = isStreaming,
                     backendMode = backendMode,
+                    groundedSources = groundedSources,
+                    hasGroundingWarning = hasGroundingWarning,
                 )
             }
         }
@@ -2058,6 +2335,7 @@ class ChatViewModel(
                     systemPrompt = hybridSystemPrompt,
                     history = localHistory,
                     userMessage = sanitizedUserText,
+                    enableThinking = state.userProfile.aiEnableThinking,
                 )
             }
 
@@ -2091,11 +2369,19 @@ class ChatViewModel(
             )
 
             if (sanitizedFinal.isNotEmpty() && !looksLikePendingToolDirective(sanitizedFinal) && replyCheck.isValid) {
+                val grounding = factsVerifier.verifyAnalyticalReply(
+                    assistantReply = sanitizedFinal,
+                    context = context,
+                    userMessage = sanitizedUserText,
+                    extraAllowedNumbers = ChatMessageFacts.extractAmounts(verifiedFactsBrief),
+                )
                 upsertAssistantStreamingMessage(
                     existingId = cardMsgId,
                     text = sanitizedFinal,
                     isStreaming = false,
                     backendMode = activeTurnBackend(),
+                    groundedSources = grounding.sources,
+                    hasGroundingWarning = !grounding.isClean,
                 )
             } else {
                 finalizeHybridCardFallback(cardMsgId, fallbackSummary)

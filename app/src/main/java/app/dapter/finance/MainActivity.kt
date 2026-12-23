@@ -914,6 +914,7 @@ private fun SecondaryScreensOverlay(
                         onToggleNavLabels = { viewModel.setShowNavLabels(it) },
                         onSetAiMascot = { viewModel.setAiMascot(it) },
                         onSetAiEngineMode = { viewModel.setAiEngineMode(it) },
+                        onSetAiEnableThinking = { viewModel.setAiEnableThinking(it) },
                         onSetGoogleHydrogenApiKey = { viewModel.setGoogleHydrogenApiKey(it) },
                         onSetDeveloperMcpEnabled = { viewModel.setDeveloperMcpEnabled(it) }
                     )

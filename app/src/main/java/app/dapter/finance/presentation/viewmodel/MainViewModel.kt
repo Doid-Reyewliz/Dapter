@@ -3038,6 +3038,10 @@ class MainViewModel(
         userProfileManager.setAiEngineMode(mode)
     }
 
+    fun setAiEnableThinking(enabled: Boolean) {
+        userProfileManager.setAiEnableThinking(enabled)
+    }
+
     fun setGoogleHydrogenApiKey(apiKey: String) {
         userProfileManager.setGoogleHydrogenApiKey(apiKey)
     }
