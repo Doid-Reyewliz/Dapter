@@ -224,7 +224,7 @@ fun DebtsScreen(
                 },
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(DapterShapes.large)
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .testTag("debts_back_btn")
             ) {
@@ -529,9 +529,12 @@ private fun DebtCardItem(
     onRepayClick: () -> Unit,
     onSettleClick: () -> Unit
 ) {
+    val strings = app.dapter.finance.presentation.localization.LocalAppStrings.current
     val tactile = rememberTactileFeedback()
     val linkedAccount = accounts.find { it.id == debt.linkedAccountId }
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val dateFormat = remember(strings.language) {
+        SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag(strings.language.code))
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -651,13 +654,12 @@ private fun DebtCardItem(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Progress Bar
-            LinearProgressIndicator(
-                progress = { debt.progress },
+            // Expressive Progress Bar
+            androidx.compose.material3.LinearWavyProgressIndicator(
+                progress = { debt.progress.coerceIn(0f, 1f) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape),
+                    .height(8.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )

@@ -128,6 +128,7 @@ import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.presentation.viewmodel.AnalyticsTabState
 import app.dapter.finance.presentation.viewmodel.MainUiState
 import app.dapter.finance.presentation.viewmodel.toAnalyticsTabState
+import app.dapter.finance.ui.theme.isDapterDarkTheme
 import app.dapter.finance.ui.theme.CardShape
 import app.dapter.finance.ui.theme.DapterShapes
 import app.dapter.finance.ui.theme.ExpressiveMotionTokens
@@ -892,33 +893,25 @@ private fun AccountFilterChipsRow(
             items = accounts,
             key = { _, account -> "analytics_chip_${account.id}" },
             contentType = { _, _ -> "account_chip" }
-        ) { index, account ->
+        ) { _, account ->
             val isSelected = selectedAccountId == account.id
-            val (pillBg, dotColor, textColor) = when {
-                isSelected -> Triple(
+            val isDark = isDapterDarkTheme()
+            val surfaceBase = MaterialTheme.colorScheme.surfaceContainerLow
+            val bankColor = remember(account) { CategoryVisualRegistry.getBankColor(account) }
+            val bankContainer = remember(bankColor, surfaceBase, isDark) {
+                CategoryVisualRegistry.getContainerColor(bankColor, surfaceBase, isDark)
+            }
+            val (pillBg, dotColor, textColor) = if (isSelected) {
+                Triple(
                     MaterialTheme.colorScheme.primary,
                     MaterialTheme.colorScheme.onPrimary,
                     MaterialTheme.colorScheme.onPrimary
                 )
-                account.bankBrand == BankBrand.FREEDOM || account.bankBrand == BankBrand.HALYK -> Triple(
-                    MaterialTheme.mintBadgeColor,
-                    MaterialTheme.incomeColor,
-                    MaterialTheme.onMintBadgeColor
-                )
-                account.bankBrand == BankBrand.KASPI || account.bankBrand == BankBrand.FORTE -> Triple(
-                    MaterialTheme.peachBadgeColor,
-                    MaterialTheme.expenseColor,
-                    MaterialTheme.onPeachBadgeColor
-                )
-                index % 2 == 0 -> Triple(
-                    MaterialTheme.mintBadgeColor,
-                    MaterialTheme.incomeColor,
-                    MaterialTheme.onMintBadgeColor
-                )
-                else -> Triple(
-                    MaterialTheme.peachBadgeColor,
-                    MaterialTheme.expenseColor,
-                    MaterialTheme.onPeachBadgeColor
+            } else {
+                Triple(
+                    bankContainer,
+                    bankColor,
+                    MaterialTheme.colorScheme.onSurface
                 )
             }
             val onChipClick = remember(onAccountSelected, account.id, isSelected) {
@@ -1038,7 +1031,7 @@ private fun AnalyticsSummaryKpiRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                val catDisplayCount = if (activeCategoriesWithSpend > 0) activeCategoriesWithSpend else categoryCount
+                val catDisplayCount = activeCategoriesWithSpend
                 Text(
                     text = "$catDisplayCount ${strings.categoriesLabel}",
                     style = MaterialTheme.typography.labelSmall.tabularMoney(),
@@ -1993,7 +1986,13 @@ private fun EnhancedDailySpendingHabitsCard(
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
                                     M3LinearWavyProgressIndicator(
-                                        progress = { (weekdayExpense / combinedMax).toFloat().coerceIn(0.08f, 1f) },
+                                        progress = {
+                                            if (combinedMax > 0.0 && weekdayExpense > 0.0) {
+                                                (weekdayExpense / combinedMax).toFloat().coerceIn(0f, 1f)
+                                            } else {
+                                                0f
+                                            }
+                                        },
                                         color = MaterialTheme.colorScheme.primary,
                                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                         modifier = Modifier
@@ -2025,7 +2024,13 @@ private fun EnhancedDailySpendingHabitsCard(
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
                                     M3LinearWavyProgressIndicator(
-                                        progress = { (weekendExpense / combinedMax).toFloat().coerceIn(0.08f, 1f) },
+                                        progress = {
+                                            if (combinedMax > 0.0 && weekendExpense > 0.0) {
+                                                (weekendExpense / combinedMax).toFloat().coerceIn(0f, 1f)
+                                            } else {
+                                                0f
+                                            }
+                                        },
                                         color = MaterialTheme.colorScheme.secondary,
                                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                         modifier = Modifier
@@ -2141,15 +2146,6 @@ private fun EnhancedDistributionCard(
     val numberFmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
     val tactile = rememberTactileFeedback()
     val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
-    val donutColors = listOf(
-        MaterialTheme.colorScheme.primary,
-        MaterialTheme.colorScheme.secondary,
-        MaterialTheme.colorScheme.tertiary,
-        MaterialTheme.incomeColor,
-        MaterialTheme.expenseColor,
-        MaterialTheme.brandViolet,
-        MaterialTheme.brandCyan
-    )
     var isExpanded by rememberSaveable(key = "analytics_distribution_expanded") { mutableStateOf(true) }
     var distributionMode by rememberSaveable(key = "analytics_distribution_mode") {
         mutableStateOf(DistributionMode.CATEGORIES)
@@ -2179,15 +2175,12 @@ private fun EnhancedDistributionCard(
         subsByCategoryMap,
         distributionMode,
         selectedSubcategoryKey,
-        strings,
-        donutColors
+        strings
     ) {
         derivedStateOf {
             if (distributionMode == DistributionMode.SUBCATEGORIES) {
-                subcategoryItems.take(12).mapIndexed { idx, sub ->
-                    val itemColor = donutColors.getOrElse(idx % donutColors.size) {
-                        CategoryVisualRegistry.getColor(sub.colorHex)
-                    }
+                subcategoryItems.take(12).map { sub ->
+                    val itemColor = CategoryVisualRegistry.getColor(sub.colorHex)
                     val itemKey = "sub_${sub.categoryId}_${sub.subcategoryId ?: -1}"
                     val isSelected = selectedSubcategoryKey == itemKey
                     val rawName = if (sub.subcategoryId == null) strings.noSubcategoryWord else sub.subcategoryName
@@ -2212,10 +2205,8 @@ private fun EnhancedDistributionCard(
                     )
                 }
             } else {
-                items.take(10).mapIndexed { idx, item ->
-                    val itemColor = donutColors.getOrElse(idx % donutColors.size) {
-                        CategoryVisualRegistry.getColor(item.colorHex)
-                    }
+                items.take(10).map { item ->
+                    val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
                     val catTotal = item.amount
                     val catSubs = subsByCategoryMap[item.categoryId]
                         .orEmpty()
@@ -2591,7 +2582,7 @@ private fun EnhancedDistributionCard(
                                     Spacer(modifier = Modifier.height(6.dp))
 
                                     LinearProgressIndicator(
-                                        progress = { (item.percentage / 100f).coerceIn(0.03f, 1f) },
+                                        progress = { (item.percentage / 100f).coerceIn(0f, 1f) },
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(5.dp)
@@ -2677,7 +2668,7 @@ private fun EnhancedDistributionCard(
                                                         Spacer(modifier = Modifier.height(4.dp))
 
                                                         LinearProgressIndicator(
-                                                            progress = { (sub.shareOfCategoryPct / 100f).coerceIn(0.03f, 1f) },
+                                                            progress = { (sub.shareOfCategoryPct / 100f).coerceIn(0f, 1f) },
                                                             modifier = Modifier
                                                                 .fillMaxWidth()
                                                                 .height(4.dp)

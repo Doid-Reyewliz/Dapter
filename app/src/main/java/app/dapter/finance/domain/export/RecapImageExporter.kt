@@ -81,7 +81,7 @@ object RecapImageExporter {
         }
 
         return RecapPosterTextSnapshot(
-            headerTitle = "DAPTER WRAPPED • ${recapData.monthDisplayName.uppercase(Locale.US)}",
+            headerTitle = "DAPTER MONTHLY RECAP • ${recapData.monthDisplayName.uppercase(Locale.US)}",
             netBalanceText = maskCurrencyForPrivateMode(rawNet, isPrivateMode),
             savingsRateText = String.format(Locale.US, "Savings Rate: %.1f%%", recapData.savingsRate),
             transactionCountText = "Operations: ${recapData.totalTransactionCount}",

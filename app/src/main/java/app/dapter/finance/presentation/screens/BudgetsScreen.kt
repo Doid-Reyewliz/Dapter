@@ -113,12 +113,15 @@ import app.dapter.finance.domain.heuristics.DetectedSubscription
 import app.dapter.finance.domain.heuristics.SubscriptionCalendarEngine
 import app.dapter.finance.domain.model.Budget
 import app.dapter.finance.domain.model.BudgetPaceCalculator
+import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.ImpulseCooldown
 import app.dapter.finance.domain.model.ImpulseCooldownStatus
 import app.dapter.finance.domain.model.RecurringRule
 import app.dapter.finance.presentation.components.BudgetAnimatedGradientMeshCard
+import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.ExpressiveDialog
+import app.dapter.finance.ui.theme.isDapterDarkTheme
 import app.dapter.finance.presentation.components.M3LinearWavyProgressIndicator
 import app.dapter.finance.presentation.components.MaterialMotionTokens
 import app.dapter.finance.presentation.components.ProfileAvatarButton
@@ -243,7 +246,9 @@ fun BudgetsScreen(
     val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
     val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH) }
+    val dateFormat = remember(strings.language) {
+        SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag(strings.language.code))
+    }
     val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
 
     var currentSection by remember { mutableStateOf(BudgetSectionTab.GOALS) }
@@ -1241,9 +1246,9 @@ fun BudgetsScreen(
                     items = state.recurringRules,
                     key = { _, rule -> "recurring_${rule.id}" },
                     contentType = { _, _ -> "recurring_card" }
-                ) { index, rule ->
-                    val isMintStyle = index % 2 == 1
-                    val deadlineStr = remember(rule.nextDueDate) {
+                ) { _, rule ->
+                    val ruleCategory = categoryMap[rule.categoryId]
+                    val deadlineStr = remember(rule.nextDueDate, dateFormat) {
                         dateFormat.format(Date(rule.nextDueDate))
                     }
                     val onExecuteRule = remember(rule, onExecuteRecurring, tactile) {
@@ -1268,8 +1273,8 @@ fun BudgetsScreen(
                     ) {
                         RecurringRuleCard(
                             rule = rule,
+                            category = ruleCategory,
                             deadlineFormatted = deadlineStr,
-                            isMintStyle = isMintStyle,
                             onExecute = onExecuteRule,
                             onDelete = onDeleteRule
                         )
@@ -2144,20 +2149,31 @@ private fun ExpandedBudgetDetailCard(
 @Composable
 private fun RecurringRuleCard(
     rule: RecurringRule,
+    category: Category?,
     deadlineFormatted: String,
-    isMintStyle: Boolean,
     onExecute: () -> Unit,
     onDelete: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val iconBoxBg = if (isMintStyle) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer
-    val iconTint = if (isMintStyle) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
-    val iconVector = if (isMintStyle || rule.title.contains("Spotify", ignoreCase = true)) {
-        Icons.Default.Headphones
-    } else {
-        Icons.Default.Autorenew
+    val isDark = isDapterDarkTheme()
+    val baseSurface = MaterialTheme.colorScheme.surfaceContainer
+    val catColor = remember(category?.colorHex) {
+        CategoryVisualRegistry.getColor(category?.colorHex)
     }
-    val actionLabel = if (isMintStyle) {
+    val iconBoxBg = remember(catColor, baseSurface, isDark) {
+        CategoryVisualRegistry.getContainerColor(catColor, baseSurface, isDark)
+    }
+    val iconTint = catColor
+    val iconVector = remember(category?.iconName, rule.title) {
+        if (category != null) {
+            CategoryVisualRegistry.getIcon(category.iconName)
+        } else if (rule.title.contains("Spotify", ignoreCase = true)) {
+            Icons.Default.Headphones
+        } else {
+            Icons.Default.Autorenew
+        }
+    }
+    val actionLabel = if (rule.isAutoRecord) {
         when (strings.language) {
             AppLanguage.KAZAKH -> "Авто-төлем"
             AppLanguage.RUSSIAN -> "Авто-платёж"
@@ -2166,8 +2182,8 @@ private fun RecurringRuleCard(
     } else {
         strings.executeNow
     }
-    val actionBg = if (isMintStyle) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primaryContainer
-    val actionContentColor = if (isMintStyle) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+    val actionBg = if (rule.isAutoRecord) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primaryContainer
+    val actionContentColor = if (rule.isAutoRecord) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
 
     Surface(
         shape = BentoCardShape,

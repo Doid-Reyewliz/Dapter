@@ -143,10 +143,14 @@ fun TransactionDetailView(
         onBack()
     }
 
-    val fullDateFormat = remember { SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()) }
-    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-    val dateString = remember(transaction.timestamp) { fullDateFormat.format(Date(transaction.timestamp)) }
-    val timeString = remember(transaction.timestamp) { timeFormat.format(Date(transaction.timestamp)) }
+    val fullDateFormat = remember(strings.language) {
+        SimpleDateFormat("EEEE, d MMMM yyyy", Locale.forLanguageTag(strings.language.code))
+    }
+    val timeFormat = remember(strings.language) {
+        SimpleDateFormat("HH:mm:ss", Locale.forLanguageTag(strings.language.code))
+    }
+    val dateString = remember(transaction.timestamp, fullDateFormat) { fullDateFormat.format(Date(transaction.timestamp)) }
+    val timeString = remember(transaction.timestamp, timeFormat) { timeFormat.format(Date(transaction.timestamp)) }
 
     val sign = when (transaction.type) {
         TransactionType.INCOME -> "+"
