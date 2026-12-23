@@ -33,10 +33,19 @@ Dapter **не требует регистрации, не использует �
 
 ---
 
+<h2 align="center">📸 Скриншоты (v2.0.0)</h2>
+
 <p align="center">
-  <img src="tx_captured_live.png" width="380" alt="Dapter Live Notification Capture" />
-  <br/>
-  <i>Автоматический перехват и мгновенная категоризация транзакции в реальном времени</i>
+  <img src="docs/screenshots/dashboard.png" width="260" alt="Dapter Dashboard" />
+  <img src="docs/screenshots/analytics.png" width="260" alt="Dapter Analytics" />
+  <img src="docs/screenshots/budgets.png" width="260" alt="Dapter Budgets & Goals" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings_ai.png" width="260" alt="Dapter AI Assistant & Mascots" />
+  <img src="docs/screenshots/ai_models.png" width="260" alt="Dapter Local AI Models" />
+</p>
+<p align="center">
+  <i>Обзор счетов и баланса · Аналитика и прогноз · Бюджеты и Копилка · Настройки AI и маскоты (Дэпи / Окто / Капи) · Каталог локальных моделей (Gemma 4 / Qwen3)</i>
 </p>
 
 ---
