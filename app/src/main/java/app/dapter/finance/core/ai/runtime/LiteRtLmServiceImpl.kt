@@ -2,6 +2,8 @@ package app.dapter.finance.core.ai.runtime
 
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import app.dapter.finance.presentation.localization.AppLanguage
+import com.google.ai.edge.litertlm.ToolProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,9 +68,34 @@ interface LlmBackendDelegate {
         systemPrompt: String,
         history: List<LlmTurn> = emptyList(),
         userMessage: String,
+        enableThinking: Boolean = false,
+        tools: List<ToolProvider> = emptyList(),
     ): Flow<String> = flow {
         emit(generate(systemPrompt = systemPrompt, userMessage = userMessage))
     }
+
+    suspend fun generateWithImage(
+        systemPrompt: String,
+        imageBytes: ByteArray,
+        userPrompt: String,
+        modelPath: String = "",
+    ): String {
+        throw UnsupportedOperationException("Active LLM backend does not support multimodal image input.")
+    }
+
+    suspend fun transcribeAudio(
+        wavBytes: ByteArray,
+        language: AppLanguage,
+        modelPath: String = "",
+    ): String {
+        throw UnsupportedOperationException("Active LLM backend does not support multimodal audio input.")
+    }
+
+    fun supportsVision(): Boolean = false
+
+    fun supportsAudio(): Boolean = false
+
+    fun supportsNativeTools(): Boolean = false
 
     suspend fun resetConversation() {}
 
@@ -390,6 +417,8 @@ class LiteRtLmServiceImpl(
         history: List<LlmTurn> = emptyList(),
         userMessage: String,
         modelPath: String = defaultModelPath,
+        enableThinking: Boolean = false,
+        tools: List<ToolProvider> = emptyList(),
     ): Flow<String> = flow {
         mutex.withLock {
             cancelIdleTimerLocked()
@@ -412,6 +441,8 @@ class LiteRtLmServiceImpl(
                         systemPrompt = systemPrompt,
                         history = history,
                         userMessage = userMessage,
+                        enableThinking = enableThinking,
+                        tools = tools,
                     ).collect { delta ->
                         if (delta.isNotEmpty()) {
                             val filteredDelta = filter.push(delta)
@@ -461,6 +492,8 @@ class LiteRtLmServiceImpl(
                             systemPrompt = systemPrompt,
                             history = history,
                             userMessage = userMessage,
+                            enableThinking = enableThinking,
+                            tools = tools,
                         ).collect { delta ->
                             if (delta.isNotEmpty()) {
                                 val filteredDelta = retryFilter.push(delta)
@@ -511,6 +544,92 @@ class LiteRtLmServiceImpl(
                 if (!_isScreenActive.value) {
                     scheduleIdleUnloadLocked(idleTimeoutMs)
                 }
+            }
+        }
+    }
+
+    /**
+     * Runs a one-shot multimodal image-to-text inference (Gemma 4 Vision) under [mutex].
+     */
+    suspend fun generateWithImage(
+        systemPrompt: String,
+        imageBytes: ByteArray,
+        userPrompt: String,
+        modelPath: String = defaultModelPath,
+    ): String = mutex.withLock {
+        cancelIdleTimerLocked()
+        _isGenerating.value = true
+        _activeInferenceCount.value = _activeInferenceCount.value + 1
+        try {
+            val backend = ensureLoadedLocked(modelPath = modelPath, preferGpu = true)
+            check(backend != BackendMode.UNLOADED) {
+                _lastError.value ?: "Unable to initialize local LLM backend for Vision."
+            }
+            _lastError.value = null
+            val raw = activeDelegate.generateWithImage(
+                systemPrompt = systemPrompt,
+                imageBytes = imageBytes,
+                userPrompt = userPrompt,
+                modelPath = modelPath,
+            )
+            val filtered = filterThinkTagsAndTrim(raw)
+            check(filtered.isNotEmpty()) { EMPTY_RESPONSE_ERROR }
+            filtered
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            if (!coroutineContext.isActive) {
+                throw CancellationException("Vision inference cancelled", t)
+            }
+            _lastError.value = t.message ?: t::class.simpleName ?: "Vision inference error"
+            Log.e(TAG, "Local Vision generation failed: ${_lastError.value}", t)
+            throw t
+        } finally {
+            _activeInferenceCount.value = (_activeInferenceCount.value - 1).coerceAtLeast(0)
+            _isGenerating.value = false
+            if (!_isScreenActive.value) {
+                scheduleIdleUnloadLocked(idleTimeoutMs)
+            }
+        }
+    }
+
+    /**
+     * Runs a one-shot offline speech-to-text transcription (Gemma 4 Audio) under [mutex].
+     */
+    suspend fun transcribeAudio(
+        wavBytes: ByteArray,
+        language: AppLanguage,
+        modelPath: String = defaultModelPath,
+    ): String = mutex.withLock {
+        cancelIdleTimerLocked()
+        _isGenerating.value = true
+        _activeInferenceCount.value = _activeInferenceCount.value + 1
+        try {
+            val backend = ensureLoadedLocked(modelPath = modelPath, preferGpu = true)
+            check(backend != BackendMode.UNLOADED) {
+                _lastError.value ?: "Unable to initialize local LLM backend for Audio."
+            }
+            _lastError.value = null
+            val raw = activeDelegate.transcribeAudio(
+                wavBytes = wavBytes,
+                language = language,
+                modelPath = modelPath,
+            )
+            filterThinkTagsAndTrim(raw)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            if (!coroutineContext.isActive) {
+                throw CancellationException("Audio transcription cancelled", t)
+            }
+            _lastError.value = t.message ?: t::class.simpleName ?: "Audio transcription error"
+            Log.e(TAG, "Local Audio transcription failed: ${_lastError.value}", t)
+            throw t
+        } finally {
+            _activeInferenceCount.value = (_activeInferenceCount.value - 1).coerceAtLeast(0)
+            _isGenerating.value = false
+            if (!_isScreenActive.value) {
+                scheduleIdleUnloadLocked(idleTimeoutMs)
             }
         }
     }

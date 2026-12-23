@@ -56,6 +56,7 @@ import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.core.ai.runtime.LocalAiModelManager
 import app.dapter.finance.core.ai.runtime.LocalAiModelProfile
 import app.dapter.finance.core.ai.runtime.LocalModelState
+import app.dapter.finance.presentation.components.LocalAiModelCatalogSheet
 import app.dapter.finance.data.local.AppStorageBreakdown
 import app.dapter.finance.data.local.AppStorageManager
 import app.dapter.finance.presentation.components.rememberTactileFeedback
@@ -350,7 +351,10 @@ fun StorageSettingsSection(
                                 enabled = !isBusy,
                                 onClick = {
                                     tactile.onClick()
-                                    modelManager.downloadModel(LocalAiModelProfile.COMPACT_INT4)
+                                    modelManager.downloadModel(
+                                        profile = modelManager.recommendedProfile(),
+                                        llmService = llmService,
+                                    )
                                 },
                             ) {
                                 Icon(
@@ -361,9 +365,9 @@ fun StorageSettingsSection(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = when (language) {
-                                        AppLanguage.KAZAKH -> "AI жүктеу (~328 МБ)"
-                                        AppLanguage.RUSSIAN -> "Скачать AI (~328 МБ)"
-                                        AppLanguage.ENGLISH -> "Download AI (~328 MB)"
+                                        AppLanguage.KAZAKH -> "AI жүктеу (${modelManager.recommendedProfile().displayName})"
+                                        AppLanguage.RUSSIAN -> "Скачать ${modelManager.recommendedProfile().displayName}"
+                                        AppLanguage.ENGLISH -> "Download ${modelManager.recommendedProfile().displayName}"
                                     },
                                 )
                             }

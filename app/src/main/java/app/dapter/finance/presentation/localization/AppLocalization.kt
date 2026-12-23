@@ -1744,6 +1744,16 @@ class AppStrings(val language: AppLanguage) {
             AppLanguage.RUSSIAN -> "Модель сообщила о записи в БД, хотя ни одна операция не была подтверждена."
             AppLanguage.ENGLISH -> "The model claimed a database change even though no mutation was confirmed."
         }
+        FactViolation.UNGROUNDED_ANALYTICAL_NUMBER -> when (language) {
+            AppLanguage.KAZAKH -> "Жауапта жергілікті деректермен расталмаған сан табылды."
+            AppLanguage.RUSSIAN -> "В ответе обнаружена цифра, не подтверждённая локальными данными."
+            AppLanguage.ENGLISH -> "The reply contains a number not backed by local records."
+        }
+        FactViolation.UNGROUNDED_BANK_NAME -> when (language) {
+            AppLanguage.KAZAKH -> "Жауапта сіздің шоттарыңызда жоқ банк аталған."
+            AppLanguage.RUSSIAN -> "В ответе упомянут банк, которого нет среди ваших счетов."
+            AppLanguage.ENGLISH -> "The reply references a bank not present in your accounts."
+        }
     }
 
     fun aiMutationLabel(type: MutationToolType): String = when (type) {
@@ -1847,6 +1857,16 @@ class AppStrings(val language: AppLanguage) {
             AppLanguage.KAZAKH -> "Модель расталмаған транзакциясыз ДҚ өзгерді деп мәлімдеді."
             AppLanguage.RUSSIAN -> "Модель заявила об изменении БД без подтверждённой транзакции."
             AppLanguage.ENGLISH -> "Model claimed a DB change without a confirmed transaction."
+        }
+        FactViolation.UNGROUNDED_ANALYTICAL_NUMBER -> when (language) {
+            AppLanguage.KAZAKH -> "Жергілікті деректермен расталмаған сома."
+            AppLanguage.RUSSIAN -> "Сумма не подтверждена локальными данными."
+            AppLanguage.ENGLISH -> "Figure not backed by local records."
+        }
+        FactViolation.UNGROUNDED_BANK_NAME -> when (language) {
+            AppLanguage.KAZAKH -> "Сіздің шоттарыңызда жоқ банк."
+            AppLanguage.RUSSIAN -> "Банк отсутствует среди ваших счетов."
+            AppLanguage.ENGLISH -> "Bank not found in your accounts."
         }
     }
 

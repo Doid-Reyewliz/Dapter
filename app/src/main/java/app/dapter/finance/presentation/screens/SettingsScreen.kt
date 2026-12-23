@@ -83,11 +83,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -116,9 +119,15 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import app.dapter.finance.core.ai.runtime.GoogleHydrogenClient
+import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
+import app.dapter.finance.core.ai.runtime.LocalAiModelManager
+import app.dapter.finance.core.ai.runtime.LocalModelState
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.AiMascotType
+import app.dapter.finance.presentation.components.LocalAiModelCatalogSheet
+import app.dapter.finance.presentation.components.localModelShortStatus
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.DapyAiMascot
 import app.dapter.finance.presentation.components.DapyMascotMood
@@ -182,6 +191,7 @@ fun SettingsScreen(
     onToggleNavLabels: (Boolean) -> Unit = {},
     onSetAiMascot: (String) -> Unit = {},
     onSetAiEngineMode: (String) -> Unit = {},
+    onSetAiEnableThinking: (Boolean) -> Unit = {},
     onSetGoogleHydrogenApiKey: (String) -> Unit = {},
     onSetDeveloperMcpEnabled: (Boolean) -> Unit = {},
     onBack: () -> Unit = {},
@@ -199,6 +209,25 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settingsScope = rememberCoroutineScope()
     val hydrogenClient = remember { GoogleHydrogenClient() }
+    val localModelManager = remember(context) {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<LocalAiModelManager>()
+    }
+    val localLlmService = remember(context) {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<LiteRtLmServiceImpl>()
+    }
+    val fallbackModelState = remember { kotlinx.coroutines.flow.MutableStateFlow<LocalModelState>(LocalModelState.NotInstalled) }
+    val localModelState by (localModelManager?.state ?: fallbackModelState).collectAsState()
+    var showLocalModelCatalog by remember { mutableStateOf(false) }
+    val settingsModelImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null && localModelManager != null) {
+            settingsScope.launch {
+                val suggestedName = uri.lastPathSegment?.substringAfterLast('/')
+                localModelManager.importModelFromUri(uri, suggestedName, llmService = localLlmService)
+            }
+        }
+    }
     var hydrogenKeyDraft by remember { mutableStateOf(state.userProfile.googleHydrogenApiKey) }
     var hydrogenKeyVisible by remember { mutableStateOf(false) }
     var isTestingHydrogen by remember { mutableStateOf(false) }
@@ -611,16 +640,19 @@ fun SettingsScreen(
             val isHydrogenSelected = selectedEngine == "CLOUD_HYDROGEN"
             val hasSavedKey = state.userProfile.googleHydrogenApiKey.isNotBlank()
             val selectedMascot = AiMascotType.fromKey(state.userProfile.aiMascot)
+            val aiSectionRowCount = if (isHydrogenSelected) 2 else 4
+            val segmentedColors = ListItemDefaults.segmentedColors(
+                containerColor = cardBg,
+            )
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
             ) {
                 // 1. AI Engine Switcher: Local vs Online Google Hydrogen
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(0, 2), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
+                SegmentedListItem(
+                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = aiSectionRowCount),
+                    colors = segmentedColors,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("ai_engine_card")
@@ -628,7 +660,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp)
+                            .padding(vertical = 6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -903,17 +935,130 @@ fun SettingsScreen(
                     }
                 }
 
-                // 2. AI Assistant Mascot Picker
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(1, 2), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
+                // 2. Local AI Model Selector (only in LOCAL mode)
+                if (!isHydrogenSelected) {
+                    SegmentedListItem(
+                        onClick = {
+                            tactile.onClick()
+                            showLocalModelCatalog = true
+                        },
+                        shapes = ListItemDefaults.segmentedShapes(index = 1, count = aiSectionRowCount),
+                        colors = segmentedColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_local_model_row"),
+                        leadingContent = {
+                            SettingsIconBox(
+                                icon = Icons.Default.AutoAwesome,
+                                backgroundColor = iconBoxBg,
+                                iconTint = iconTint,
+                            )
+                        },
+                        trailingContent = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = subtitleColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = localModelShortStatus(localModelState, strings.language),
+                                style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    ) {
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Офлайн модель"
+                                AppLanguage.RUSSIAN -> "Локальная модель"
+                                AppLanguage.ENGLISH -> "Local Model"
+                            },
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    // 3. Optional Deep Reasoning (Thinking Mode) toggle
+                    val installedProfile = (localModelState as? LocalModelState.Installed)?.profile
+                    val supportsThinking = installedProfile?.supportsThinking ?: true
+                    SegmentedListItem(
+                        checked = state.userProfile.aiEnableThinking,
+                        onCheckedChange = { enabled ->
+                            tactile.onToggle()
+                            onSetAiEnableThinking(enabled)
+                        },
+                        enabled = supportsThinking,
+                        shapes = ListItemDefaults.segmentedShapes(index = 2, count = aiSectionRowCount),
+                        colors = segmentedColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_thinking_mode_row"),
+                        leadingContent = {
+                            SettingsIconBox(
+                                icon = Icons.Default.AutoFixHigh,
+                                backgroundColor = iconBoxBg,
+                                iconTint = iconTint,
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = state.userProfile.aiEnableThinking,
+                                onCheckedChange = { enabled ->
+                                    tactile.onToggle()
+                                    onSetAiEnableThinking(enabled)
+                                },
+                                enabled = supportsThinking,
+                                modifier = Modifier.testTag("ai_thinking_mode_switch"),
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Күрделі сұрақтарда дәлдік жоғары, бірақ жауап сәл баяу"
+                                    AppLanguage.RUSSIAN -> "Выше точность на сложных вопросах, но ответ занимает больше времени"
+                                    AppLanguage.ENGLISH -> "Higher accuracy on complex prompts, slightly slower replies"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    ) {
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Терең талдау"
+                                AppLanguage.RUSSIAN -> "Глубокий анализ"
+                                AppLanguage.ENGLISH -> "Deep Reasoning"
+                            },
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // 4. AI Assistant Mascot Picker
+                SegmentedListItem(
+                    shapes = ListItemDefaults.segmentedShapes(
+                        index = aiSectionRowCount - 1,
+                        count = aiSectionRowCount,
+                    ),
+                    colors = segmentedColors,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp)
+                            .padding(vertical = 6.dp)
                     ) {
                     Text(
                         text = when (strings.language) {
@@ -1890,6 +2035,12 @@ fun SettingsScreen(
                                                         selectedTargetAccountId = acc.id
                                                         tactile.onClick()
                                                     },
+                                                    leadingIcon = {
+                                                        BankBrandLogo(
+                                                            bankBrand = acc.bankBrand,
+                                                            size = 18.dp
+                                                        )
+                                                    },
                                                     label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
                                                     shape = ChipShape,
                                                     modifier = Modifier.heightIn(min = 48.dp)
@@ -2237,6 +2388,35 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    // Local AI Model Catalog Sheet
+    if (showLocalModelCatalog) {
+        LocalAiModelCatalogSheet(
+            modelState = localModelState,
+            deviceRamGb = localModelManager?.deviceRamGb() ?: 8,
+            language = strings.language,
+            onSelectProfile = { profile ->
+                localModelManager?.downloadModel(profile = profile, llmService = localLlmService)
+            },
+            onCancelDownload = {
+                localModelManager?.cancelDownload()
+            },
+            onImportFromDevice = {
+                showLocalModelCatalog = false
+                settingsModelImportLauncher.launch(arrayOf("*/*"))
+            },
+            onRemoveInstalled = if (localModelManager != null) {
+                {
+                    settingsScope.launch {
+                        localModelManager.deleteAllModelsAndCache(localLlmService)
+                    }
+                }
+            } else {
+                null
+            },
+            onDismiss = { showLocalModelCatalog = false },
+        )
     }
 
     // PIN Dialog for Biometric Unlock

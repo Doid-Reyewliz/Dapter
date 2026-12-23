@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.pm.PackageInfoCompat
 import app.dapter.finance.core.ai.context.AiContextRepository
+import app.dapter.finance.presentation.localization.AppLanguage
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -15,7 +16,10 @@ import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.RepetitionPenaltyConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingMode
 import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.ToolProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -36,7 +40,17 @@ import java.util.zip.ZipFile
 
 internal interface LiteRtLmConversationHandle : AutoCloseable {
     fun isAlive(): Boolean
-    fun sendMessageAsync(userMessage: String): Flow<Message>
+    fun sendMessageAsync(
+        userMessage: String,
+        repetitionPenalty: Float = DEFAULT_REPETITION_PENALTY_VALUE,
+    ): Flow<Message>
+    fun sendContentsAsync(
+        contents: Contents,
+        repetitionPenalty: Float = DEFAULT_REPETITION_PENALTY_VALUE,
+    ): Flow<Message> = sendMessageAsync(
+        userMessage = contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text },
+        repetitionPenalty = repetitionPenalty,
+    )
     fun cancelProcess()
     override fun close()
 }
@@ -50,10 +64,7 @@ internal fun interface LiteRtLmEngineFactory {
     fun createAndInitialize(config: EngineConfig): LiteRtLmEngineHandle
 }
 
-private val DEFAULT_REPETITION_PENALTY = RepetitionPenaltyConfig(
-    repetitionPenalty = 1.05f,
-    windowSize = 64,
-)
+private const val DEFAULT_REPETITION_PENALTY_VALUE = 1.05f
 
 private object DefaultLiteRtLmEngineFactory : LiteRtLmEngineFactory {
     override fun createAndInitialize(config: EngineConfig): LiteRtLmEngineHandle {
@@ -64,10 +75,28 @@ private object DefaultLiteRtLmEngineFactory : LiteRtLmEngineFactory {
                 val nativeConversation = nativeEngine.createConversation(config)
                 return object : LiteRtLmConversationHandle {
                     override fun isAlive(): Boolean = nativeConversation.isAlive
-                    override fun sendMessageAsync(userMessage: String): Flow<Message> =
+                    override fun sendMessageAsync(
+                        userMessage: String,
+                        repetitionPenalty: Float,
+                    ): Flow<Message> =
                         nativeConversation.sendMessageAsync(
                             userMessage,
-                            repetitionPenaltyConfig = DEFAULT_REPETITION_PENALTY,
+                            repetitionPenaltyConfig = RepetitionPenaltyConfig(
+                                repetitionPenalty = repetitionPenalty,
+                                windowSize = 64,
+                            ),
+                        )
+
+                    override fun sendContentsAsync(
+                        contents: Contents,
+                        repetitionPenalty: Float,
+                    ): Flow<Message> =
+                        nativeConversation.sendMessageAsync(
+                            contents,
+                            repetitionPenaltyConfig = RepetitionPenaltyConfig(
+                                repetitionPenalty = repetitionPenalty,
+                                windowSize = 64,
+                            ),
                         )
 
                     override fun cancelProcess() {
@@ -247,6 +276,24 @@ class LiteRtLmBackendDelegate internal constructor(
     private var conversationHistory: List<LlmTurn> = emptyList()
 
     @Volatile
+    private var conversationEnableThinking: Boolean = false
+
+    @Volatile
+    private var loadedModelProfile: LocalAiModelProfile? = null
+
+    @Volatile
+    private var loadedModelResolvedPath: String? = null
+
+    @Volatile
+    private var loadedWithVision: Boolean = false
+
+    @Volatile
+    private var loadedWithAudio: Boolean = false
+
+    @Volatile
+    private var activeRuntimeConfig: LocalModelRuntimeConfig = LocalModelRuntimeConfig.DEFAULT
+
+    @Volatile
     private var activeMode: BackendMode = BackendMode.UNLOADED
 
     @Volatile
@@ -254,7 +301,20 @@ class LiteRtLmBackendDelegate internal constructor(
 
     override fun lastDiagnosticError(): String? = lastErrorMessage
 
-    override suspend fun initGpu(modelPath: String): Boolean = withContext(Dispatchers.IO) {
+    override fun supportsVision(): Boolean = loadedModelProfile?.supportsVision == true
+
+    override fun supportsAudio(): Boolean = loadedModelProfile?.supportsAudio == true
+
+    override fun supportsNativeTools(): Boolean = loadedModelProfile?.family == LocalAiModelFamily.GEMMA4
+
+    override suspend fun initGpu(modelPath: String): Boolean =
+        initGpuInternal(modelPath = modelPath, forceVision = false, forceAudio = false)
+
+    private suspend fun initGpuInternal(
+        modelPath: String,
+        forceVision: Boolean,
+        forceAudio: Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
         unload()
         lastErrorMessage = null
         try {
@@ -266,15 +326,59 @@ class LiteRtLmBackendDelegate internal constructor(
                 return@withContext false
             }
             val resolvedPath = resolveModelFilePath(modelPath) ?: return@withContext false
+            val profile = LocalAiModelProfile.fromFileName(resolvedPath)
+            val runtimeCfg = profile?.runtimeConfig ?: LocalModelRuntimeConfig.DEFAULT
+            val isHighRam = DeviceRamAdvisor.totalDeviceRamGb(context) >= HIGH_RAM_PRELOAD_GB
+            val enableVision = (profile?.supportsVision == true) && (isHighRam || forceVision)
+            val enableAudio = (profile?.supportsAudio == true) && (isHighRam || forceAudio)
+            val specConfig = if (runtimeCfg.useSpeculativeDecoding) {
+                SpeculativeDecodingConfig(mode = SpeculativeDecodingMode.ON)
+            } else {
+                null
+            }
             val config = EngineConfig(
                 modelPath = resolvedPath,
                 backend = Backend.GPU(),
-                maxNumTokens = DEFAULT_MAX_NUM_TOKENS,
+                visionBackend = if (enableVision) Backend.GPU() else null,
+                audioBackend = if (enableAudio) Backend.CPU() else null,
+                maxNumTokens = runtimeCfg.maxNumTokens,
+                maxNumImages = if (enableVision) 1 else null,
                 cacheDir = ensureCacheDir(),
+                speculativeDecodingConfig = specConfig,
             )
-            val newEngine = engineFactory.createAndInitialize(config)
+            val newEngine = try {
+                engineFactory.createAndInitialize(config)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (specConfig != null || enableVision || enableAudio) {
+                    Log.w(TAG, "GPU init with speculative/multimodal failed (${t.message}); retrying base GPU", t)
+                    engineFactory.createAndInitialize(
+                        EngineConfig(
+                            modelPath = resolvedPath,
+                            backend = Backend.GPU(),
+                            visionBackend = if (forceVision && profile?.supportsVision == true) Backend.GPU() else null,
+                            audioBackend = if (forceAudio && profile?.supportsAudio == true) Backend.CPU() else null,
+                            maxNumTokens = runtimeCfg.maxNumTokens,
+                            maxNumImages = if (forceVision && profile?.supportsVision == true) 1 else null,
+                            cacheDir = ensureCacheDir(),
+                        ),
+                    )
+                } else {
+                    throw t
+                }
+            }
             engine = newEngine
+            loadedModelProfile = profile
+            loadedModelResolvedPath = resolvedPath
+            loadedWithVision = enableVision
+            loadedWithAudio = enableAudio
+            activeRuntimeConfig = runtimeCfg
             activeMode = BackendMode.GPU
+            Log.i(
+                TAG,
+                "LiteRT-LM GPU engine initialized (profile=${profile?.id ?: "custom"}, maxNumTokens=${runtimeCfg.maxNumTokens}, spec=${runtimeCfg.useSpeculativeDecoding}, vision=$enableVision, audio=$enableAudio)",
+            )
             true
         } catch (ce: CancellationException) {
             throw ce
@@ -287,23 +391,43 @@ class LiteRtLmBackendDelegate internal constructor(
         }
     }
 
-    override suspend fun initCpu(modelPath: String): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun initCpu(modelPath: String): Boolean =
+        initCpuInternal(modelPath = modelPath, forceVision = false, forceAudio = false)
+
+    private suspend fun initCpuInternal(
+        modelPath: String,
+        forceVision: Boolean,
+        forceAudio: Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
         unload()
         lastErrorMessage = null
         try {
             nativeReadinessCheck()
             val resolvedPath = resolveModelFilePath(modelPath) ?: return@withContext false
+            val profile = LocalAiModelProfile.fromFileName(resolvedPath)
+            val runtimeCfg = profile?.runtimeConfig ?: LocalModelRuntimeConfig.DEFAULT
+            val isHighRam = DeviceRamAdvisor.totalDeviceRamGb(context) >= HIGH_RAM_PRELOAD_GB
+            val enableVision = (profile?.supportsVision == true) && (isHighRam || forceVision)
+            val enableAudio = (profile?.supportsAudio == true) && (isHighRam || forceAudio)
             val cpuThreads = resolveCpuThreadCount()
             val config = EngineConfig(
                 modelPath = resolvedPath,
                 backend = Backend.CPU(threadCount = cpuThreads),
-                maxNumTokens = DEFAULT_MAX_NUM_TOKENS,
+                visionBackend = if (enableVision) Backend.CPU(threadCount = cpuThreads) else null,
+                audioBackend = if (enableAudio) Backend.CPU(threadCount = cpuThreads) else null,
+                maxNumTokens = runtimeCfg.maxNumTokens,
+                maxNumImages = if (enableVision) 1 else null,
                 cacheDir = ensureCacheDir(),
             )
             val newEngine = engineFactory.createAndInitialize(config)
             engine = newEngine
+            loadedModelProfile = profile
+            loadedModelResolvedPath = resolvedPath
+            loadedWithVision = enableVision
+            loadedWithAudio = enableAudio
+            activeRuntimeConfig = runtimeCfg
             activeMode = BackendMode.CPU
-            Log.i(TAG, "LiteRT-LM CPU engine initialized (threads=$cpuThreads, maxNumTokens=$DEFAULT_MAX_NUM_TOKENS)")
+            Log.i(TAG, "LiteRT-LM CPU engine initialized (profile=${profile?.id ?: "custom"}, threads=$cpuThreads, maxNumTokens=${runtimeCfg.maxNumTokens}, vision=$enableVision, audio=$enableAudio)")
             true
         } catch (ce: CancellationException) {
             throw ce
@@ -332,6 +456,8 @@ class LiteRtLmBackendDelegate internal constructor(
         systemPrompt: String,
         history: List<LlmTurn>,
         userMessage: String,
+        enableThinking: Boolean,
+        tools: List<ToolProvider>,
     ): Flow<String> = flow {
         lastErrorMessage = null
         val currentEngine = engine ?: run {
@@ -340,6 +466,8 @@ class LiteRtLmBackendDelegate internal constructor(
             Log.e(TAG, msg)
             error(msg)
         }
+        val effectiveThinking = enableThinking && (loadedModelProfile?.supportsThinking ?: false)
+        val effectiveTools = if (supportsNativeTools()) tools else emptyList()
 
         var attemptHistory = history
         var retriedOverflow = false
@@ -355,10 +483,15 @@ class LiteRtLmBackendDelegate internal constructor(
                     currentEngine = currentEngine,
                     systemPrompt = systemPrompt,
                     history = attemptHistory,
+                    enableThinking = effectiveThinking,
+                    tools = effectiveTools,
                 )
                 activeStreamingConversation = activeConv
 
-                activeConv.sendMessageAsync(userMessage).collect { message ->
+                activeConv.sendMessageAsync(
+                    userMessage = userMessage,
+                    repetitionPenalty = activeRuntimeConfig.repetitionPenalty,
+                ).collect { message ->
                     val rawDelta = extractVisibleText(message)
                     if (rawDelta.isNotEmpty()) {
                         val filteredDelta = filter.push(rawDelta)
@@ -480,6 +613,11 @@ class LiteRtLmBackendDelegate internal constructor(
         closeConversation()
         val currentEngine = engine
         engine = null
+        loadedModelProfile = null
+        loadedModelResolvedPath = null
+        loadedWithVision = false
+        loadedWithAudio = false
+        activeRuntimeConfig = LocalModelRuntimeConfig.DEFAULT
         activeMode = BackendMode.UNLOADED
         if (currentEngine != null) {
             try {
@@ -490,9 +628,120 @@ class LiteRtLmBackendDelegate internal constructor(
         }
     }
 
+    override suspend fun generateWithImage(
+        systemPrompt: String,
+        imageBytes: ByteArray,
+        userPrompt: String,
+        modelPath: String,
+    ): String = withContext(Dispatchers.IO) {
+        val targetPath = modelPath.ifBlank { loadedModelResolvedPath.orEmpty() }
+        if (engine == null || !loadedWithVision) {
+            val ok = if (activeMode == BackendMode.CPU) {
+                initCpuInternal(modelPath = targetPath, forceVision = true, forceAudio = loadedWithAudio)
+            } else {
+                initGpuInternal(modelPath = targetPath, forceVision = true, forceAudio = loadedWithAudio) ||
+                    initCpuInternal(modelPath = targetPath, forceVision = true, forceAudio = loadedWithAudio)
+            }
+            check(ok && loadedWithVision) {
+                "Active local model does not support Vision image analysis."
+            }
+        }
+        val currentEngine = engine ?: error("LiteRT-LM engine is not loaded for Vision.")
+        val cfg = activeRuntimeConfig
+        val convConfig = ConversationConfig(
+            systemInstruction = if (systemPrompt.isNotBlank()) Contents.of(systemPrompt) else null,
+            samplerConfig = SamplerConfig(topK = cfg.topK, topP = cfg.topP, temperature = 0.10),
+            maxOutputToken = 512,
+            thinkingConfig = ThinkingConfig(enableThinking = false),
+        )
+        val conv = currentEngine.createConversation(convConfig)
+        try {
+            activeStreamingConversation = conv
+            val filter = StreamingThinkTagFilter()
+            val sb = StringBuilder()
+            val multimodalContents = Contents.of(
+                Content.ImageBytes(imageBytes),
+                Content.Text(userPrompt),
+            )
+            conv.sendContentsAsync(
+                contents = multimodalContents,
+                repetitionPenalty = cfg.repetitionPenalty,
+            ).collect { message ->
+                val raw = extractVisibleText(message)
+                if (raw.isNotEmpty()) {
+                    sb.append(filter.push(raw))
+                }
+            }
+            sb.append(filter.flush())
+            sb.toString().trim()
+        } finally {
+            if (activeStreamingConversation === conv) activeStreamingConversation = null
+            runCatching { conv.close() }
+        }
+    }
+
+    override suspend fun transcribeAudio(
+        wavBytes: ByteArray,
+        language: AppLanguage,
+        modelPath: String,
+    ): String = withContext(Dispatchers.IO) {
+        val targetPath = modelPath.ifBlank { loadedModelResolvedPath.orEmpty() }
+        if (engine == null || !loadedWithAudio) {
+            val ok = if (activeMode == BackendMode.CPU) {
+                initCpuInternal(modelPath = targetPath, forceVision = loadedWithVision, forceAudio = true)
+            } else {
+                initGpuInternal(modelPath = targetPath, forceVision = loadedWithVision, forceAudio = true) ||
+                    initCpuInternal(modelPath = targetPath, forceVision = loadedWithVision, forceAudio = true)
+            }
+            check(ok && loadedWithAudio) {
+                "Active local model does not support offline Audio transcription."
+            }
+        }
+        val currentEngine = engine ?: error("LiteRT-LM engine is not loaded for Audio.")
+        val cfg = activeRuntimeConfig
+        val langHint = when (language) {
+            AppLanguage.KAZAKH -> "Kazakh (or Russian/English if spoken)"
+            AppLanguage.RUSSIAN -> "Russian (or Kazakh/English if spoken)"
+            AppLanguage.ENGLISH -> "English (or Russian/Kazakh if spoken)"
+        }
+        val systemPrompt = "You are a precise speech-to-text transcriber for a personal finance app. " +
+            "Transcribe the audio verbatim in $langHint. Output ONLY the exact spoken words and numbers. " +
+            "No commentary, no quotes, no prefixes."
+        val convConfig = ConversationConfig(
+            systemInstruction = Contents.of(systemPrompt),
+            samplerConfig = SamplerConfig(topK = 20, topP = 0.85, temperature = 0.05),
+            maxOutputToken = 160,
+            thinkingConfig = ThinkingConfig(enableThinking = false),
+        )
+        val conv = currentEngine.createConversation(convConfig)
+        try {
+            activeStreamingConversation = conv
+            val filter = StreamingThinkTagFilter()
+            val sb = StringBuilder()
+            val multimodalContents = Contents.of(
+                Content.AudioBytes(wavBytes),
+                Content.Text("Transcribe this audio verbatim:"),
+            )
+            conv.sendContentsAsync(
+                contents = multimodalContents,
+                repetitionPenalty = 1.02f,
+            ).collect { message ->
+                val raw = extractVisibleText(message)
+                if (raw.isNotEmpty()) {
+                    sb.append(filter.push(raw))
+                }
+            }
+            sb.append(filter.flush())
+            sb.toString().trim().trim('"', '«', '»', '\'')
+        } finally {
+            if (activeStreamingConversation === conv) activeStreamingConversation = null
+            runCatching { conv.close() }
+        }
+    }
+
     override fun estimatedRamBytes(mode: BackendMode): Long = when (mode) {
-        BackendMode.GPU -> LlmBackendDelegate.DEFAULT_GPU_RAM_BYTES
-        BackendMode.CPU -> LlmBackendDelegate.DEFAULT_CPU_RAM_BYTES
+        BackendMode.GPU -> activeRuntimeConfig.estimatedGpuRamBytes
+        BackendMode.CPU -> activeRuntimeConfig.estimatedCpuRamBytes
         BackendMode.CLOUD_HYDROGEN, BackendMode.UNLOADED -> 0L
     }
 
@@ -500,23 +749,33 @@ class LiteRtLmBackendDelegate internal constructor(
         currentEngine: LiteRtLmEngineHandle,
         systemPrompt: String,
         history: List<LlmTurn>,
+        enableThinking: Boolean,
+        tools: List<ToolProvider> = emptyList(),
     ): LiteRtLmConversationHandle {
         val normalizedHistory = normalizeHistory(history)
         val existing = conversation
-        if (existing != null &&
+        if (tools.isEmpty() &&
+            existing != null &&
             existing.isAlive() &&
             conversationSystemPrompt == systemPrompt &&
+            conversationEnableThinking == enableThinking &&
             historiesMatch(conversationHistory, normalizedHistory)
         ) {
             return existing
         }
 
         closeConversation()
-        val config = buildConversationConfig(systemPrompt = systemPrompt, history = normalizedHistory)
+        val config = buildConversationConfig(
+            systemPrompt = systemPrompt,
+            history = normalizedHistory,
+            enableThinking = enableThinking,
+            tools = tools,
+        )
         return currentEngine.createConversation(config).also { created ->
             conversation = created
             conversationSystemPrompt = systemPrompt
             conversationHistory = normalizedHistory
+            conversationEnableThinking = enableThinking
         }
     }
 
@@ -546,7 +805,10 @@ class LiteRtLmBackendDelegate internal constructor(
     private fun buildConversationConfig(
         systemPrompt: String,
         history: List<LlmTurn>,
+        enableThinking: Boolean = false,
+        tools: List<ToolProvider> = emptyList(),
     ): ConversationConfig {
+        val cfg = activeRuntimeConfig
         val initialMessages = history
             .filter { it.text.isNotBlank() }
             .map { turn ->
@@ -559,13 +821,15 @@ class LiteRtLmBackendDelegate internal constructor(
         return ConversationConfig(
             systemInstruction = if (systemPrompt.isNotBlank()) Contents.of(systemPrompt) else null,
             initialMessages = initialMessages,
+            tools = tools,
             samplerConfig = SamplerConfig(
-                topK = DEFAULT_TOP_K,
-                topP = DEFAULT_TOP_P,
-                temperature = DEFAULT_TEMPERATURE,
+                topK = cfg.topK,
+                topP = cfg.topP,
+                temperature = cfg.temperature,
             ),
-            maxOutputToken = DEFAULT_MAX_OUTPUT_TOKENS,
-            thinkingConfig = ThinkingConfig(enableThinking = false),
+            automaticToolCalling = tools.isNotEmpty(),
+            maxOutputToken = if (enableThinking) cfg.thinkingMaxOutputTokens else cfg.maxOutputTokens,
+            thinkingConfig = ThinkingConfig(enableThinking = enableThinking),
         )
     }
 
@@ -574,6 +838,7 @@ class LiteRtLmBackendDelegate internal constructor(
         conversation = null
         conversationSystemPrompt = null
         conversationHistory = emptyList()
+        conversationEnableThinking = false
         if (existing != null) {
             try {
                 if (existing.isAlive()) {
@@ -998,6 +1263,7 @@ class LiteRtLmBackendDelegate internal constructor(
 
     companion object {
         private const val TAG = "LiteRtLmBackendDelegate"
+        private const val HIGH_RAM_PRELOAD_GB = 12
         private const val THOUGHT_CHANNEL_KEY = "thought"
         private const val EXTRACTION_BUFFER_BYTES = 262_144
         private const val DEFAULT_TOP_K = 24

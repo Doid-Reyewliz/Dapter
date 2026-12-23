@@ -43,6 +43,7 @@ data class UserProfile(
     val showNavLabels: Boolean = true,
     val aiMascot: String = "dapy", // "dapy", "octo", "capy"
     val aiEngineMode: String = "LOCAL", // "LOCAL", "CLOUD_HYDROGEN"
+    val aiEnableThinking: Boolean = false,
     val googleHydrogenApiKey: String = "",
     val enableDeveloperMcp: Boolean = false
 )
@@ -97,6 +98,7 @@ class UserProfileManager(
                         showNavLabels = prefs.getBoolean("show_nav_labels", true),
                         aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
                         aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
+                        aiEnableThinking = prefs.getBoolean("ai_enable_thinking", false),
                         googleHydrogenApiKey = KeyStoreSecretCipher.readOrMigrateSecret(
                             prefs = prefs,
                             prefKey = PREF_KEY_HYDROGEN_API_KEY,
@@ -168,6 +170,7 @@ class UserProfileManager(
             showNavLabels = prefs.getBoolean("show_nav_labels", true),
             aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
             aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
+            aiEnableThinking = prefs.getBoolean("ai_enable_thinking", false),
             googleHydrogenApiKey = KeyStoreSecretCipher.readOrMigrateSecret(
                 prefs = prefs,
                 prefKey = PREF_KEY_HYDROGEN_API_KEY,
@@ -523,6 +526,12 @@ class UserProfileManager(
     fun setDeveloperMcpEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("enable_developer_mcp", enabled).apply()
         val updated = _profileFlow.value.copy(enableDeveloperMcp = enabled)
+        _profileFlow.value = updated
+    }
+
+    fun setAiEnableThinking(enabled: Boolean) {
+        prefs.edit().putBoolean("ai_enable_thinking", enabled).apply()
+        val updated = _profileFlow.value.copy(aiEnableThinking = enabled)
         _profileFlow.value = updated
     }
 

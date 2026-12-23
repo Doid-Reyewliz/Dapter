@@ -643,9 +643,13 @@ class AiContextRepository(
                 )
                 if (monthlyBudgetStatus.totalLimitKzt > 0.0 || monthlyBudgetStatus.budgets.isNotEmpty()) {
                     val monthSuffix = if (monthlyBudgetStatus.monthKey.isNotBlank()) " (${monthlyBudgetStatus.monthKey})" else ""
+                    val perCatKk = monthlyBudgetStatus.budgets.take(4).joinToString("; ") { b ->
+                        "${sanitizePromptField(b.categoryName)}: ${MoneyMath.formatMoney(b.spentKzt)} / ${MoneyMath.formatMoney(b.limitKzt)} KZT"
+                    }
+                    val detailPart = if (perCatKk.isNotEmpty()) " [$perCatKk]" else ""
                     sb.appendLine(
                         "Бюджет$monthSuffix: ${MoneyMath.formatMoney(monthlyBudgetStatus.totalSpentInBudgetedCategoriesKzt)} / " +
-                            "${MoneyMath.formatMoney(monthlyBudgetStatus.totalLimitKzt)} KZT (${monthlyBudgetStatus.overallUtilizationPercent.toInt()}%)."
+                            "${MoneyMath.formatMoney(monthlyBudgetStatus.totalLimitKzt)} KZT (${monthlyBudgetStatus.overallUtilizationPercent.toInt()}%)$detailPart."
                     )
                 }
                 if (topCategories.isNotEmpty()) {
@@ -668,9 +672,14 @@ class AiContextRepository(
                     })
                 }
                 if (debtsOverview.activeDebtsCount > 0) {
+                    val debtListKk = debtsOverview.debts.take(3).joinToString("; ") { d ->
+                        val dir = if (d.type == DebtType.LENT) "маған қарыз" else "мен қарызбын"
+                        "${sanitizePromptField(d.personName)} ($dir ${MoneyMath.formatMoney(d.remainingAmount)} ${d.currency})"
+                    }
+                    val debtDetail = if (debtListKk.isNotEmpty()) " [$debtListKk]" else ""
                     sb.appendLine(
                         "Қарыздар: берілгені ${MoneyMath.formatMoney(debtsOverview.totalLentRemaining)} KZT, " +
-                            "алынғаны ${MoneyMath.formatMoney(debtsOverview.totalBorrowedRemaining)} KZT, мерзімі өткені: ${debtsOverview.overdueCount}."
+                            "алынғаны ${MoneyMath.formatMoney(debtsOverview.totalBorrowedRemaining)} KZT, мерзімі өткені: ${debtsOverview.overdueCount}$debtDetail."
                     )
                 }
                 val leaksPart = if (anomalies.habitualLeaksCount > 0) {
@@ -735,9 +744,13 @@ class AiContextRepository(
                 )
                 if (monthlyBudgetStatus.totalLimitKzt > 0.0 || monthlyBudgetStatus.budgets.isNotEmpty()) {
                     val monthSuffix = if (monthlyBudgetStatus.monthKey.isNotBlank()) " (${monthlyBudgetStatus.monthKey})" else ""
+                    val perCatRu = monthlyBudgetStatus.budgets.take(4).joinToString("; ") { b ->
+                        "${sanitizePromptField(b.categoryName)}: ${MoneyMath.formatMoney(b.spentKzt)} / ${MoneyMath.formatMoney(b.limitKzt)} KZT"
+                    }
+                    val detailPart = if (perCatRu.isNotEmpty()) " [$perCatRu]" else ""
                     sb.appendLine(
                         "Бюджеты$monthSuffix: ${MoneyMath.formatMoney(monthlyBudgetStatus.totalSpentInBudgetedCategoriesKzt)} / " +
-                            "${MoneyMath.formatMoney(monthlyBudgetStatus.totalLimitKzt)} KZT (${monthlyBudgetStatus.overallUtilizationPercent.toInt()}%)."
+                            "${MoneyMath.formatMoney(monthlyBudgetStatus.totalLimitKzt)} KZT (${monthlyBudgetStatus.overallUtilizationPercent.toInt()}%)$detailPart."
                     )
                 }
                 if (topCategories.isNotEmpty()) {
@@ -764,9 +777,14 @@ class AiContextRepository(
                     })
                 }
                 if (debtsOverview.activeDebtsCount > 0) {
+                    val debtListRu = debtsOverview.debts.take(3).joinToString("; ") { d ->
+                        val dir = if (d.type == DebtType.LENT) "должен вам" else "вы должны"
+                        "${sanitizePromptField(d.personName)} ($dir ${MoneyMath.formatMoney(d.remainingAmount)} ${d.currency})"
+                    }
+                    val debtDetail = if (debtListRu.isNotEmpty()) " [$debtListRu]" else ""
                     sb.appendLine(
                         "Долги: вам должны ${MoneyMath.formatMoney(debtsOverview.totalLentRemaining)} KZT, " +
-                            "вы должны ${MoneyMath.formatMoney(debtsOverview.totalBorrowedRemaining)} KZT, просрочено: ${debtsOverview.overdueCount}."
+                            "вы должны ${MoneyMath.formatMoney(debtsOverview.totalBorrowedRemaining)} KZT, просрочено: ${debtsOverview.overdueCount}$debtDetail."
                     )
                 }
                 val leaksPart = if (anomalies.habitualLeaksCount > 0) {
@@ -833,9 +851,13 @@ class AiContextRepository(
                 )
                 if (monthlyBudgetStatus.totalLimitKzt > 0.0 || monthlyBudgetStatus.budgets.isNotEmpty()) {
                     val monthSuffix = if (monthlyBudgetStatus.monthKey.isNotBlank()) " (${monthlyBudgetStatus.monthKey})" else ""
+                    val perCatEn = monthlyBudgetStatus.budgets.take(4).joinToString("; ") { b ->
+                        "${sanitizePromptField(b.categoryName)}: ${MoneyMath.formatMoney(b.spentKzt)} / ${MoneyMath.formatMoney(b.limitKzt)} KZT"
+                    }
+                    val detailPart = if (perCatEn.isNotEmpty()) " [$perCatEn]" else ""
                     sb.appendLine(
                         "Budgets$monthSuffix: ${MoneyMath.formatMoney(monthlyBudgetStatus.totalSpentInBudgetedCategoriesKzt)} / " +
-                            "${MoneyMath.formatMoney(monthlyBudgetStatus.totalLimitKzt)} KZT (${monthlyBudgetStatus.overallUtilizationPercent.toInt()}%)."
+                            "${MoneyMath.formatMoney(monthlyBudgetStatus.totalLimitKzt)} KZT (${monthlyBudgetStatus.overallUtilizationPercent.toInt()}%)$detailPart."
                     )
                 }
                 if (topCategories.isNotEmpty()) {
@@ -862,9 +884,14 @@ class AiContextRepository(
                     })
                 }
                 if (debtsOverview.activeDebtsCount > 0) {
+                    val debtListEn = debtsOverview.debts.take(3).joinToString("; ") { d ->
+                        val dir = if (d.type == DebtType.LENT) "owes you" else "you owe"
+                        "${sanitizePromptField(d.personName)} ($dir ${MoneyMath.formatMoney(d.remainingAmount)} ${d.currency})"
+                    }
+                    val debtDetail = if (debtListEn.isNotEmpty()) " [$debtListEn]" else ""
                     sb.appendLine(
                         "Debts: owed ${MoneyMath.formatMoney(debtsOverview.totalLentRemaining)} KZT, " +
-                            "you owe ${MoneyMath.formatMoney(debtsOverview.totalBorrowedRemaining)} KZT, overdue: ${debtsOverview.overdueCount}."
+                            "you owe ${MoneyMath.formatMoney(debtsOverview.totalBorrowedRemaining)} KZT, overdue: ${debtsOverview.overdueCount}$debtDetail."
                     )
                 }
                 val leaksPart = if (anomalies.habitualLeaksCount > 0) {

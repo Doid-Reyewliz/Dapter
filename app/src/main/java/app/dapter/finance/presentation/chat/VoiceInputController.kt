@@ -14,8 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -25,13 +27,18 @@ import app.dapter.finance.presentation.localization.AppLanguage
 @Stable
 class VoiceInputController(
     val isListening: Boolean,
+    val rmsLevel: Float = 0f,
+    val isOfflineLlmAudio: Boolean = false,
     val toggleListening: () -> Unit,
     val stopListening: () -> Unit,
 )
 
 /**
- * Lifecycle-safe offline-first voice input controller backed by Android [SpeechRecognizer]
- * with automatic `RECORD_AUDIO` permission handling and graceful `RecognizerIntent` fallback.
+ * Lifecycle-safe voice input controller:
+ * - When [preferOfflineLlmAudio] is true (Gemma 4 E2B / E4B installed in LOCAL mode), captures
+ *   16 kHz mono WAV via [OfflineWavAudioRecorder] with live RMS amplitude and passes the WAV bytes
+ *   to [onOfflineWavCaptured] for 100% offline Gemma 4 Audio transcription.
+ * - Otherwise uses Android [SpeechRecognizer] with graceful `RecognizerIntent` fallback.
  */
 @Composable
 fun rememberVoiceInputController(
@@ -39,14 +46,22 @@ fun rememberVoiceInputController(
     onPartialResult: (String) -> Unit,
     onFinalResult: (String) -> Unit,
     onError: (String) -> Unit = {},
+    preferOfflineLlmAudio: Boolean = false,
+    onOfflineWavCaptured: ((ByteArray) -> Unit)? = null,
 ): VoiceInputController {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val currentOnPartial by rememberUpdatedState(onPartialResult)
     val currentOnFinal by rememberUpdatedState(onFinalResult)
     val currentOnError by rememberUpdatedState(onError)
+    val currentPreferOffline by rememberUpdatedState(preferOfflineLlmAudio)
+    val currentOnOfflineWav by rememberUpdatedState(onOfflineWavCaptured)
 
     var isListening by remember { mutableStateOf(false) }
+    var rmsLevel by remember { mutableFloatStateOf(0f) }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    val wavRecorder = remember { OfflineWavAudioRecorder() }
+    var activeOfflineCapture by remember { mutableStateOf(false) }
 
     val localeTag = when (language) {
         AppLanguage.KAZAKH -> "kk-KZ"
@@ -67,6 +82,7 @@ fun rememberVoiceInputController(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         isListening = false
+        rmsLevel = 0f
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
@@ -79,14 +95,24 @@ fun rememberVoiceInputController(
     }
 
     fun stopInternal() {
+        val wasOffline = activeOfflineCapture
+        activeOfflineCapture = false
         isListening = false
-        try {
-            recognizer?.stopListening()
-        } catch (_: Throwable) {
+        rmsLevel = 0f
+        if (wasOffline) {
+            val wav = wavRecorder.stopAndBuildWav()
+            if (wav.size > 44) {
+                currentOnOfflineWav?.invoke(wav)
+            }
+        } else {
+            try {
+                recognizer?.stopListening()
+            } catch (_: Throwable) {
+            }
         }
     }
 
-    fun startInlineOrFallback() {
+    fun startSpeechRecognizer() {
         try {
             if (SpeechRecognizer.isRecognitionAvailable(context)) {
                 val sr = recognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also { created ->
@@ -100,15 +126,20 @@ fun rememberVoiceInputController(
                                 isListening = true
                             }
 
-                            override fun onRmsChanged(rmsdB: Float) = Unit
+                            override fun onRmsChanged(rmsdB: Float) {
+                                rmsLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                            }
+
                             override fun onBufferReceived(buffer: ByteArray?) = Unit
 
                             override fun onEndOfSpeech() {
                                 isListening = false
+                                rmsLevel = 0f
                             }
 
                             override fun onError(error: Int) {
                                 isListening = false
+                                rmsLevel = 0f
                                 if (error != SpeechRecognizer.ERROR_NO_MATCH &&
                                     error != SpeechRecognizer.ERROR_CLIENT &&
                                     error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT
@@ -125,6 +156,7 @@ fun rememberVoiceInputController(
 
                             override fun onResults(results: Bundle?) {
                                 isListening = false
+                                rmsLevel = 0f
                                 val spoken = results
                                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                     ?.firstOrNull()
@@ -155,8 +187,9 @@ fun rememberVoiceInputController(
                 isListening = true
                 fallbackActivityLauncher.launch(buildRecognizerIntent())
             }
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             isListening = false
+            rmsLevel = 0f
             try {
                 fallbackActivityLauncher.launch(buildRecognizerIntent())
             } catch (_: Throwable) {
@@ -171,13 +204,45 @@ fun rememberVoiceInputController(
         }
     }
 
+    fun startCapture() {
+        val offlineCallback = currentOnOfflineWav
+        if (currentPreferOffline && offlineCallback != null) {
+            val started = wavRecorder.start(
+                scope = scope,
+                onAmplitude = { level -> rmsLevel = level },
+                onAutoStopped = { wav ->
+                    activeOfflineCapture = false
+                    isListening = false
+                    rmsLevel = 0f
+                    if (wav.size > 44) {
+                        offlineCallback(wav)
+                    }
+                },
+                onError = { msg ->
+                    activeOfflineCapture = false
+                    isListening = false
+                    rmsLevel = 0f
+                    currentOnError(msg)
+                },
+            )
+            if (started) {
+                activeOfflineCapture = true
+                isListening = true
+                return
+            }
+        }
+        activeOfflineCapture = false
+        startSpeechRecognizer()
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            startInlineOrFallback()
+            startCapture()
         } else {
             isListening = false
+            rmsLevel = 0f
             currentOnError(
                 when (language) {
                     AppLanguage.KAZAKH -> "Дауыспен енгізу үшін микрофон рұқсаты қажет"
@@ -190,6 +255,7 @@ fun rememberVoiceInputController(
 
     DisposableEffect(Unit) {
         onDispose {
+            wavRecorder.release()
             try {
                 recognizer?.cancel()
                 recognizer?.destroy()
@@ -199,9 +265,11 @@ fun rememberVoiceInputController(
         }
     }
 
-    return remember(isListening, localeTag) {
+    return remember(isListening, rmsLevel, preferOfflineLlmAudio, localeTag) {
         VoiceInputController(
             isListening = isListening,
+            rmsLevel = rmsLevel,
+            isOfflineLlmAudio = preferOfflineLlmAudio && onOfflineWavCaptured != null,
             toggleListening = {
                 if (isListening) {
                     stopInternal()
@@ -211,7 +279,7 @@ fun rememberVoiceInputController(
                         Manifest.permission.RECORD_AUDIO,
                     ) == PackageManager.PERMISSION_GRANTED
                     if (hasPermission) {
-                        startInlineOrFallback()
+                        startCapture()
                     } else {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }

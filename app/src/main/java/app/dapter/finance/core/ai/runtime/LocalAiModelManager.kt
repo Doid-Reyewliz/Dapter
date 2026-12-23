@@ -1,5 +1,6 @@
 package app.dapter.finance.core.ai.runtime
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -22,34 +23,199 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/** Supported on-device LLM families in LiteRT-LM 0.20.1+. */
+enum class LocalAiModelFamily {
+    QWEN3,
+    GEMMA4,
+}
+
+/**
+ * Calibrated per-model LiteRT-LM runtime parameters derived from empirical Pixel 10 Pro benchmarks.
+ */
+data class LocalModelRuntimeConfig(
+    val maxNumTokens: Int,
+    val maxOutputTokens: Int,
+    val thinkingMaxOutputTokens: Int,
+    val topK: Int,
+    val topP: Double,
+    val temperature: Double,
+    val repetitionPenalty: Float,
+    val estimatedGpuRamBytes: Long,
+    val estimatedCpuRamBytes: Long,
+    val useSpeculativeDecoding: Boolean = false,
+) {
+    companion object {
+        val DEFAULT = LocalModelRuntimeConfig(
+            maxNumTokens = 3072,
+            maxOutputTokens = 360,
+            thinkingMaxOutputTokens = 896,
+            topK = 24,
+            topP = 0.85,
+            temperature = 0.20,
+            repetitionPenalty = 1.05f,
+            estimatedGpuRamBytes = LlmBackendDelegate.DEFAULT_GPU_RAM_BYTES,
+            estimatedCpuRamBytes = LlmBackendDelegate.DEFAULT_CPU_RAM_BYTES,
+        )
+    }
+}
 
 /** On-demand downloadable local LLM profile (zero-login, open Hugging Face LiteRT-LM repos). */
 enum class LocalAiModelProfile(
     val id: String,
     val fileName: String,
     val displayName: String,
+    val family: LocalAiModelFamily,
     val approxSizeBytes: Long,
+    val minRecommendedRamGb: Int,
+    val supportsThinking: Boolean,
+    val supportsVision: Boolean,
+    val supportsAudio: Boolean,
     val downloadUrl: String,
+    val runtimeConfig: LocalModelRuntimeConfig,
 ) {
-    COMPACT_INT4(
+    QWEN3_0_6B(
         id = "qwen3_0_6b_int4",
         fileName = "qwen3-0.6b-int4.litertlm",
-        displayName = "Qwen3 0.6B (INT4)",
-        approxSizeBytes = 343_500_000L, // ~328 MB
+        displayName = "Qwen3 0.6B",
+        family = LocalAiModelFamily.QWEN3,
+        approxSizeBytes = 343_490_560L, // ~328 MB
+        minRecommendedRamGb = 4,
+        supportsThinking = true,
+        supportsVision = false,
+        supportsAudio = false,
         downloadUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+        runtimeConfig = LocalModelRuntimeConfig(
+            maxNumTokens = 3072,
+            maxOutputTokens = 320,
+            thinkingMaxOutputTokens = 768,
+            topK = 24,
+            topP = 0.85,
+            temperature = 0.20,
+            repetitionPenalty = 1.08f,
+            estimatedGpuRamBytes = 2_400L * 1024L * 1024L,
+            estimatedCpuRamBytes = 900L * 1024L * 1024L,
+        ),
     ),
-    FULL_Q8(
-        id = "qwen2_5_1_5b_q8",
-        fileName = "qwen2.5-1.5b-instruct-q8.litertlm",
-        displayName = "Qwen2.5 1.5B (Q8)",
-        approxSizeBytes = 1_597_922_816L, // ~1.52 GB
-        downloadUrl = "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+    QWEN3_1_7B(
+        id = "qwen3_1_7b_int4",
+        fileName = "qwen3-1.7b-int4.litertlm",
+        displayName = "Qwen3 1.7B",
+        family = LocalAiModelFamily.QWEN3,
+        approxSizeBytes = 977_184_032L, // ~932 MB
+        minRecommendedRamGb = 6,
+        supportsThinking = true,
+        supportsVision = false,
+        supportsAudio = false,
+        downloadUrl = "https://huggingface.co/litert-community/Qwen3-1.7B/resolve/main/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
+        runtimeConfig = LocalModelRuntimeConfig(
+            maxNumTokens = 3072,
+            maxOutputTokens = 360,
+            thinkingMaxOutputTokens = 896,
+            topK = 24,
+            topP = 0.85,
+            temperature = 0.20,
+            repetitionPenalty = 1.08f,
+            estimatedGpuRamBytes = 3_100L * 1024L * 1024L,
+            estimatedCpuRamBytes = 1_600L * 1024L * 1024L,
+        ),
+    ),
+    GEMMA4_E2B(
+        id = "gemma4_e2b",
+        fileName = "gemma-4-E2B-it.litertlm",
+        displayName = "Gemma 4 E2B",
+        family = LocalAiModelFamily.GEMMA4,
+        approxSizeBytes = 2_481_831_936L, // ~2.31 GB
+        minRecommendedRamGb = 8,
+        supportsThinking = true,
+        supportsVision = true,
+        supportsAudio = true,
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+        runtimeConfig = LocalModelRuntimeConfig(
+            maxNumTokens = 4096,
+            maxOutputTokens = 448,
+            thinkingMaxOutputTokens = 1024,
+            topK = 24,
+            topP = 0.85,
+            temperature = 0.20,
+            repetitionPenalty = 1.05f,
+            estimatedGpuRamBytes = 2_950L * 1024L * 1024L,
+            estimatedCpuRamBytes = 2_200L * 1024L * 1024L,
+            useSpeculativeDecoding = true,
+        ),
+    ),
+    GEMMA4_E4B(
+        id = "gemma4_e4b",
+        fileName = "gemma-4-E4B-it.litertlm",
+        displayName = "Gemma 4 E4B",
+        family = LocalAiModelFamily.GEMMA4,
+        approxSizeBytes = 3_486_040_064L, // ~3.25 GB
+        minRecommendedRamGb = 12,
+        supportsThinking = true,
+        supportsVision = true,
+        supportsAudio = true,
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
+        runtimeConfig = LocalModelRuntimeConfig(
+            maxNumTokens = 4096,
+            maxOutputTokens = 480,
+            thinkingMaxOutputTokens = 1024,
+            topK = 24,
+            topP = 0.85,
+            temperature = 0.20,
+            repetitionPenalty = 1.05f,
+            estimatedGpuRamBytes = 4_600L * 1024L * 1024L,
+            estimatedCpuRamBytes = 3_500L * 1024L * 1024L,
+            useSpeculativeDecoding = true,
+        ),
     );
 
     companion object {
-        fun fromFileName(name: String): LocalAiModelProfile? =
-            entries.firstOrNull { it.fileName.equals(name, ignoreCase = true) }
+        fun fromFileName(name: String): LocalAiModelProfile? {
+            val base = name.substringAfterLast('/')
+            entries.firstOrNull { it.fileName.equals(base, ignoreCase = true) }?.let { return it }
+            val lower = base.lowercase()
+            return when {
+                lower.contains("gemma-4-e4b") || lower.contains("gemma4-e4b") -> GEMMA4_E4B
+                lower.contains("gemma-4-e2b") || lower.contains("gemma4-e2b") -> GEMMA4_E2B
+                lower.contains("qwen3-1.7b") || lower.contains("qwen3_1.7b") -> QWEN3_1_7B
+                lower.contains("qwen3-0.6b") || lower.contains("qwen3_0.6b") -> QWEN3_0_6B
+                else -> null
+            }
+        }
+
+        fun fromId(id: String): LocalAiModelProfile? =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) }
     }
+}
+
+/**
+ * Computes soft RAM-tier recommendations without hard-blocking any profile on user devices.
+ */
+object DeviceRamAdvisor {
+    private const val BYTES_PER_GB = 1024.0 * 1024.0 * 1024.0
+
+    fun totalDeviceRamGb(context: Context): Int {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return 8
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            if (info.totalMem <= 0L) 8 else (info.totalMem / BYTES_PER_GB).roundToInt().coerceAtLeast(2)
+        } catch (_: Throwable) {
+            8
+        }
+    }
+
+    fun recommendedProfileForRamGb(totalRamGb: Int): LocalAiModelProfile = when {
+        totalRamGb >= 12 -> LocalAiModelProfile.GEMMA4_E4B
+        totalRamGb >= 8 -> LocalAiModelProfile.GEMMA4_E2B
+        totalRamGb >= 6 -> LocalAiModelProfile.QWEN3_1_7B
+        else -> LocalAiModelProfile.QWEN3_0_6B
+    }
+
+    fun isHeavyForDevice(profile: LocalAiModelProfile, totalRamGb: Int): Boolean =
+        totalRamGb < profile.minRecommendedRamGb
 }
 
 sealed interface LocalModelState {
@@ -75,8 +241,8 @@ sealed interface LocalModelState {
 
 /**
  * Manages on-demand local `.litertlm` models inside `context.noBackupFilesDir/models/` so:
- * - Base APK stays lightweight (~15–25 MB instead of 1.63 GB)
- * - Model weights are stored in ONE copy (never duplicated between APK assets and `filesDir`)
+ * - Base APK stays lightweight (~15–25 MB instead of gigabytes)
+ * - Only ONE active model occupies disk space at a time (auto-replaces old weights on switch)
  * - Android Auto Backup & Device Transfer never stall trying to back up gigabytes of weights
  */
 class LocalAiModelManager(
@@ -93,6 +259,17 @@ class LocalAiModelManager(
     init {
         refreshState()
     }
+
+    /** Device RAM in GiB used for soft model recommendations. */
+    fun deviceRamGb(): Int = DeviceRamAdvisor.totalDeviceRamGb(appContext)
+
+    /** Best-fit local model profile for this device's RAM. */
+    fun recommendedProfile(): LocalAiModelProfile =
+        DeviceRamAdvisor.recommendedProfileForRamGb(deviceRamGb())
+
+    /** Returns true when [profile] exceeds this device's comfortable RAM threshold (soft warning). */
+    fun isProfileHeavyForDevice(profile: LocalAiModelProfile): Boolean =
+        DeviceRamAdvisor.isHeavyForDevice(profile, deviceRamGb())
 
     /** Canonical model directory excluded from Android Auto Backup. */
     fun modelsDir(): File = File(appContext.noBackupFilesDir, MODELS_DIR_NAME).apply { mkdirs() }
@@ -137,9 +314,13 @@ class LocalAiModelManager(
         }
     }
 
-    /** Downloads the selected [profile] atomically to `noBackupFilesDir/models/` with progress updates. */
+    /**
+     * Downloads the selected [profile] atomically to `noBackupFilesDir/models/` with progress updates,
+     * unloading any currently loaded model in [llmService] and removing older weights upon completion.
+     */
     fun downloadModel(
-        profile: LocalAiModelProfile = LocalAiModelProfile.COMPACT_INT4,
+        profile: LocalAiModelProfile = recommendedProfile(),
+        llmService: LiteRtLmServiceImpl? = null,
         onComplete: ((Boolean) -> Unit)? = null,
     ) {
         if (activeDownloadJob?.isActive == true) return
@@ -161,7 +342,7 @@ class LocalAiModelManager(
                     instanceFollowRedirects = true
                     connectTimeout = 20_000
                     readTimeout = 30_000
-                    setRequestProperty("User-Agent", "DapterAndroid/1.1")
+                    setRequestProperty("User-Agent", "DapterAndroid/1.2")
                 }
 
                 val code = connection.responseCode
@@ -204,6 +385,12 @@ class LocalAiModelManager(
 
                 if (downloaded < MIN_VALID_MODEL_BYTES) {
                     throw IOException("Downloaded file is too small ($downloaded bytes)")
+                }
+
+                // Unload any resident model before swapping weights on disk
+                try {
+                    llmService?.unloadModelNow()
+                } catch (_: Throwable) {
                 }
 
                 // Replace any older model weights so only one model occupies disk space
@@ -250,7 +437,11 @@ class LocalAiModelManager(
     }
 
     /** Imports a user-supplied `.litertlm` file from device storage (100% offline). */
-    suspend fun importModelFromUri(uri: Uri, suggestedName: String? = null): Result<File> =
+    suspend fun importModelFromUri(
+        uri: Uri,
+        suggestedName: String? = null,
+        llmService: LiteRtLmServiceImpl? = null,
+    ): Result<File> =
         withContext(Dispatchers.IO) {
             var tempFile: File? = null
             try {
@@ -284,6 +475,11 @@ class LocalAiModelManager(
                 if (copied < MIN_VALID_MODEL_BYTES) {
                     tempFile.delete()
                     return@withContext Result.failure(IOException("Selected file is not a valid .litertlm model"))
+                }
+
+                try {
+                    llmService?.unloadModelNow()
+                } catch (_: Throwable) {
                 }
 
                 deleteExistingModels(dir)
@@ -348,7 +544,6 @@ class LocalAiModelManager(
                         Log.w(TAG, "Legacy model migration skipped: ${t.message}")
                     }
                 } else {
-                    // Duplicate already exists in noBackupFilesDir — remove legacy copy
                     child.delete()
                 }
             } else if (child.name.endsWith(".part") || child.name.endsWith(".meta")) {

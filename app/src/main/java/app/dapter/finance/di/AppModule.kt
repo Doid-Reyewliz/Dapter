@@ -157,7 +157,9 @@ val appModule = module {
             repository = get(),
             uiStateProvider = { stateHolder.current() },
             modelManager = get(),
-            chatMessageDao = get()
+            chatMessageDao = get(),
+            receiptStructurer = get(),
+            receiptImageAnalyzer = get(),
         )
     }
 }
