@@ -1,5 +1,10 @@
 package app.dapter.finance.presentation.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,11 +14,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.Button
@@ -41,10 +50,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +72,7 @@ import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.BankPill
 import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CashFlow26WeekHeatmapCard
@@ -177,7 +189,9 @@ fun DashboardScreen(
     val strings = LocalAppStrings.current
     var accountPendingDeletion by remember { mutableStateOf<Account?>(null) }
     var localAccountToEdit by remember { mutableStateOf<Account?>(null) }
-    val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
+    val dateFormat = remember(strings.language) {
+        SimpleDateFormat("dd MMM, HH:mm", Locale.forLanguageTag(strings.language.code))
+    }
     val tactile = rememberTactileFeedback()
     val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
     val accountMap = remember(state.accounts) { state.accounts.associateBy { it.id } }
@@ -209,7 +223,7 @@ fun DashboardScreen(
                     val displayName = if (state.userProfile.name.isNotBlank()) state.userProfile.name else "Alex"
                     Column {
                         Text(
-                            text = "DAPTER • ${greetingPrefix.uppercase()}",
+                            text = greetingPrefix.uppercase(),
                             style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 1.sp
                             ),
@@ -234,6 +248,9 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier.padding(end = 12.dp)
                     ) {
+                        app.dapter.finance.presentation.components.AiChatHeaderButton(
+                            tab = NavTab.DASHBOARD
+                        )
                         ProfileAvatarButton(
                             userProfile = state.userProfile,
                             onClick = onProfileAvatarClick,
@@ -483,10 +500,12 @@ fun DashboardScreen(
                     )
                 }
 
-                // 2-Column Bento Grid Row: Monthly Budget & Savings Goals
+                // 2-Column Bento Grid Row: Monthly Budget & Savings Goals (equal height)
                 item(key = "dashboard_bento_budget_goals", contentType = "bento_row") {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // Monthly Budget
@@ -494,12 +513,15 @@ fun DashboardScreen(
                             shape = DapterShapes.largeIncreased,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             onClick = onBudgetsClick,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp)
+                                    .fillMaxSize()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -569,12 +591,15 @@ fun DashboardScreen(
                             shape = DapterShapes.largeIncreased,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             onClick = onBudgetsClick,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp)
+                                    .fillMaxSize()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -975,9 +1000,88 @@ fun DashboardScreen(
                     )
                 }
 
-                // Stitch Segmented Connected Accounts Stack (28dp outer, 6dp inner, 2dp gap)
+                // Daily Cached AI Insight Card (honest zero-state: hidden when no monthly activity)
+                if (state.monthlyExpense > 0.0 || state.monthlyIncome > 0.0) {
+                    item(key = "dashboard_daily_ai_insight", contentType = "daily_ai_insight") {
+                        val dashContext = androidx.compose.ui.platform.LocalContext.current
+                        val insightEngine = remember(dashContext) {
+                            org.koin.core.context.GlobalContext.getOrNull()
+                                ?.getOrNull<app.dapter.finance.core.ai.insights.AiFinancialInsightEngine>()
+                                ?: app.dapter.finance.core.ai.insights.AiFinancialInsightEngine(dashContext)
+                        }
+                        var dailyInsight by remember(strings.language, state.userProfile.aiMascot) {
+                            mutableStateOf<app.dapter.finance.core.ai.insights.CachedAiInsight?>(null)
+                        }
+                        LaunchedEffect(state.monthlyExpense, state.monthlyIncome, strings.language, state.userProfile.aiMascot) {
+                            dailyInsight = insightEngine.getDashboardInsight(
+                                state = state,
+                                language = strings.language,
+                            )
+                        }
+                        val insight = dailyInsight
+                        if (insight != null) {
+                            Surface(
+                                onClick = {
+                                    tactile.onClick()
+                                    onNavigateTab(NavTab.AI_CHAT)
+                                },
+                                shape = app.dapter.finance.ui.theme.BentoCardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                tonalElevation = 0.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dashboard_ai_insight_card"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = insight.headline,
+                                            style = MaterialTheme.typography.titleSmallEmphasized,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = insight.body,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Collapsible Segmented Connected Accounts Stack (top M3 Carousel is primary; tap to expand details)
                 if (state.accounts.isNotEmpty()) {
                     item(key = "dashboard_stitch_segmented_accounts", contentType = "segmented_accounts") {
+                        var isAccountsListExpanded by rememberSaveable { mutableStateOf(false) }
                         val connectedAccountsTitle = when (strings.language) {
                             AppLanguage.KAZAKH -> "Қосылған шоттар"
                             AppLanguage.RUSSIAN -> "Подключённые счета"
@@ -992,146 +1096,176 @@ fun DashboardScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Row(
+                            Surface(
+                                shape = if (isAccountsListExpanded) {
+                                    listItemPositionShape(
+                                        app.dapter.finance.ui.theme.ListItemPosition.TOP,
+                                        outerRadius = 24.dp,
+                                        innerRadius = 6.dp
+                                    )
+                                } else {
+                                    DapterShapes.largeIncreased
+                                },
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                onClick = {
+                                    tactile.onToggle()
+                                    isAccountsListExpanded = !isAccountsListExpanded
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .testTag("dashboard_connected_accounts_header")
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = connectedAccountsTitle,
-                                        style = MaterialTheme.typography.titleSmallEmphasized,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Surface(
-                                        shape = PillShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
                                         Text(
-                                            text = "${state.accounts.size}",
-                                            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = connectedAccountsTitle,
+                                            style = MaterialTheme.typography.titleSmallEmphasized,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        ) {
+                                            Text(
+                                                text = "${state.accounts.size}",
+                                                style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (isAccountsListExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = PillShape,
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    onClick = onAddAccountClick,
-                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = PillShape,
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        onClick = {
+                                            tactile.onClick()
+                                            onAddAccountClick()
+                                        },
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
                                     ) {
-                                        Text(
-                                            text = addAccountLabel,
-                                            style = MaterialTheme.typography.labelSmallEmphasized,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = addAccountLabel,
+                                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
-                            state.accounts.forEachIndexed { idx, acc ->
-                                val pos = resolveListItemPosition(idx, state.accounts.size)
-                                val segShape = listItemPositionShape(pos, outerRadius = 24.dp, innerRadius = 6.dp)
-                                val monogram = acc.name.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
-                                val (badgeBg, badgeFg) = when (idx % 3) {
-                                    0 -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-                                    1 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                                    else -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                                }
-                                Surface(
-                                    shape = segShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    onClick = { onAccountSelect(acc.id) },
-                                    modifier = Modifier.fillMaxWidth()
+
+                            AnimatedVisibility(
+                                visible = isAccountsListExpanded,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            modifier = Modifier.weight(1f)
+                                    state.accounts.forEachIndexed { idx, acc ->
+                                        val pos = if (idx == state.accounts.lastIndex) {
+                                            app.dapter.finance.ui.theme.ListItemPosition.BOTTOM
+                                        } else {
+                                            app.dapter.finance.ui.theme.ListItemPosition.MIDDLE
+                                        }
+                                        val segShape = listItemPositionShape(pos, outerRadius = 24.dp, innerRadius = 6.dp)
+                                        Surface(
+                                            shape = segShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            onClick = { onAccountSelect(acc.id) },
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Box(
+                                            Row(
                                                 modifier = Modifier
-                                                    .size(42.dp)
-                                                    .clip(CircleShape)
-                                                    .background(badgeBg),
-                                                contentAlignment = Alignment.Center
+                                                    .fillMaxWidth()
+                                                    .padding(14.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = monogram,
-                                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                                    color = badgeFg
-                                                )
-                                            }
-                                            Column(modifier = Modifier.weight(1f)) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                    modifier = Modifier.weight(1f)
                                                 ) {
-                                                    Text(
-                                                        text = acc.name,
-                                                        style = MaterialTheme.typography.titleSmallEmphasized,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    BankBrandLogo(
+                                                        bankBrand = acc.bankBrand,
+                                                        size = 42.dp
                                                     )
-                                                    if (!acc.lastFourDigits.isNullOrBlank()) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = acc.name,
+                                                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f, fill = false)
+                                                            )
+                                                            if (!acc.lastFourDigits.isNullOrBlank()) {
+                                                                Text(
+                                                                    text = "• *${acc.lastFourDigits}",
+                                                                    style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    maxLines = 1
+                                                                )
+                                                            }
+                                                        }
                                                         Text(
-                                                            text = "• *${acc.lastFourDigits}",
-                                                            style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                                                            text = strings.localizeBankBrand(acc.bankBrand),
+                                                            style = MaterialTheme.typography.labelSmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            maxLines = 1
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 }
-                                                Text(
-                                                    text = acc.bankBrand.displayName,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                val isPrivacyHidden = app.dapter.finance.core.sensor.LocalPrivacyModeEnabled.current
+                                                Column(horizontalAlignment = Alignment.End) {
+                                                    Text(
+                                                        text = app.dapter.finance.presentation.components.formatAccountBalance(acc.balance, acc.currency, isPrivacyHidden),
+                                                        style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                                        color = if (!isPrivacyHidden && acc.balance < 0) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        text = strings.localizeAccountType(acc.type),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1
+                                                    )
+                                                }
                                             }
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        val isPrivacyHidden = app.dapter.finance.core.sensor.LocalPrivacyModeEnabled.current
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = app.dapter.finance.presentation.components.formatAccountBalance(acc.balance, acc.currency, isPrivacyHidden),
-                                                style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
-                                                color = if (!isPrivacyHidden && acc.balance < 0) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = acc.type.displayName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1
-                                            )
                                         }
                                     }
                                 }

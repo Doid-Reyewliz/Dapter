@@ -1,6 +1,7 @@
 package app.dapter.finance.presentation.screens
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -60,6 +62,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dapter.finance.core.ai.categorization.AiMerchantCategorizer
+import app.dapter.finance.core.ai.receipt.AiReceiptStructurer
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.parser.CategoryClassifier
@@ -69,6 +73,7 @@ import app.dapter.finance.domain.parser.ImageCaptureSource
 import app.dapter.finance.domain.parser.ReceiptAnalysisResult
 import app.dapter.finance.domain.parser.ReceiptImageAnalyzer
 import app.dapter.finance.domain.util.MoneyMath
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.viewmodel.MainUiState
 import app.dapter.finance.ui.theme.BentoCardShape
 import app.dapter.finance.ui.theme.CardShape
@@ -100,6 +105,14 @@ fun ReceiptScannerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val receiptStructurer = remember {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<AiReceiptStructurer>()
+            ?: AiReceiptStructurer()
+    }
+    val aiCategorizer = remember {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<AiMerchantCategorizer>()
+            ?: AiMerchantCategorizer()
+    }
 
     var rawInput by rememberSaveable { mutableStateOf("") }
     var merchant by rememberSaveable { mutableStateOf("Чек покупки") }
@@ -218,6 +231,113 @@ fun ReceiptScannerScreen(
         } else {
             rawInput = result.rawText
             parseInput(result.rawText)
+            // Enrich non-QR OCR receipts with multi-line + on-device AI structuring
+            scope.launch {
+                val structured = runCatching { receiptStructurer.structureOcrReceipt(result.rawText) }.getOrNull()
+                if (structured != null) {
+                    if (structured.merchant.isNotBlank()) {
+                        merchant = structured.merchant
+                    }
+                    if (structured.totalAmount > 0.0) {
+                        amountText = if (structured.totalAmount % 1.0 == 0.0) {
+                            structured.totalAmount.toLong().toString()
+                        } else {
+                            structured.totalAmount.toString()
+                        }
+                    }
+                    if (structured.timestampMillis != null && structured.timestampMillis > 0L) {
+                        parsedTimestamp = structured.timestampMillis
+                    }
+                    if (structured.items.isNotEmpty()) {
+                        lineItems = structured.items.map { ReceiptLineItem(it.name, it.price) }
+                    }
+                    // Refine category with AiMerchantCategorizer if still unassigned
+                    val currentCat = state.categories.firstOrNull { it.id == selectedCategoryId }
+                    if (currentCat == null || AiMerchantCategorizer.isOtherCategory(currentCat)) {
+                        val syntheticTx = Transaction(
+                            id = 0L,
+                            accountId = selectedAccountId ?: 1L,
+                            amount = structured.totalAmount,
+                            currency = "KZT",
+                            type = TransactionType.EXPENSE,
+                            categoryId = selectedCategoryId ?: 15L,
+                            merchant = merchant,
+                            timestamp = parsedTimestamp,
+                            note = result.rawText.take(200),
+                        )
+                        val suggestion = runCatching {
+                            aiCategorizer.suggestCategory(syntheticTx, state.categories, state.subcategories, state.transactions)
+                        }.getOrNull()
+                        if (suggestion != null) {
+                            selectedCategoryId = suggestion.suggestedCategory.id
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    var isAnalyzingVision by remember { mutableStateOf(false) }
+
+    val applyStructuredResult: (app.dapter.finance.core.ai.receipt.StructuredReceiptResult, String) -> Unit = { structured, rawFallback ->
+        if (structured.merchant.isNotBlank()) {
+            merchant = structured.merchant
+        }
+        if (structured.totalAmount > 0.0) {
+            amountText = if (structured.totalAmount % 1.0 == 0.0) {
+                structured.totalAmount.toLong().toString()
+            } else {
+                structured.totalAmount.toString()
+            }
+        }
+        if (structured.timestampMillis != null && structured.timestampMillis > 0L) {
+            parsedTimestamp = structured.timestampMillis
+        }
+        if (structured.items.isNotEmpty()) {
+            lineItems = structured.items.map { ReceiptLineItem(it.name, it.price) }
+        }
+        scope.launch {
+            val currentCat = state.categories.firstOrNull { it.id == selectedCategoryId }
+            if (currentCat == null || AiMerchantCategorizer.isOtherCategory(currentCat)) {
+                val syntheticTx = Transaction(
+                    id = 0L,
+                    accountId = selectedAccountId ?: 1L,
+                    amount = structured.totalAmount,
+                    currency = structured.currency,
+                    type = structured.transactionType,
+                    categoryId = selectedCategoryId ?: 15L,
+                    merchant = merchant,
+                    timestamp = parsedTimestamp,
+                    note = rawFallback.take(200),
+                )
+                val suggestion = runCatching {
+                    aiCategorizer.suggestCategory(syntheticTx, state.categories, state.subcategories, state.transactions)
+                }.getOrNull()
+                if (suggestion != null) {
+                    selectedCategoryId = suggestion.suggestedCategory.id
+                }
+            }
+        }
+    }
+
+    val handleBitmapWithSmartHybrid: suspend (Bitmap, ImageCaptureSource) -> Unit = { bitmap, source ->
+        val result = analyzer.analyzeBitmap(bitmap, source)
+        if (result.fiscalQr != null) {
+            handleResult(result)
+        } else if (receiptStructurer.isVisionModelReady()) {
+            isAnalyzingVision = true
+            captureStatus = "Анализ фото через Gemma 4 Vision…"
+            val visionResult = runCatching { receiptStructurer.structureReceiptBitmap(bitmap) }.getOrNull()
+            isAnalyzingVision = false
+            if (visionResult != null && (visionResult.totalAmount > 0.0 || visionResult.merchant.isNotBlank())) {
+                rawInput = result.rawText
+                applyStructuredResult(visionResult, result.rawText)
+                captureStatus = "Распознано через Gemma 4 Vision"
+            } else {
+                handleResult(result)
+            }
+        } else {
+            handleResult(result)
         }
     }
 
@@ -228,8 +348,7 @@ fun ReceiptScannerScreen(
         if (bitmap != null) {
             captureStatus = "Чек сфотографирован"
             scope.launch {
-                val result = analyzer.analyzeBitmap(bitmap, ImageCaptureSource.CAMERA)
-                handleResult(result)
+                handleBitmapWithSmartHybrid(bitmap, ImageCaptureSource.CAMERA)
             }
         }
     }
@@ -241,14 +360,26 @@ fun ReceiptScannerScreen(
         if (uri != null) {
             captureStatus = "Чек загружен из галереи"
             scope.launch {
-                val result = analyzer.analyzeUri(context, uri, ImageCaptureSource.GALLERY)
-                handleResult(result)
+                val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    }.getOrNull()
+                }
+                if (decoded != null) {
+                    handleBitmapWithSmartHybrid(decoded, ImageCaptureSource.GALLERY)
+                } else {
+                    val result = analyzer.analyzeUri(context, uri, ImageCaptureSource.GALLERY)
+                    handleResult(result)
+                }
             }
         }
     }
 
 
-    val dateFormat = remember { SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag("ru")) }
+    val receiptStrings = app.dapter.finance.presentation.localization.LocalAppStrings.current
+    val dateFormat = remember(receiptStrings.language) {
+        SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag(receiptStrings.language.code))
+    }
 
     Column(
         modifier = Modifier
@@ -266,7 +397,7 @@ fun ReceiptScannerScreen(
                 onClick = onBack,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(DapterShapes.large)
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .testTag("receipt_back_btn")
             ) {
@@ -657,6 +788,12 @@ fun ReceiptScannerScreen(
                                 FilterChip(
                                     selected = selectedAccountId == acc.id,
                                     onClick = { selectedAccountId = acc.id },
+                                    leadingIcon = {
+                                        BankBrandLogo(
+                                            bankBrand = acc.bankBrand,
+                                            size = 18.dp
+                                        )
+                                    },
                                     label = { Text(acc.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     shape = ChipShape,
                                     modifier = Modifier

@@ -82,7 +82,8 @@ enum class NavTab(val title: String, val icon: String) {
     DEBTS("Debts", "handshake"),
     RECEIPT_SCANNER("Receipt Scanner", "document_scanner"),
     ADD_TRANSACTION("Add Transaction", "add"),
-    MONTHLY_RECAP("Monthly Recap", "auto_awesome")
+    MONTHLY_RECAP("Monthly Recap", "auto_awesome"),
+    AI_CHAT("AI Assistant", "auto_awesome")
 }
 
 enum class DateRangeFilter(val displayName: String) {
@@ -476,7 +477,8 @@ class MainViewModel(
     private val currencyRateService: app.dapter.finance.data.currency.CurrencyRateService? = null,
     private val database: FinDatabase? = null,
     private val stateHolder: MainUiStateHolder? = null,
-    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val aiCategorizer: app.dapter.finance.core.ai.categorization.AiMerchantCategorizer? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -513,6 +515,11 @@ class MainViewModel(
                 repository.incrementRuleMatchCount(rule.id)
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        CustomRuleEngine.onRuleMatchedListener = null
     }
 
     private data class CoreRepoData(
@@ -571,9 +578,14 @@ class MainViewModel(
     )
 
     private data class RepoDerivedCacheKey(
-        val repoData: RepoData,
+        val accounts: List<Account>,
+        val transactions: List<Transaction>,
+        val categories: List<Category>,
+        val recurringRules: List<RecurringRule>,
+        val debts: List<Debt>,
         val rates: Map<String, Double>,
-        val currentMonthKey: String
+        val currentMonthKey: String,
+        val appLanguage: String
     )
 
     private data class RepoDerivedCacheValue(
@@ -635,12 +647,12 @@ class MainViewModel(
         val subcategoryDistributionItems: List<SubcategoryDistributionItem>
     )
 
-    private var cachedRepoKey: RepoDerivedCacheKey? = null
-    private var cachedRepoValue: RepoDerivedCacheValue? = null
-    private var cachedFilterKey: FilterCacheKey? = null
-    private var cachedFilterValue: FilterCacheValue? = null
-    private var cachedAnalyticsKey: AnalyticsCacheKey? = null
-    private var cachedAnalyticsValue: AnalyticsCacheValue? = null
+    @Volatile private var cachedRepoKey: RepoDerivedCacheKey? = null
+    @Volatile private var cachedRepoValue: RepoDerivedCacheValue? = null
+    @Volatile private var cachedFilterKey: FilterCacheKey? = null
+    @Volatile private var cachedFilterValue: FilterCacheValue? = null
+    @Volatile private var cachedAnalyticsKey: AnalyticsCacheKey? = null
+    @Volatile private var cachedAnalyticsValue: AnalyticsCacheValue? = null
 
     val uiState: StateFlow<MainUiState> = combine(
         _uiState,
@@ -658,7 +670,16 @@ class MainViewModel(
             val repoData = raw.repoData
             val rates = baseState.exchangeRates
 
-            val repoKey = RepoDerivedCacheKey(repoData, rates, baseState.currentMonthKey)
+            val repoKey = RepoDerivedCacheKey(
+                accounts = repoData.accounts,
+                transactions = repoData.transactions,
+                categories = repoData.categories,
+                recurringRules = repoData.recurringRules,
+                debts = repoData.debts,
+                rates = rates,
+                currentMonthKey = baseState.currentMonthKey,
+                appLanguage = raw.profile.appLanguage
+            )
             val repoDerived = if (cachedRepoKey == repoKey && cachedRepoValue != null) {
                 cachedRepoValue!!
             } else {
@@ -679,7 +700,12 @@ class MainViewModel(
                     recurringRules = repoData.recurringRules,
                     enforceEarlyMonthGuard = true
                 )
-                val sixMonths = MainUiStateCalculations.computeSixMonthComparison(repoData.transactions, repoData.categories, rates)
+                val sixMonths = MainUiStateCalculations.computeSixMonthComparison(
+                    transactions = repoData.transactions,
+                    categories = repoData.categories,
+                    rates = rates,
+                    locale = java.util.Locale.forLanguageTag(raw.profile.appLanguage)
+                )
                 val cashFlowDays = MainUiStateCalculations.computeCashFlowDays(repoData.transactions, rates)
                 val catSpending = MainUiStateCalculations.computeCategorySpendingMap(monthlyTxs, rates)
                 val largestExp = MainUiStateCalculations.computeLargestMonthlyExpense(monthlyTxs, rates)
@@ -1031,6 +1057,8 @@ class MainViewModel(
 
     fun openMonthlyRecap() = selectTab(NavTab.MONTHLY_RECAP)
 
+    fun openAiChat() = selectTab(NavTab.AI_CHAT)
+
     fun openTransactionDetail(tx: Transaction) {
         _uiState.update {
             it.copy(
@@ -1047,6 +1075,7 @@ class MainViewModel(
             current.selectedDetailTransaction != null -> selectDetailTransaction(null)
             current.currentTab == NavTab.ADD_TRANSACTION ||
                 current.currentTab == NavTab.MONTHLY_RECAP ||
+                current.currentTab == NavTab.AI_CHAT ||
                 current.currentTab == NavTab.SETTINGS -> selectTab(current.previousTab)
             current.currentTab in listOf(
                 NavTab.CATEGORIES,
@@ -1595,18 +1624,20 @@ class MainViewModel(
 
     fun restoreBackup(context: Context, uri: Uri, onResult: (Result<BackupRestoreSummary>) -> Unit) {
         viewModelScope.launch {
-            val db = database ?: FinDatabase.getInstance(context)
-            try {
-                val stream = context.contentResolver.openInputStream(uri)
-                if (stream == null) {
-                    onResult(Result.failure(Exception("Не удалось открыть файл")))
-                    return@launch
+            val appCtx = context.applicationContext
+            val result = withContext(Dispatchers.IO) {
+                val db = database ?: FinDatabase.getInstance(appCtx)
+                try {
+                    val stream = appCtx.contentResolver.openInputStream(uri)
+                        ?: return@withContext Result.failure<BackupRestoreSummary>(Exception("Не удалось открыть файл"))
+                    stream.use { input ->
+                        BackupManager.restoreBackup(appCtx, db, userProfileManager, input)
+                    }
+                } catch (e: Exception) {
+                    Result.failure(e)
                 }
-                val result = BackupManager.restoreBackup(context, db, userProfileManager, stream)
-                onResult(result)
-            } catch (e: Exception) {
-                onResult(Result.failure(e))
             }
+            onResult(result)
         }
     }
 
@@ -1733,16 +1764,18 @@ class MainViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isExportingCsv = true) }
             val state = uiState.value
-            val accountsMap = state.accounts.associateBy { it.id }
-            val categoriesMap = state.categories.associateBy { it.id }
-            val subcategoriesMap = state.subcategories.associateBy { it.id }
-            val success = app.dapter.finance.domain.export.CsvExporter.exportAndShare(
-                context = context,
-                transactions = state.transactions,
-                accounts = accountsMap,
-                categories = categoriesMap,
-                subcategories = subcategoriesMap
-            )
+            val success = withContext(Dispatchers.IO) {
+                val accountsMap = state.accounts.associateBy { it.id }
+                val categoriesMap = state.categories.associateBy { it.id }
+                val subcategoriesMap = state.subcategories.associateBy { it.id }
+                app.dapter.finance.domain.export.CsvExporter.exportAndShare(
+                    context = context,
+                    transactions = state.transactions,
+                    accounts = accountsMap,
+                    categories = categoriesMap,
+                    subcategories = subcategoriesMap
+                )
+            }
             _uiState.update {
                 it.copy(
                     isExportingCsv = false,
@@ -1874,6 +1907,20 @@ class MainViewModel(
         val totalCandidates: Int
     )
 
+    suspend fun suggestAiCategoryForTransaction(
+        tx: Transaction
+    ): app.dapter.finance.core.ai.categorization.AiCategorySuggestion? {
+        val categorizer = aiCategorizer ?: app.dapter.finance.core.ai.categorization.AiMerchantCategorizer()
+        val s = _uiState.value
+        return categorizer.suggestCategory(
+            transaction = tx,
+            categories = s.categories,
+            subcategories = s.subcategories,
+            userHistory = s.transactions,
+            allowLlmFallback = true,
+        )
+    }
+
     fun autoRecategorizeUnassignedTransactions() {
         viewModelScope.launch {
             _uiState.update { it.copy(isRecategorizing = true, showRecategorizeConfirmDialog = false) }
@@ -1901,7 +1948,11 @@ class MainViewModel(
 
                     var catCount = 0
                     var subCount = 0
+                    var learnedAiRulesCount = 0
                     val updateList = mutableListOf<Triple<Long, Long, Long?>>()
+                    val categorizer = aiCategorizer ?: app.dapter.finance.core.ai.categorization.AiMerchantCategorizer()
+                    val aiMemoByMerchant = mutableMapOf<String, app.dapter.finance.core.ai.categorization.AiCategorySuggestion?>()
+                    val learnedMerchants = mutableSetOf<String>()
 
                     for (tx in candidates) {
                         val rawText = tx.rawNotificationText?.takeIf { it.isNotBlank() }
@@ -1937,6 +1988,46 @@ class MainViewModel(
                             } else if (classRes.categoryId != null && classRes.categoryId !in otherCatIds) {
                                 newCatId = classRes.categoryId!!
                                 newSubId = classRes.subcategoryId
+                            }
+
+                            // AI + extended POS fallback when static dictionary couldn't classify the merchant
+                            if (newCatId in otherCatIds && tx.merchant.trim().length >= 2) {
+                                val normKey = app.dapter.finance.domain.usecase.LearnCategoryUseCase.normalizeMerchant(tx.merchant)
+                                val aiSuggestion = if (aiMemoByMerchant.containsKey(normKey)) {
+                                    aiMemoByMerchant[normKey]
+                                } else {
+                                    val computed = categorizer.suggestCategory(
+                                        transaction = tx,
+                                        categories = currentCats,
+                                        subcategories = currentSubs,
+                                        userHistory = validHistory,
+                                        allowLlmFallback = aiMemoByMerchant.size < 12,
+                                    )
+                                    aiMemoByMerchant[normKey] = computed
+                                    computed
+                                }
+                                if (aiSuggestion != null && aiSuggestion.suggestedCategory.id !in otherCatIds) {
+                                    newCatId = aiSuggestion.suggestedCategory.id
+                                    newSubId = aiSuggestion.suggestedSubcategory?.id ?: newSubId
+                                    // Auto-learn persistent P2P merchant rule so future txs resolve instantly without AI
+                                    if (aiSuggestion.canLearnRule && normKey !in learnedMerchants) {
+                                        learnedMerchants += normKey
+                                        val existing = repository.findP2PRuleForContact(tx.merchant.trim())
+                                        if (existing == null) {
+                                            repository.insertP2PRule(
+                                                app.dapter.finance.domain.model.P2PRule(
+                                                    contactPattern = tx.merchant.trim(),
+                                                    categoryId = newCatId,
+                                                    subcategoryId = newSubId,
+                                                    merchantOverride = tx.merchant.trim(),
+                                                    matchCount = 1,
+                                                    lastUsedTimestamp = System.currentTimeMillis(),
+                                                )
+                                            )
+                                            learnedAiRulesCount++
+                                        }
+                                    }
+                                }
                             }
                         } else if (tx.subcategoryId == null) {
                             val resolvedParentCatId = if (classRes.subcategoryId != null) {
@@ -2937,6 +3028,26 @@ class MainViewModel(
 
     fun setShowNavLabels(enabled: Boolean) {
         userProfileManager.setShowNavLabels(enabled)
+    }
+
+    fun setAiMascot(mascot: String) {
+        userProfileManager.setAiMascot(mascot)
+    }
+
+    fun setAiEngineMode(mode: String) {
+        userProfileManager.setAiEngineMode(mode)
+    }
+
+    fun setAiEnableThinking(enabled: Boolean) {
+        userProfileManager.setAiEnableThinking(enabled)
+    }
+
+    fun setGoogleHydrogenApiKey(apiKey: String) {
+        userProfileManager.setGoogleHydrogenApiKey(apiKey)
+    }
+
+    fun setDeveloperMcpEnabled(enabled: Boolean) {
+        userProfileManager.setDeveloperMcpEnabled(enabled)
     }
 
     fun selectAnalyticsMonth(monthKey: String?) {

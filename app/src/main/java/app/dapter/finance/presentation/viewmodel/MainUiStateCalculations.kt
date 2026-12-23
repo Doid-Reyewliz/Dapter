@@ -177,56 +177,85 @@ object MainUiStateCalculations {
     }
 
     fun computeCashFlowDays(transactions: List<Transaction>, rates: Map<String, Double>): List<CashFlowDay> {
-        val days = mutableListOf<CashFlowDay>()
-        val dateFormat = SimpleDateFormat("dd.MM", Locale.getDefault())
-        for (i in 27 downTo 0) {
+        val dateFormat = SimpleDateFormat("dd.MM", Locale.US)
+        val dayStarts = LongArray(28)
+        val dateStrings = Array(28) { "" }
+        val dayOfMonths = IntArray(28)
+        for (idx in 0 until 28) {
+            val daysAgo = 27 - idx
             val targetCal = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_YEAR, -i)
+                add(Calendar.DAY_OF_YEAR, -daysAgo)
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }
-            val startMs = targetCal.timeInMillis
-            val endMs = startMs + 86400000L
-            val dayTxs = transactions.filter { it.timestamp in startMs until endMs }
-            val inc = dayTxs.filter { it.type == TransactionType.INCOME }.sumOf { txAmountInKzt(it, rates) }
-            val exp = dayTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { txAmountInKzt(it, rates) }
-            days.add(
-                CashFlowDay(
-                    dateString = dateFormat.format(targetCal.time),
-                    dayOfMonth = targetCal.get(Calendar.DAY_OF_MONTH),
-                    income = inc,
-                    expense = exp,
-                    netFlow = inc - exp
-                )
+            dayStarts[idx] = targetCal.timeInMillis
+            dateStrings[idx] = dateFormat.format(targetCal.time)
+            dayOfMonths[idx] = targetCal.get(Calendar.DAY_OF_MONTH)
+        }
+        val windowStart = dayStarts[0]
+        val windowEnd = dayStarts[27] + 86_400_000L
+        val incomes = DoubleArray(28)
+        val expenses = DoubleArray(28)
+
+        // Single-pass O(N) bucketing across the 28-day window
+        for (tx in transactions) {
+            val ts = tx.timestamp
+            if (ts < windowStart || ts >= windowEnd) continue
+            var bucket = ((ts - windowStart) / 86_400_000L).toInt().coerceIn(0, 27)
+            // Adjust for any DST transition boundary
+            while (bucket > 0 && ts < dayStarts[bucket]) bucket--
+            while (bucket < 27 && ts >= dayStarts[bucket + 1]) bucket++
+            val kzt = txAmountInKzt(tx, rates)
+            when (tx.type) {
+                TransactionType.INCOME -> incomes[bucket] += kzt
+                TransactionType.EXPENSE -> expenses[bucket] += kzt
+                TransactionType.TRANSFER -> Unit
+            }
+        }
+
+        return List(28) { idx ->
+            CashFlowDay(
+                dateString = dateStrings[idx],
+                dayOfMonth = dayOfMonths[idx],
+                income = incomes[idx],
+                expense = expenses[idx],
+                netFlow = incomes[idx] - expenses[idx]
             )
         }
-        return days
     }
 
     fun computeSixMonthComparison(
         transactions: List<Transaction>,
         categories: List<Category>,
-        rates: Map<String, Double>
+        rates: Map<String, Double>,
+        locale: Locale = Locale.getDefault()
     ): List<MonthlyComparisonData> {
-        val list = mutableListOf<MonthlyComparisonData>()
-        val cal = Calendar.getInstance()
-        val currentMonth = cal.get(Calendar.MONTH)
-        val currentYear = cal.get(Calendar.YEAR)
-        val monthFormat = SimpleDateFormat("MMM", Locale.getDefault())
-        val keyFormat = SimpleDateFormat("yyyy-MM", Locale.getDefault())
+        val nowCal = Calendar.getInstance()
+        val currentMonth = nowCal.get(Calendar.MONTH)
+        val currentYear = nowCal.get(Calendar.YEAR)
+        val monthFormat = SimpleDateFormat("MMM", locale)
+        val keyFormat = SimpleDateFormat("yyyy-MM", Locale.US)
 
-        for (i in 5 downTo 0) {
+        val monthStarts = LongArray(6)
+        val monthEnds = LongArray(6)
+        val monthKeys = Array(6) { "" }
+        val monthLabels = Array(6) { "" }
+        val years = IntArray(6)
+        val isCurrentFlags = BooleanArray(6)
+
+        for (idx in 0 until 6) {
+            val monthsAgo = 5 - idx
             val targetCal = Calendar.getInstance().apply {
-                add(Calendar.MONTH, -i)
+                add(Calendar.MONTH, -monthsAgo)
                 set(Calendar.DAY_OF_MONTH, 1)
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }
-            val startMs = targetCal.timeInMillis
+            monthStarts[idx] = targetCal.timeInMillis
             val maxDay = targetCal.getActualMaximum(Calendar.DAY_OF_MONTH)
             val endCal = (targetCal.clone() as Calendar).apply {
                 set(Calendar.DAY_OF_MONTH, maxDay)
@@ -235,32 +264,60 @@ object MainUiStateCalculations {
                 set(Calendar.SECOND, 59)
                 set(Calendar.MILLISECOND, 999)
             }
-            val endMs = endCal.timeInMillis
-            val isCurrent = (targetCal.get(Calendar.MONTH) == currentMonth && targetCal.get(Calendar.YEAR) == currentYear)
-            val monthTxs = transactions.filter { it.timestamp in startMs..endMs }
-            val exp = monthTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { txAmountInKzt(it, rates) }
-            val inc = monthTxs.filter { it.type == TransactionType.INCOME }.sumOf { txAmountInKzt(it, rates) }
+            monthEnds[idx] = endCal.timeInMillis
+            monthKeys[idx] = keyFormat.format(targetCal.time)
+            monthLabels[idx] = monthFormat.format(targetCal.time)
+            years[idx] = targetCal.get(Calendar.YEAR)
+            isCurrentFlags[idx] = (targetCal.get(Calendar.MONTH) == currentMonth && targetCal.get(Calendar.YEAR) == currentYear)
+        }
 
-            val topCategory = monthTxs.filter { it.type == TransactionType.EXPENSE }
-                .groupBy { it.categoryId }
-                .maxByOrNull { it.value.sumOf { tx -> txAmountInKzt(tx, rates) } }
-                ?.let { entry -> categories.firstOrNull { it.id == entry.key }?.name }
+        val windowStart = monthStarts[0]
+        val windowEnd = monthEnds[5]
+        val expenses = DoubleArray(6)
+        val incomes = DoubleArray(6)
+        val counts = IntArray(6)
+        val categoryTotalsByMonth = Array(6) { HashMap<Long, Double>() }
+        val categoryNameById = categories.associate { it.id to it.name }
 
-            list.add(
-                MonthlyComparisonData(
-                    monthKey = keyFormat.format(targetCal.time),
-                    monthLabel = monthFormat.format(targetCal.time),
-                    year = targetCal.get(Calendar.YEAR),
-                    expense = exp,
-                    income = inc,
-                    netFlow = inc - exp,
-                    isCurrentMonth = isCurrent,
-                    topCategoryName = topCategory,
-                    transactionCount = monthTxs.size
-                )
+        // Single-pass O(N) bucketing across the 6-month window
+        for (tx in transactions) {
+            val ts = tx.timestamp
+            if (ts < windowStart || ts > windowEnd) continue
+            var bucket = -1
+            for (i in 5 downTo 0) {
+                if (ts in monthStarts[i]..monthEnds[i]) {
+                    bucket = i
+                    break
+                }
+            }
+            if (bucket < 0) continue
+            counts[bucket]++
+            val kzt = txAmountInKzt(tx, rates)
+            when (tx.type) {
+                TransactionType.EXPENSE -> {
+                    expenses[bucket] += kzt
+                    categoryTotalsByMonth[bucket][tx.categoryId] =
+                        (categoryTotalsByMonth[bucket][tx.categoryId] ?: 0.0) + kzt
+                }
+                TransactionType.INCOME -> incomes[bucket] += kzt
+                TransactionType.TRANSFER -> Unit
+            }
+        }
+
+        return List(6) { idx ->
+            val topCatId = categoryTotalsByMonth[idx].maxByOrNull { it.value }?.key
+            MonthlyComparisonData(
+                monthKey = monthKeys[idx],
+                monthLabel = monthLabels[idx],
+                year = years[idx],
+                expense = expenses[idx],
+                income = incomes[idx],
+                netFlow = incomes[idx] - expenses[idx],
+                isCurrentMonth = isCurrentFlags[idx],
+                topCategoryName = topCatId?.let { categoryNameById[it] },
+                transactionCount = counts[idx]
             )
         }
-        return list
     }
 
     fun computeCategorySpendingMap(monthlyTransactions: List<Transaction>, rates: Map<String, Double>): Map<Long, Double> =

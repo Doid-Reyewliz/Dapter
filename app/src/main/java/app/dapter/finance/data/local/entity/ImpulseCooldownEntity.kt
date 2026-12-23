@@ -1,11 +1,15 @@
 package app.dapter.finance.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import app.dapter.finance.domain.model.ImpulseCooldown
 import app.dapter.finance.domain.model.ImpulseCooldownStatus
 
-@Entity(tableName = "impulse_cooldowns")
+@Entity(
+    tableName = "impulse_cooldowns",
+    indices = [Index(value = ["status"])]
+)
 data class ImpulseCooldownEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,

@@ -71,7 +71,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.snapshotFlow
+import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.AppStrings
 import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.presentation.dialogs.CustomDateRangeDialog
@@ -87,6 +89,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.domain.model.Transaction
+import app.dapter.finance.presentation.components.AiMascotType
 import app.dapter.finance.presentation.components.ExpressiveBottomNav
 import app.dapter.finance.presentation.components.M3ExpressiveLoadingOverlay
 import app.dapter.finance.ui.theme.ActionFabShape
@@ -110,6 +113,8 @@ import app.dapter.finance.presentation.screens.CategoriesScreen
 import app.dapter.finance.presentation.screens.DashboardScreen
 import app.dapter.finance.presentation.screens.SettingsScreen
 import app.dapter.finance.presentation.screens.TransactionsScreen
+import app.dapter.finance.presentation.chat.ChatScreen
+import app.dapter.finance.presentation.chat.ChatViewModel
 import app.dapter.finance.presentation.viewmodel.MainViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import app.dapter.finance.presentation.viewmodel.NavTab
@@ -119,11 +124,20 @@ import app.dapter.finance.ui.theme.DapterTheme
 class MainActivity : FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModel()
+    private val chatViewModel: ChatViewModel by viewModel()
 
     private val authManager by lazy { BiometricAuthManager.getInstance(this) }
+    private var pendingShortcutIntent: android.content.Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!BuildConfig.DEBUG) {
+            window.setFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                android.view.WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
+        chatViewModel.uiStateProvider = { viewModel.uiState.value }
         enableEdgeToEdge()
 
         // Request maximum available display refresh rate (120Hz / high refresh rate)
@@ -155,8 +169,8 @@ class MainActivity : FragmentActivity() {
         handleShortcutIntent(intent)
 
         setContent {
-            val themeConfig by viewModel.themeConfigState.collectAsState()
-            val isLocked by authManager.isLocked.collectAsState()
+            val themeConfig by viewModel.themeConfigState.collectAsStateWithLifecycle()
+            val isLocked by authManager.isLocked.collectAsStateWithLifecycle()
             val isDark = when (themeConfig.themeMode) {
                 "DARK" -> true
                 "LIGHT" -> false
@@ -178,19 +192,39 @@ class MainActivity : FragmentActivity() {
                 headerConfig = themeConfig.headerConfig
             ) {
                 val shakePrivacyHidden by rememberShakePrivacyToggleState(persistState = true)
+                LaunchedEffect(isLocked, shakePrivacyHidden, authManager.isSecurityEnabled) {
+                    val requireSecureWindow = !BuildConfig.DEBUG || isLocked || shakePrivacyHidden || authManager.isSecurityEnabled
+                    if (requireSecureWindow) {
+                        window.setFlags(
+                            android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                            android.view.WindowManager.LayoutParams.FLAG_SECURE
+                        )
+                    } else {
+                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+                LaunchedEffect(isLocked) {
+                    if (!isLocked && pendingShortcutIntent != null) {
+                        val deferred = pendingShortcutIntent
+                        pendingShortcutIntent = null
+                        handleShortcutIntent(deferred)
+                    }
+                }
                 Box(modifier = Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         LocalAppStrings provides appStrings,
                         LocalPrivacyModeEnabled provides shakePrivacyHidden
                     ) {
-                        MainAppContent(viewModel = viewModel)
-                    }
-
-                    if (isLocked) {
-                        LockScreenOverlay(
-                            authManager = authManager,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (isLocked) {
+                            // Unmount MainAppContent and all Dialog/BottomSheet hosts while locked
+                            // so no Android dialog window can render above LockScreenOverlay.
+                            LockScreenOverlay(
+                                authManager = authManager,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            MainAppContent(viewModel = viewModel, chatViewModel = chatViewModel)
+                        }
                     }
                 }
             }
@@ -199,6 +233,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleShortcutIntent(intent)
     }
 
@@ -210,6 +245,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         authManager.onAppBackgrounded()
+        app.dapter.finance.presentation.widget.DapyMascotGlanceWidget.updateAllWidgets(applicationContext)
     }
 
     override fun onUserInteraction() {
@@ -218,20 +254,33 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleShortcutIntent(intent: android.content.Intent?) {
-        if (intent?.getBooleanExtra("EXTRA_ACTION_RAPID_EXPENSE", false) == true) {
+        if (intent == null) return
+        if (authManager.isSecurityEnabled && authManager.isLocked.value) {
+            pendingShortcutIntent = android.content.Intent(intent)
+            return
+        }
+        if (intent.getBooleanExtra("EXTRA_ACTION_RAPID_EXPENSE", false)) {
+            intent.removeExtra("EXTRA_ACTION_RAPID_EXPENSE")
             viewModel.selectTab(NavTab.ADD_TRANSACTION)
             return
         }
-        when (intent?.getStringExtra("shortcut_action")) {
+        when (intent.getStringExtra("shortcut_action")) {
             "quick_expense" -> {
+                intent.removeExtra("shortcut_action")
                 viewModel.selectTab(NavTab.ADD_TRANSACTION)
             }
             "analytics" -> {
+                intent.removeExtra("shortcut_action")
                 viewModel.selectTab(NavTab.ANALYTICS)
             }
+            "ai_chat" -> {
+                intent.removeExtra("shortcut_action")
+                viewModel.selectTab(NavTab.AI_CHAT)
+            }
         }
-        val navTabExtra = intent?.getStringExtra("NAVIGATE_TAB")
+        val navTabExtra = intent.getStringExtra("NAVIGATE_TAB")
         if (!navTabExtra.isNullOrBlank()) {
+            intent.removeExtra("NAVIGATE_TAB")
             try {
                 viewModel.selectTab(NavTab.valueOf(navTabExtra.uppercase()))
             } catch (_: Exception) {}
@@ -247,13 +296,15 @@ private val SECONDARY_FULL_SCREEN_TABS = setOf(
     NavTab.DEBTS,
     NavTab.RECEIPT_SCANNER,
     NavTab.ADD_TRANSACTION,
-    NavTab.MONTHLY_RECAP
+    NavTab.MONTHLY_RECAP,
+    NavTab.AI_CHAT
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MainAppContent(
-    viewModel: MainViewModel
+    viewModel: MainViewModel,
+    chatViewModel: ChatViewModel = remember { ChatViewModel() }
 ) {
     val chrome by viewModel.appChromeState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -354,6 +405,7 @@ fun MainAppContent(
             }
         }
     }
+    val onOpenAiChat = remember(viewModel) { viewModel::openAiChat }
     val onDismissFilterFabMenu = remember(viewModel) { { viewModel.toggleFilterFabMenu(false) } }
 
     BackHandler(enabled = chrome.showFilterFabMenu && activeTab == NavTab.TRANSACTIONS) {
@@ -393,6 +445,21 @@ fun MainAppContent(
         hasRenderedFirstFrame = true
     }
 
+    val aiChatVisible = !chrome.hasSelectedDetailTransaction &&
+        !isFullScreenSecondary &&
+        !(activeTab == NavTab.TRANSACTIONS && chrome.showFilterFabMenu)
+    val aiChatHeaderAction = remember(activeTab, aiChatVisible, chrome.aiMascot, onOpenAiChat) {
+        app.dapter.finance.presentation.components.AiChatHeaderAction(
+            activeTab = activeTab,
+            visible = aiChatVisible,
+            mascotType = AiMascotType.fromKey(chrome.aiMascot),
+            onOpenAiChat = onOpenAiChat
+        )
+    }
+
+    CompositionLocalProvider(
+        app.dapter.finance.presentation.components.LocalAiChatHeaderAction provides aiChatHeaderAction
+    ) {
     Scaffold(
                 snackbarHost = {
                     val snackbarBottomPadding = if (!chrome.hasSelectedDetailTransaction && !isFullScreenSecondary) {
@@ -479,6 +546,7 @@ fun MainAppContent(
                         isFullScreenSecondary = isFullScreenSecondary,
                         isDark = isDark,
                         viewModel = viewModel,
+                        chatViewModel = chatViewModel,
                         snackbarHostState = snackbarHostState,
                         coroutineScope = coroutineScope,
                         predictiveBackProgressProvider = { predictiveBackProgress },
@@ -493,18 +561,6 @@ fun MainAppContent(
                                 .pointerInput(Unit) {
                                     detectTapGestures { onDismissFilterFabMenu() }
                                 }
-                        )
-                    }
-
-                    // Subtle non-interactive bottom gradient scrim behind all bottom chrome
-                    if (!chrome.hasSelectedDetailTransaction && !isFullScreenSecondary) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(bottomScrimBrush)
-                                .navigationBarsPadding()
-                                .height(96.dp)
                         )
                     }
 
@@ -554,19 +610,44 @@ fun MainAppContent(
 
                     // Material 3 Expressive Loading Overlay for Statement Parsing & Importing
                     M3ExpressiveLoadingOverlay(
-                        title = if (chrome.isImportingStatement) "Импорт транзакций..." else "Анализ банковской выписки...",
-                        subtitle = if (chrome.isImportingStatement) "Дедупликация и запись в базу данных" else "Чтение структуры документа и классификация",
+                        title = if (chrome.isImportingStatement) {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Операцияларды импорттау..."
+                                AppLanguage.RUSSIAN -> "Импорт транзакций..."
+                                AppLanguage.ENGLISH -> "Importing transactions..."
+                            }
+                        } else {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Банк үзіндісін талдау..."
+                                AppLanguage.RUSSIAN -> "Анализ банковской выписки..."
+                                AppLanguage.ENGLISH -> "Analyzing bank statement..."
+                            }
+                        },
+                        subtitle = if (chrome.isImportingStatement) {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Қайталануларды тексеру және сақтау"
+                                AppLanguage.RUSSIAN -> "Проверка дубликатов и сохранение"
+                                AppLanguage.ENGLISH -> "Deduplicating and saving records"
+                            }
+                        } else {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Құжат құрылымын оқу және жіктеу"
+                                AppLanguage.RUSSIAN -> "Чтение документа и классификация"
+                                AppLanguage.ENGLISH -> "Reading document and classifying"
+                            }
+                        },
                         visible = chrome.isParsingStatement || chrome.isImportingStatement
                     )
                 }
             }
+    }
 
     MainDialogsHost(viewModel = viewModel)
 }
 
 @Composable
 private fun DashboardTabHost(viewModel: MainViewModel) {
-    val state by viewModel.dashboardTabState.collectAsState()
+    val state by viewModel.dashboardTabState.collectAsStateWithLifecycle()
     DashboardScreen(
         state = state,
         onAccountSelect = viewModel::selectAccount,
@@ -591,7 +672,7 @@ private fun DashboardTabHost(viewModel: MainViewModel) {
 
 @Composable
 private fun TransactionsTabHost(viewModel: MainViewModel) {
-    val state by viewModel.transactionsTabState.collectAsState()
+    val state by viewModel.transactionsTabState.collectAsStateWithLifecycle()
     val onGroupTransactions = remember(viewModel) {
         { parentId: Long, childIds: List<Long> -> viewModel.groupTransactions(parentId, childIds) }
     }
@@ -631,6 +712,8 @@ private fun TransactionsTabHost(viewModel: MainViewModel) {
         onOnlyThisOneCategoryMove = viewModel::onlyThisOneCategoryMove,
         onUndoLearnedCategoryMove = viewModel::undoLearnedCategoryMove,
         onDismissLearnedCategoryMove = viewModel::dismissLearnedCategoryMove,
+        onConfirmInternalTransfer = viewModel::confirmInternalTransfer,
+        onDismissInternalTransfer = viewModel::dismissInternalTransfer,
         onProfileAvatarClick = viewModel::openSettings
     )
 }
@@ -640,7 +723,7 @@ private fun AnalyticsTabHost(
     viewModel: MainViewModel,
     isDark: Boolean
 ) {
-    val state by viewModel.analyticsTabState.collectAsState()
+    val state by viewModel.analyticsTabState.collectAsStateWithLifecycle()
     val latestIsDark by rememberUpdatedState(isDark)
     val onToggleDarkMode = remember(viewModel) {
         { viewModel.toggleDarkMode(latestIsDark) }
@@ -739,6 +822,7 @@ private fun SecondaryScreensOverlay(
     isFullScreenSecondary: Boolean,
     isDark: Boolean,
     viewModel: MainViewModel,
+    chatViewModel: ChatViewModel,
     snackbarHostState: SnackbarHostState,
     coroutineScope: kotlinx.coroutines.CoroutineScope,
     predictiveBackProgressProvider: () -> Float,
@@ -827,7 +911,12 @@ private fun SecondaryScreensOverlay(
                         onUpdateSmartRoundUpSettings = { e, s, g -> viewModel.updateSmartRoundUpSettings(e, s, g) },
                         onTransferRoundUpToGoal = { g, s -> viewModel.transferRoundUpToGoal(g, s) },
                         onAutoRecategorize = { viewModel.autoRecategorizeUnassignedTransactions() },
-                        onToggleNavLabels = { viewModel.setShowNavLabels(it) }
+                        onToggleNavLabels = { viewModel.setShowNavLabels(it) },
+                        onSetAiMascot = { viewModel.setAiMascot(it) },
+                        onSetAiEngineMode = { viewModel.setAiEngineMode(it) },
+                        onSetAiEnableThinking = { viewModel.setAiEnableThinking(it) },
+                        onSetGoogleHydrogenApiKey = { viewModel.setGoogleHydrogenApiKey(it) },
+                        onSetDeveloperMcpEnabled = { viewModel.setDeveloperMcpEnabled(it) }
                     )
 
                     NavTab.BANKS -> BankIntegrationScreen(
@@ -977,6 +1066,22 @@ private fun SecondaryScreensOverlay(
                                 )
                             }
                         }
+                    )
+
+                    NavTab.AI_CHAT -> ChatScreen(
+                        viewModel = chatViewModel,
+                        onBack = { viewModel.selectTab(previousTab) },
+                        mascotType = AiMascotType.fromKey(state.userProfile.aiMascot),
+                        userName = state.userProfile.name,
+                        aiEngineMode = state.userProfile.aiEngineMode,
+                        hasHydrogenApiKey = state.userProfile.googleHydrogenApiKey.isNotBlank(),
+                        onOpenSettings = { viewModel.selectTab(NavTab.SETTINGS) },
+                        onOpenTransactions = { queryHint ->
+                            if (!queryHint.isNullOrBlank()) {
+                                viewModel.setSearchQuery(queryHint)
+                            }
+                            viewModel.selectTab(NavTab.TRANSACTIONS)
+                        },
                     )
 
                     else -> Unit
@@ -1188,7 +1293,8 @@ private fun MainDialogsHost(viewModel: MainViewModel) {
             onConfirmCategory = { tx -> viewModel.triageConfirmCategory(tx) },
             onChangeCategory = { tx, cat -> viewModel.triageChangeCategory(tx, cat) },
             onExcludeTransaction = { tx -> viewModel.triageExcludeTransaction(tx) },
-            onDismiss = { viewModel.setInboxZeroSwipeVisible(false) }
+            onDismiss = { viewModel.setInboxZeroSwipeVisible(false) },
+            onSuggestAiCategory = { tx -> viewModel.suggestAiCategoryForTransaction(tx) },
         )
     }
 

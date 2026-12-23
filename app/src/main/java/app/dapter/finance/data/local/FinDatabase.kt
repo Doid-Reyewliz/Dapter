@@ -8,6 +8,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.dapter.finance.data.local.dao.AccountDao
 import app.dapter.finance.data.local.dao.BudgetDao
 import app.dapter.finance.data.local.dao.CategoryDao
+import app.dapter.finance.data.local.dao.ChatMessageDao
 import app.dapter.finance.data.local.dao.CustomParserRuleDao
 import app.dapter.finance.data.local.dao.DebtDao
 import app.dapter.finance.data.local.dao.GoalDao
@@ -20,6 +21,7 @@ import app.dapter.finance.data.local.dao.UserSettingsDao
 import app.dapter.finance.data.local.entity.AccountEntity
 import app.dapter.finance.data.local.entity.BudgetEntity
 import app.dapter.finance.data.local.entity.CategoryEntity
+import app.dapter.finance.data.local.entity.ChatMessageEntity
 import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.data.local.entity.DebtEntity
 import app.dapter.finance.data.local.entity.GoalEntity
@@ -50,9 +52,10 @@ import app.dapter.finance.data.notification.BankNotificationExtractor
         P2PRuleEntity::class,
         ImpulseCooldownEntity::class,
         DebtEntity::class,
-        CustomParserRuleEntity::class
+        CustomParserRuleEntity::class,
+        ChatMessageEntity::class
     ],
-    version = 9,
+    version = 11,
     exportSchema = true
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -68,6 +71,7 @@ abstract class FinDatabase : RoomDatabase() {
     abstract fun impulseCooldownDao(): ImpulseCooldownDao
     abstract fun debtDao(): DebtDao
     abstract fun customParserRuleDao(): CustomParserRuleDao
+    abstract fun chatMessageDao(): ChatMessageDao
 
     companion object {
         @Volatile
@@ -211,10 +215,47 @@ abstract class FinDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `chat_messages` (
+                        `id` TEXT NOT NULL,
+                        `author` TEXT NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `timestampMillis` INTEGER NOT NULL,
+                        `isConfirmation` INTEGER NOT NULL,
+                        `backendMode` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+            }
+        }
+
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_timestamp` ON `transactions` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_accountId` ON `transactions` (`accountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_categoryId` ON `transactions` (`categoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_subcategoryId` ON `transactions` (`subcategoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_splitParentId` ON `transactions` (`splitParentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_budgets_monthKey` ON `budgets` (`monthKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_budgets_categoryId` ON `budgets` (`categoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recurring_rules_isAutoRecord_nextDueDate` ON `recurring_rules` (`isAutoRecord`, `nextDueDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recurring_rules_accountId` ON `recurring_rules` (`accountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_impulse_cooldowns_status` ON `impulse_cooldowns` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_parser_rules_isEnabled_priority` ON `custom_parser_rules` (`isEnabled`, `priority`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_messages_timestampMillis` ON `chat_messages` (`timestampMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_p2p_rules_contactPattern` ON `p2p_rules` (`contactPattern`)")
+            }
+        }
+
         fun getCurrentInstance(): FinDatabase? = INSTANCE
 
         fun getInstance(context: Context): FinDatabase {
-            return INSTANCE ?: getDatabase(context, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO))
+            return INSTANCE ?: getDatabase(
+                context,
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+            )
         }
 
         suspend fun restoreDefaultData() {
@@ -228,7 +269,14 @@ abstract class FinDatabase : RoomDatabase() {
                     FinDatabase::class.java,
                     "finoffline.db"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
+                    )
                     .build()
                 INSTANCE = instance
                 scope.launch(Dispatchers.IO) {
@@ -236,6 +284,74 @@ abstract class FinDatabase : RoomDatabase() {
                 }
                 instance
             }
+        }
+
+        data class StorageMaintenanceResult(
+            val prunedRawTexts: Int,
+            val truncatedRawTexts: Int,
+            val vacuumed: Boolean
+        )
+
+        /**
+         * Prunes stale verbose `rawNotificationText` fields (> 60 days or already verified from a
+         * bank statement), enables SQLite incremental auto-vacuum if not yet configured, reclaims
+         * unused database pages, and truncates the WAL journal file.
+         */
+        suspend fun runStorageMaintenance(
+            database: FinDatabase,
+            rawTextRetentionDays: Long = 60L,
+            nowMillis: Long = System.currentTimeMillis()
+        ): StorageMaintenanceResult {
+            val cutoffMillis = nowMillis - rawTextRetentionDays * 24L * 60L * 60L * 1000L
+            val txDao = database.transactionDao()
+            val pruned = try {
+                txDao.pruneStaleRawNotificationText(cutoffMillis)
+            } catch (e: Exception) {
+                Log.w("FinDatabase", "Failed to prune stale rawNotificationText: ${e.message}")
+                0
+            }
+            val truncated = try {
+                txDao.truncateOversizedRawNotificationText(256)
+            } catch (e: Exception) {
+                Log.w("FinDatabase", "Failed to truncate oversized rawNotificationText: ${e.message}")
+                0
+            }
+
+            try {
+                val chatDao = database.chatMessageDao()
+                chatDao.pruneOlderThan(nowMillis - 30L * 24L * 60L * 60L * 1000L)
+                chatDao.trimToLimit(100)
+            } catch (_: Exception) {
+            }
+
+            var vacuumed = false
+            try {
+                val sqlDb = database.openHelper.writableDatabase
+                var autoVacuumMode = 0
+                sqlDb.query("PRAGMA auto_vacuum").use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        autoVacuumMode = cursor.getInt(0)
+                    }
+                }
+                if (autoVacuumMode != 2) {
+                    // Enable INCREMENTAL auto-vacuum once (takes effect after VACUUM)
+                    sqlDb.execSQL("PRAGMA auto_vacuum = INCREMENTAL")
+                    sqlDb.execSQL("VACUUM")
+                    vacuumed = true
+                } else {
+                    sqlDb.execSQL("PRAGMA incremental_vacuum")
+                    vacuumed = true
+                }
+                sqlDb.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+            } catch (e: Exception) {
+                Log.w("FinDatabase", "SQLite vacuum/checkpoint warning: ${e.message}")
+            }
+
+            return StorageMaintenanceResult(
+                prunedRawTexts = pruned,
+                truncatedRawTexts = truncated,
+                vacuumed = vacuumed
+            )
         }
 
         private fun defKeywords(name: String): String =
@@ -526,27 +642,40 @@ abstract class FinDatabase : RoomDatabase() {
                     }
                 }
 
-                // 2. Repair cashback transactions that were incorrectly recorded as EXPENSE
+                // 2. Repair explicit cashback credits that were incorrectly recorded as EXPENSE.
+                // Never match generic "бонус" (which appears on legitimate card spends like "Halyk Bonus"
+                // or "Оплата бонусами"), and never flip transactions whose raw text indicates a purchase/spend.
                 val raw = tx.rawNotificationText ?: ""
                 val note = tx.note
-                val isCashback = raw.contains("кешбэк", ignoreCase = true) ||
+                val hasExplicitCashbackKeyword = raw.contains("кешбэк", ignoreCase = true) ||
                         raw.contains("кэшбэк", ignoreCase = true) ||
                         raw.contains("cashback", ignoreCase = true) ||
-                        raw.contains("бонус", ignoreCase = true) ||
                         note.contains("кешбэк", ignoreCase = true) ||
                         note.contains("кэшбэк", ignoreCase = true) ||
                         tx.merchant.contains("кешбэк", ignoreCase = true) ||
                         tx.merchant.contains("кэшбэк", ignoreCase = true)
+                val looksLikeSpend = raw.contains("покупка", ignoreCase = true) ||
+                        raw.contains("оплата", ignoreCase = true) ||
+                        raw.contains("списание", ignoreCase = true) ||
+                        raw.contains("списано", ignoreCase = true) ||
+                        raw.contains("перевод", ignoreCase = true) ||
+                        raw.contains("снятие", ignoreCase = true)
+                val isCashback = hasExplicitCashbackKeyword && !looksLikeSpend
 
                 if (isCashback && tx.type == TransactionType.EXPENSE.name) {
                     updatedType = TransactionType.INCOME.name
                     if (incomeCat != null) {
                         updatedCategoryId = incomeCat.id
                     }
-                    // Refund account balance (+2 * amount, since previously it was deducted instead of added)
-                    accountDao.updateBalance(tx.accountId, 2 * tx.amount)
+                    // Only adjust balance if raw push did not already calibrate account balance
+                    val hasCalibratedBalance = raw.contains("доступно", ignoreCase = true) ||
+                            raw.contains("баланс", ignoreCase = true) ||
+                            raw.contains("остаток", ignoreCase = true)
+                    if (!hasCalibratedBalance) {
+                        accountDao.updateBalance(tx.accountId, 2 * tx.amount)
+                    }
                     modified = true
-                    Log.d("FinDatabase", "Repaired cashback tx id=${tx.id} from EXPENSE to INCOME, refunded balance +${2 * tx.amount}")
+                    Log.d("FinDatabase", "Repaired cashback tx id=${tx.id} from EXPENSE to INCOME (calibrated=$hasCalibratedBalance)")
                 }
 
                 if (modified) {
@@ -741,15 +870,16 @@ abstract class FinDatabase : RoomDatabase() {
             val recurringDao = database.recurringRuleDao()
             val userSettingsDao = database.userSettingsDao()
 
-            subcategoryDao.insertSubcategories(DEFAULT_SUBCATEGORIES)
-
-            // 0. Default User Settings in Room for 100% offline persistence
+            // 0. Default User Settings in Room
             if (userSettingsDao.getUserSettings() == null) {
                 userSettingsDao.insertOrUpdateSettings(UserSettingsEntity())
             }
 
-            // 1. Initial Categories
+            // 1. Initial Categories (must be inserted BEFORE Subcategories due to ForeignKey)
             categoryDao.insertCategories(DEFAULT_CATEGORIES)
+
+            // 1b. Initial Subcategories referencing parent Categories
+            subcategoryDao.insertSubcategories(DEFAULT_SUBCATEGORIES)
 
             // 2. Initial Kazakhstan Bank Accounts
             val accKaspi = AccountEntity(

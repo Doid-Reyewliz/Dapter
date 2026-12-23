@@ -3,6 +3,7 @@ package app.dapter.finance.data.security
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.os.SystemClock
 import android.util.Log
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators
@@ -50,14 +51,66 @@ class BiometricAuthManager(private val context: Context) {
     private val _isLocked = MutableStateFlow(isSecurityEnabled)
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
 
-    private var lastActivityTimestamp: Long = System.currentTimeMillis()
+    private val _failedPinAttempts = MutableStateFlow(prefs.getInt(KEY_FAILED_PIN_ATTEMPTS, 0))
+    val failedPinAttempts: StateFlow<Int> = _failedPinAttempts.asStateFlow()
+
+    private var lastActivityElapsedMs: Long = monotonicNowMs()
+    private var lockoutUntilElapsedMs: Long = computeRestoredLockoutElapsedMs()
+
+    private fun monotonicNowMs(): Long {
+        return try {
+            val elapsed = SystemClock.elapsedRealtime()
+            if (elapsed > 0L) elapsed else System.currentTimeMillis()
+        } catch (_: Throwable) {
+            System.currentTimeMillis()
+        }
+    }
+
+    private fun computeRestoredLockoutElapsedMs(): Long {
+        val persistedWallUntil = prefs.getLong(KEY_LOCKOUT_UNTIL_WALL_MS, 0L)
+        val remaining = persistedWallUntil - System.currentTimeMillis()
+        return if (remaining > 0L) {
+            monotonicNowMs() + remaining.coerceAtMost(MAX_LOCKOUT_DURATION_MS)
+        } else {
+            0L
+        }
+    }
+
+    fun getRemainingLockoutMs(): Long {
+        val remaining = lockoutUntilElapsedMs - monotonicNowMs()
+        return if (remaining > 0L) remaining else 0L
+    }
+
+    fun isLockedOut(): Boolean = getRemainingLockoutMs() > 0L
+
+    private fun recordFailedPinAttempt() {
+        val attempts = (_failedPinAttempts.value + 1).coerceAtMost(100)
+        _failedPinAttempts.value = attempts
+        val editor = prefs.edit().putInt(KEY_FAILED_PIN_ATTEMPTS, attempts)
+        if (attempts >= MAX_FAILED_PIN_ATTEMPTS) {
+            val exponent = (attempts - MAX_FAILED_PIN_ATTEMPTS).coerceAtMost(4)
+            val lockoutMs = (BASE_LOCKOUT_DURATION_MS shl exponent).coerceAtMost(MAX_LOCKOUT_DURATION_MS)
+            lockoutUntilElapsedMs = monotonicNowMs() + lockoutMs
+            editor.putLong(KEY_LOCKOUT_UNTIL_WALL_MS, System.currentTimeMillis() + lockoutMs)
+        }
+        editor.apply()
+    }
+
+    private fun clearPinFailureState() {
+        _failedPinAttempts.value = 0
+        lockoutUntilElapsedMs = 0L
+        prefs.edit()
+            .remove(KEY_FAILED_PIN_ATTEMPTS)
+            .remove(KEY_LOCKOUT_UNTIL_WALL_MS)
+            .apply()
+    }
 
     val isBiometricAvailable: Boolean
         get() {
             return try {
                 val biometricManager = BiometricManager.from(context)
                 biometricManager.canAuthenticate(
-                    Authenticators.BIOMETRIC_STRONG or Authenticators.BIOMETRIC_WEAK
+                    Authenticators.BIOMETRIC_STRONG
                 ) == BiometricManager.BIOMETRIC_SUCCESS
             } catch (e: Throwable) {
                 Log.w(TAG, "Failed to check biometric availability: ${e.message}")
@@ -95,11 +148,20 @@ class BiometricAuthManager(private val context: Context) {
             .apply()
 
         _isLocked.value = false
+        clearPinFailureState()
         recordUserActivity()
         Log.d(TAG, "PIN set successfully, security enabled")
     }
 
-    fun checkPin(pin: String): Boolean {
+    /**
+     * Verifies [pin] against the stored hash (respecting brute-force lockout) without changing
+     * the app's lock state. Useful for re-authentication before sensitive security actions.
+     */
+    fun verifyPinOnly(pin: String): Boolean {
+        if (isLockedOut()) {
+            Log.w(TAG, "PIN verification blocked by active lockout (${getRemainingLockoutMs()}ms remaining)")
+            return false
+        }
         val storedHash = prefs.getString(KEY_PIN_HASH, null) ?: return false
         val storedSaltHex = prefs.getString(KEY_PIN_SALT, null) ?: return false
         val salt = fromHexString(storedSaltHex)
@@ -123,10 +185,19 @@ class BiometricAuthManager(private val context: Context) {
         }
 
         if (matches) {
+            clearPinFailureState()
+        } else {
+            recordFailedPinAttempt()
+            Log.d(TAG, "PIN check failed (attempts=${_failedPinAttempts.value})")
+        }
+        return matches
+    }
+
+    fun checkPin(pin: String): Boolean {
+        val matches = verifyPinOnly(pin)
+        if (matches) {
             unlock()
             Log.d(TAG, "PIN check successful, unlocked")
-        } else {
-            Log.d(TAG, "PIN check failed")
         }
         return matches
     }
@@ -150,6 +221,7 @@ class BiometricAuthManager(private val context: Context) {
         }
 
         _isLocked.value = false
+        clearPinFailureState()
         Log.d(TAG, "PIN cleared and security disabled")
     }
 
@@ -162,17 +234,18 @@ class BiometricAuthManager(private val context: Context) {
 
     fun unlock() {
         _isLocked.value = false
+        clearPinFailureState()
         recordUserActivity()
         Log.d(TAG, "App unlocked")
     }
 
     fun recordUserActivity() {
-        lastActivityTimestamp = System.currentTimeMillis()
+        lastActivityElapsedMs = monotonicNowMs()
     }
 
     fun checkAutoLock(): Boolean {
         if (isSecurityEnabled && !_isLocked.value) {
-            val elapsed = System.currentTimeMillis() - lastActivityTimestamp
+            val elapsed = monotonicNowMs() - lastActivityElapsedMs
             if (elapsed > autoLockTimeoutMs) {
                 lock()
                 return true
@@ -211,7 +284,7 @@ class BiometricAuthManager(private val context: Context) {
         val promptInfoBuilder = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setNegativeButtonText(negativeButtonText)
-            .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG or Authenticators.BIOMETRIC_WEAK)
+            .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG)
 
         subtitle?.let { promptInfoBuilder.setSubtitle(it) }
 
@@ -274,7 +347,12 @@ class BiometricAuthManager(private val context: Context) {
         const val KEY_SECURITY_ENABLED = "security_enabled"
         const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         const val KEY_AUTO_LOCK_TIMEOUT = "auto_lock_timeout_ms"
+        const val KEY_FAILED_PIN_ATTEMPTS = "failed_pin_attempts"
+        const val KEY_LOCKOUT_UNTIL_WALL_MS = "lockout_until_wall_ms"
         const val DEFAULT_AUTO_LOCK_TIMEOUT_MS = 30_000L
+        const val MAX_FAILED_PIN_ATTEMPTS = 5
+        const val BASE_LOCKOUT_DURATION_MS = 30_000L
+        const val MAX_LOCKOUT_DURATION_MS = 300_000L
 
         @Volatile
         private var INSTANCE: BiometricAuthManager? = null
@@ -290,9 +368,13 @@ class BiometricAuthManager(private val context: Context) {
 
         fun hashPin(pin: String, salt: ByteArray): String {
             val spec = PBEKeySpec(pin.toCharArray(), salt, PBKDF2_ITERATIONS, PBKDF2_KEY_LENGTH)
-            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            val hashBytes = factory.generateSecret(spec).encoded
-            return toHexString(hashBytes)
+            return try {
+                val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                val hashBytes = factory.generateSecret(spec).encoded
+                toHexString(hashBytes)
+            } finally {
+                spec.clearPassword()
+            }
         }
 
         fun hashPinSha256(pin: String, salt: ByteArray): String {

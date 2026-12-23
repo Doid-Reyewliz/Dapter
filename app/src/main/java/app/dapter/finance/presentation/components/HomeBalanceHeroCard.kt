@@ -148,10 +148,10 @@ fun HomeBalanceHeroCard(
                             modifier = Modifier.size(13.dp)
                         )
                         val badgeText = when {
-                            savingsRate > 0 -> "+${savingsRate.toInt()}%"
+                            savingsRate > 0 -> "${savingsRate.toInt()}%"
                             savingsRate < 0 -> "${savingsRate.toInt()}%"
-                            isPositiveFlow -> "+0%"
-                            else -> "-0%"
+                            isPositiveFlow -> "0%"
+                            else -> "0%"
                         }
                         Text(
                             text = badgeText,
@@ -351,7 +351,7 @@ fun HomeBalanceHeroCard(
 
                         AnimatedKztAmount(
                             amount = monthlyIncome,
-                            prefix = "+",
+                            prefix = "",
                             style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -423,7 +423,7 @@ fun HomeBalanceHeroCard(
 
                         AnimatedKztAmount(
                             amount = monthlyExpense,
-                            prefix = "-",
+                            prefix = "",
                             style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurface
                         )

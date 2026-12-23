@@ -96,6 +96,11 @@ interface DeletedTransactionHashStore {
     fun getAllHashes(): Set<String>
     fun removeHash(hash: String)
     fun clear()
+    fun pruneExpired(
+        maxAgeMillis: Long = TransactionDeduplicator.DEFAULT_TOMBSTONE_TTL_MS,
+        maxEntries: Int = TransactionDeduplicator.DEFAULT_MAX_TOMBSTONES,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = 0
 }
 
 /**
@@ -128,7 +133,8 @@ class InMemoryDeletedHashStore(
  */
 class SharedPreferencesDeletedHashStore(
     private val prefs: SharedPreferences,
-    private val key: String = TransactionDeduplicator.KEY_DELETED_HASHES
+    private val key: String = TransactionDeduplicator.KEY_DELETED_HASHES,
+    private val timestampsKey: String = TransactionDeduplicator.KEY_DELETED_HASH_TIMESTAMPS
 ) : DeletedTransactionHashStore {
 
     constructor(
@@ -137,7 +143,8 @@ class SharedPreferencesDeletedHashStore(
         key: String = TransactionDeduplicator.KEY_DELETED_HASHES
     ) : this(
         prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
-        key = key
+        key = key,
+        timestampsKey = TransactionDeduplicator.KEY_DELETED_HASH_TIMESTAMPS
     )
 
     private val lock = Any()
@@ -145,8 +152,23 @@ class SharedPreferencesDeletedHashStore(
     override fun addHash(hash: String) {
         synchronized(lock) {
             val current = HashSet(prefs.getStringSet(key, emptySet()) ?: emptySet())
-            if (current.add(hash)) {
-                prefs.edit().putStringSet(key, current).apply()
+            val timestamps = loadTimestampsLocked()
+            val nowSec = System.currentTimeMillis() / 1000L
+            val changed = current.add(hash)
+            timestamps[hash] = nowSec
+
+            // Enforce bounded size so SharedPreferences XML never grows without limit
+            if (current.size > TransactionDeduplicator.DEFAULT_MAX_TOMBSTONES) {
+                val sortedOldest = current.sortedBy { timestamps[it] ?: 0L }
+                val excess = current.size - TransactionDeduplicator.DEFAULT_MAX_TOMBSTONES
+                for (old in sortedOldest.take(excess)) {
+                    current.remove(old)
+                    timestamps.remove(old)
+                }
+            }
+
+            if (changed || timestamps.containsKey(hash)) {
+                saveLocked(current, timestamps)
             }
         }
     }
@@ -162,16 +184,90 @@ class SharedPreferencesDeletedHashStore(
     override fun removeHash(hash: String) {
         synchronized(lock) {
             val current = HashSet(prefs.getStringSet(key, emptySet()) ?: emptySet())
-            if (current.remove(hash)) {
-                prefs.edit().putStringSet(key, current).apply()
+            val timestamps = loadTimestampsLocked()
+            val removedHash = current.remove(hash)
+            val removedTs = timestamps.remove(hash) != null
+            if (removedHash || removedTs) {
+                saveLocked(current, timestamps)
             }
         }
     }
 
     override fun clear() {
         synchronized(lock) {
-            prefs.edit().remove(key).apply()
+            prefs.edit().remove(key).remove(timestampsKey).apply()
         }
+    }
+
+    override fun pruneExpired(maxAgeMillis: Long, maxEntries: Int, nowMillis: Long): Int = synchronized(lock) {
+        val current = HashSet(prefs.getStringSet(key, emptySet()) ?: emptySet())
+        if (current.isEmpty()) return@synchronized 0
+
+        val timestamps = loadTimestampsLocked()
+        val nowSec = nowMillis / 1000L
+        val cutoffSec = (nowMillis - maxAgeMillis.coerceAtLeast(0L)) / 1000L
+        var removedCount = 0
+
+        // Backfill missing timestamps for legacy entries so they expire gracefully on future runs
+        var backfilled = false
+        for (h in current) {
+            if (!timestamps.containsKey(h)) {
+                timestamps[h] = nowSec
+                backfilled = true
+            }
+        }
+
+        val iterator = current.iterator()
+        while (iterator.hasNext()) {
+            val h = iterator.next()
+            val ts = timestamps[h] ?: nowSec
+            if (ts < cutoffSec) {
+                iterator.remove()
+                timestamps.remove(h)
+                removedCount++
+            }
+        }
+
+        val cap = maxEntries.coerceAtLeast(1)
+        if (current.size > cap) {
+            val excess = current.size - cap
+            val oldest = current.sortedBy { timestamps[it] ?: 0L }.take(excess)
+            for (h in oldest) {
+                current.remove(h)
+                timestamps.remove(h)
+                removedCount++
+            }
+        }
+
+        // Remove orphaned timestamp records
+        timestamps.keys.retainAll(current)
+
+        if (removedCount > 0 || backfilled) {
+            saveLocked(current, timestamps)
+        }
+        removedCount
+    }
+
+    private fun loadTimestampsLocked(): MutableMap<String, Long> {
+        val raw = prefs.getString(timestampsKey, null) ?: return mutableMapOf()
+        val map = mutableMapOf<String, Long>()
+        for (entry in raw.split(',')) {
+            val idx = entry.indexOf(':')
+            if (idx > 0 && idx < entry.length - 1) {
+                val h = entry.substring(0, idx)
+                val ts = entry.substring(idx + 1).toLongOrNull()
+                if (ts != null) map[h] = ts
+            }
+        }
+        return map
+    }
+
+    private fun saveLocked(hashes: Set<String>, timestamps: Map<String, Long>) {
+        val encoded = timestamps.entries.joinToString(",") { "${it.key}:${it.value}" }
+        prefs.edit()
+            .putStringSet(key, hashes)
+            .putString(timestampsKey, encoded)
+            .apply()
     }
 }
 
@@ -225,6 +321,12 @@ class TransactionDeduplicator(
     fun getDeletedHashes(): Set<String> = tombstoneStore.getAllHashes()
 
     fun clearDeletedHashes() = tombstoneStore.clear()
+
+    fun pruneExpiredTombstones(
+        maxAgeMillis: Long = DEFAULT_TOMBSTONE_TTL_MS,
+        maxEntries: Int = DEFAULT_MAX_TOMBSTONES,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = tombstoneStore.pruneExpired(maxAgeMillis, maxEntries, nowMillis)
 
     /**
      * Checks [incoming] against [existing]; if it is a duplicate, returns an enriched snapshot
@@ -336,6 +438,9 @@ class TransactionDeduplicator(
         const val AMOUNT_EPSILON: Double = 0.01
         const val PREFS_NAME: String = "dapter_dedup_prefs"
         const val KEY_DELETED_HASHES: String = "deleted_transaction_hashes"
+        const val KEY_DELETED_HASH_TIMESTAMPS: String = "deleted_transaction_hash_timestamps"
+        const val DEFAULT_TOMBSTONE_TTL_MS: Long = 90L * 24L * 60L * 60L * 1000L
+        const val DEFAULT_MAX_TOMBSTONES: Int = 1000
 
         private val GENERIC_MERCHANT_PLACEHOLDERS = setOf(
             "", "платеж", "банковская операция", "покупка", "перевод", "пополнение", "unknown"

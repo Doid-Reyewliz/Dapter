@@ -17,8 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -113,12 +113,15 @@ import app.dapter.finance.domain.heuristics.DetectedSubscription
 import app.dapter.finance.domain.heuristics.SubscriptionCalendarEngine
 import app.dapter.finance.domain.model.Budget
 import app.dapter.finance.domain.model.BudgetPaceCalculator
+import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.ImpulseCooldown
 import app.dapter.finance.domain.model.ImpulseCooldownStatus
 import app.dapter.finance.domain.model.RecurringRule
 import app.dapter.finance.presentation.components.BudgetAnimatedGradientMeshCard
+import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.ExpressiveDialog
+import app.dapter.finance.ui.theme.isDapterDarkTheme
 import app.dapter.finance.presentation.components.M3LinearWavyProgressIndicator
 import app.dapter.finance.presentation.components.MaterialMotionTokens
 import app.dapter.finance.presentation.components.ProfileAvatarButton
@@ -243,7 +246,9 @@ fun BudgetsScreen(
     val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
     val animatorsEnabled = ExpressiveMotionTokens.areSystemAnimatorsEnabled()
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH) }
+    val dateFormat = remember(strings.language) {
+        SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag(strings.language.code))
+    }
     val categoryMap = remember(state.categories) { state.categories.associateBy { it.id } }
 
     var currentSection by remember { mutableStateOf(BudgetSectionTab.GOALS) }
@@ -588,6 +593,10 @@ fun BudgetsScreen(
                                 }
                             }
                         }
+                        app.dapter.finance.presentation.components.AiChatHeaderButton(
+                            tab = app.dapter.finance.presentation.viewmodel.NavTab.BUDGETS,
+                            size = 40.dp
+                        )
                         ProfileAvatarButton(
                             userProfile = state.userProfile,
                             onClick = onProfileAvatarClick,
@@ -1237,9 +1246,9 @@ fun BudgetsScreen(
                     items = state.recurringRules,
                     key = { _, rule -> "recurring_${rule.id}" },
                     contentType = { _, _ -> "recurring_card" }
-                ) { index, rule ->
-                    val isMintStyle = index % 2 == 1
-                    val deadlineStr = remember(rule.nextDueDate) {
+                ) { _, rule ->
+                    val ruleCategory = categoryMap[rule.categoryId]
+                    val deadlineStr = remember(rule.nextDueDate, dateFormat) {
                         dateFormat.format(Date(rule.nextDueDate))
                     }
                     val onExecuteRule = remember(rule, onExecuteRecurring, tactile) {
@@ -1264,8 +1273,8 @@ fun BudgetsScreen(
                     ) {
                         RecurringRuleCard(
                             rule = rule,
+                            category = ruleCategory,
                             deadlineFormatted = deadlineStr,
-                            isMintStyle = isMintStyle,
                             onExecute = onExecuteRule,
                             onDelete = onDeleteRule
                         )
@@ -1775,7 +1784,7 @@ internal fun BudgetCategorySubCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(10.dp)
@@ -1802,10 +1811,13 @@ internal fun BudgetCategorySubCard(
                 }
                 Box(
                     modifier = Modifier
-                        .offset {
-                            val totalPx = (maxWidth.toPx() - 2.dp.toPx()).coerceAtLeast(0f)
-                            val rawPx = maxWidth.toPx() * pace.todayFraction - 1.dp.toPx()
-                            IntOffset(x = rawPx.coerceIn(0f, totalPx).roundToInt(), y = 0)
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints.copy(minWidth = 0))
+                            val totalPx = (constraints.maxWidth - placeable.width).coerceAtLeast(0)
+                            val rawPx = (constraints.maxWidth * pace.todayFraction - placeable.width / 2f).roundToInt()
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeRelative(x = rawPx.coerceIn(0, totalPx), y = 0)
+                            }
                         }
                         .width(2.dp)
                         .fillMaxHeight()
@@ -1978,7 +1990,7 @@ private fun ExpandedBudgetDetailCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(12.dp)
@@ -2005,10 +2017,13 @@ private fun ExpandedBudgetDetailCard(
                 }
                 Box(
                     modifier = Modifier
-                        .offset {
-                            val totalPx = (maxWidth.toPx() - 2.dp.toPx()).coerceAtLeast(0f)
-                            val rawPx = maxWidth.toPx() * pace.todayFraction - 1.dp.toPx()
-                            IntOffset(x = rawPx.coerceIn(0f, totalPx).roundToInt(), y = 0)
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints.copy(minWidth = 0))
+                            val totalPx = (constraints.maxWidth - placeable.width).coerceAtLeast(0)
+                            val rawPx = (constraints.maxWidth * pace.todayFraction - placeable.width / 2f).roundToInt()
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeRelative(x = rawPx.coerceIn(0, totalPx), y = 0)
+                            }
                         }
                         .width(2.dp)
                         .fillMaxHeight()
@@ -2134,20 +2149,31 @@ private fun ExpandedBudgetDetailCard(
 @Composable
 private fun RecurringRuleCard(
     rule: RecurringRule,
+    category: Category?,
     deadlineFormatted: String,
-    isMintStyle: Boolean,
     onExecute: () -> Unit,
     onDelete: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val iconBoxBg = if (isMintStyle) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer
-    val iconTint = if (isMintStyle) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
-    val iconVector = if (isMintStyle || rule.title.contains("Spotify", ignoreCase = true)) {
-        Icons.Default.Headphones
-    } else {
-        Icons.Default.Autorenew
+    val isDark = isDapterDarkTheme()
+    val baseSurface = MaterialTheme.colorScheme.surfaceContainer
+    val catColor = remember(category?.colorHex) {
+        CategoryVisualRegistry.getColor(category?.colorHex)
     }
-    val actionLabel = if (isMintStyle) {
+    val iconBoxBg = remember(catColor, baseSurface, isDark) {
+        CategoryVisualRegistry.getContainerColor(catColor, baseSurface, isDark)
+    }
+    val iconTint = catColor
+    val iconVector = remember(category?.iconName, rule.title) {
+        if (category != null) {
+            CategoryVisualRegistry.getIcon(category.iconName)
+        } else if (rule.title.contains("Spotify", ignoreCase = true)) {
+            Icons.Default.Headphones
+        } else {
+            Icons.Default.Autorenew
+        }
+    }
+    val actionLabel = if (rule.isAutoRecord) {
         when (strings.language) {
             AppLanguage.KAZAKH -> "Авто-төлем"
             AppLanguage.RUSSIAN -> "Авто-платёж"
@@ -2156,8 +2182,8 @@ private fun RecurringRuleCard(
     } else {
         strings.executeNow
     }
-    val actionBg = if (isMintStyle) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primaryContainer
-    val actionContentColor = if (isMintStyle) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+    val actionBg = if (rule.isAutoRecord) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primaryContainer
+    val actionContentColor = if (rule.isAutoRecord) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
 
     Surface(
         shape = BentoCardShape,

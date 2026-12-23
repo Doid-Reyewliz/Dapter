@@ -51,6 +51,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +69,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.core.ai.insights.AiFinancialInsightEngine
+import app.dapter.finance.core.ai.insights.CachedAiInsight
 import app.dapter.finance.core.sensor.LocalPrivacyModeEnabled
+import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.domain.export.RecapImageExporter
 import app.dapter.finance.domain.export.RecapPdfExporter
 import app.dapter.finance.domain.model.Transaction
@@ -114,6 +118,10 @@ fun MonthlyRecapScreen(
     val tactile = rememberTactileFeedback()
     val coroutineScope = rememberCoroutineScope()
 
+    val strings = LocalAppStrings.current
+    val displayLocale = remember(strings.language) { Locale.forLanguageTag(strings.language.code) }
+    var isYearlyRecap by rememberSaveable { mutableStateOf(false) }
+
     val activeMonthKey = state.analyticsSelectedMonthKey
         ?: state.sixMonthComparison.firstOrNull { it.isCurrentMonth }?.monthKey
     val (year, month) = remember(activeMonthKey) {
@@ -125,21 +133,47 @@ fun MonthlyRecapScreen(
         state.categories,
         year,
         month,
+        isYearlyRecap,
         state.exchangeRates,
-        state.groupedChildrenMap
+        state.groupedChildrenMap,
+        displayLocale
     ) {
-        MonthlyRecapEngine.computeMonthlyRecap(
-            transactions = state.transactions,
-            categories = state.categories,
-            year = year,
-            month = month,
-            exchangeRates = state.exchangeRates,
-            groupedChildrenMap = state.groupedChildrenMap
-        )
+        if (isYearlyRecap) {
+            MonthlyRecapEngine.computeYearlyRecap(
+                transactions = state.transactions,
+                categories = state.categories,
+                year = year,
+                exchangeRates = state.exchangeRates,
+                groupedChildrenMap = state.groupedChildrenMap,
+                displayLocale = displayLocale
+            )
+        } else {
+            MonthlyRecapEngine.computeMonthlyRecap(
+                transactions = state.transactions,
+                categories = state.categories,
+                year = year,
+                month = month,
+                exchangeRates = state.exchangeRates,
+                groupedChildrenMap = state.groupedChildrenMap,
+                displayLocale = displayLocale
+            )
+        }
     }
 
     val globalPrivacyMode = LocalPrivacyModeEnabled.current
     var isPrivateMode by rememberSaveable(globalPrivacyMode) { mutableStateOf(globalPrivacyMode) }
+    val insightEngine = remember(context) {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<AiFinancialInsightEngine>()
+            ?: AiFinancialInsightEngine(context)
+    }
+    var aiInsight by remember(recapData.monthKey, strings.language) { mutableStateOf<CachedAiInsight?>(null) }
+    LaunchedEffect(recapData.monthKey, recapData.totalTransactionCount, strings.language, state.userProfile.aiMascot) {
+        aiInsight = insightEngine.getRecapInsight(
+            recap = recapData,
+            language = strings.language,
+            mascotKey = state.userProfile.aiMascot,
+        )
+    }
 
     MonthlyRecapContent(
         recapData = recapData,
@@ -162,7 +196,10 @@ fun MonthlyRecapScreen(
         },
         modifier = modifier,
         isPrivateMode = isPrivateMode,
-        onPrivateModeChange = { isPrivateMode = it }
+        onPrivateModeChange = { isPrivateMode = it },
+        isYearlyRecap = isYearlyRecap,
+        onToggleYearlyRecap = { isYearlyRecap = it },
+        aiInsight = aiInsight,
     )
 }
 
@@ -174,8 +211,12 @@ fun MonthlyRecapContent(
     onExportPdf: () -> Unit,
     modifier: Modifier = Modifier,
     isPrivateMode: Boolean = false,
-    onPrivateModeChange: ((Boolean) -> Unit)? = null
+    onPrivateModeChange: ((Boolean) -> Unit)? = null,
+    isYearlyRecap: Boolean = false,
+    onToggleYearlyRecap: ((Boolean) -> Unit)? = null,
+    aiInsight: CachedAiInsight? = null,
 ) {
+    val strings = LocalAppStrings.current
     val tactile = rememberTactileFeedback()
     val coroutineScope = rememberCoroutineScope()
     val pageCount = 5
@@ -270,8 +311,16 @@ fun MonthlyRecapContent(
                         )
                     }
                     Column {
+                        val headerKicker = when (strings.language) {
+                            app.dapter.finance.presentation.localization.AppLanguage.KAZAKH ->
+                                if (isYearlyRecap) "ЖЫЛ ҚОРЫТЫНДЫСЫ" else "АЙ ҚОРЫТЫНДЫСЫ"
+                            app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN ->
+                                if (isYearlyRecap) "ИТОГИ ГОДА" else "ИТОГИ МЕСЯЦА"
+                            app.dapter.finance.presentation.localization.AppLanguage.ENGLISH ->
+                                if (isYearlyRecap) "YEARLY SUMMARY" else "MONTHLY SUMMARY"
+                        }
                         Text(
-                            text = "DAPTER WRAPPED",
+                            text = headerKicker,
                             style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 1.1.sp
                             ),
@@ -284,6 +333,63 @@ fun MonthlyRecapContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+
+                if (onToggleYearlyRecap != null) {
+                    val monthChipLabel = when (strings.language) {
+                        app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Ай"
+                        app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Месяц"
+                        app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Month"
+                    }
+                    val yearChipLabel = when (strings.language) {
+                        app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Жыл"
+                        app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Год"
+                        app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Year"
+                    }
+                    Surface(
+                        shape = PillShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = {
+                                    tactile.onToggle()
+                                    onToggleYearlyRecap(false)
+                                },
+                                shape = PillShape,
+                                color = if (!isYearlyRecap) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                                modifier = Modifier.testTag("recap_period_month_btn")
+                            ) {
+                                Text(
+                                    text = monthChipLabel,
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
+                                    color = if (!isYearlyRecap) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                            Surface(
+                                onClick = {
+                                    tactile.onToggle()
+                                    onToggleYearlyRecap(true)
+                                },
+                                shape = PillShape,
+                                color = if (isYearlyRecap) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                                modifier = Modifier.testTag("recap_period_year_btn")
+                            ) {
+                                Text(
+                                    text = yearChipLabel,
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
+                                    color = if (isYearlyRecap) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -370,11 +476,11 @@ fun MonthlyRecapContent(
                         .padding(horizontal = 2.dp)
                 ) {
                     when (page) {
-                        0 -> NetBalanceHeroSlide(recapData, effectivePrivateMode)
-                        1 -> IncomeHighlightsSlide(recapData, effectivePrivateMode)
-                        2 -> SpendingBreakdownSlide(recapData, effectivePrivateMode)
-                        3 -> TopCategoriesSlide(recapData, effectivePrivateMode)
-                        4 -> ShareablePosterSlide(recapData, effectivePrivateMode)
+                        0 -> NetBalanceHeroSlide(recapData, effectivePrivateMode, aiInsight, isYearlyRecap)
+                        1 -> IncomeHighlightsSlide(recapData, effectivePrivateMode, isYearlyRecap)
+                        2 -> SpendingBreakdownSlide(recapData, effectivePrivateMode, isYearlyRecap)
+                        3 -> TopCategoriesSlide(recapData, effectivePrivateMode, isYearlyRecap)
+                        4 -> ShareablePosterSlide(recapData, effectivePrivateMode, isYearlyRecap)
                     }
                 }
             }
@@ -493,7 +599,9 @@ fun MonthlyRecapContent(
 @Composable
 private fun NetBalanceHeroSlide(
     recapData: MonthlyRecapData,
-    isPrivateMode: Boolean
+    isPrivateMode: Boolean,
+    aiInsight: CachedAiInsight? = null,
+    isYearlyRecap: Boolean = false,
 ) {
     val isPositive = recapData.netBalance >= 0.0
     val sign = if (isPositive) "+" else "-"
@@ -519,7 +627,7 @@ private fun NetBalanceHeroSlide(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = "ИТОГИ МЕСЯЦА • КАРТОЧКА 1/5",
+                        text = if (isYearlyRecap) "ИТОГИ ГОДА • КАРТОЧКА 1/5" else "ИТОГИ МЕСЯЦА • КАРТОЧКА 1/5",
                         style = MaterialTheme.typography.labelSmallEmphasized.copy(
                             letterSpacing = 0.8.sp
                         ),
@@ -571,8 +679,49 @@ private fun NetBalanceHeroSlide(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (aiInsight != null && !isPrivateMode) {
+                    Surface(
+                        shape = CardShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = if (isYearlyRecap) {
+                                        aiInsight.headline
+                                            .replace("за месяц", "за год")
+                                            .replace("Ай қорытындысы", "Жыл қорытындысы")
+                                            .replace("Monthly", "Yearly")
+                                    } else {
+                                        aiInsight.headline
+                                    },
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            Text(
+                                text = aiInsight.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                }
                 SummaryStatRow(
-                    label = "Всего операций за месяц",
+                    label = if (isYearlyRecap) "Всего операций за год" else "Всего операций за месяц",
                     value = "${recapData.totalTransactionCount}"
                 )
                 SummaryStatRow(
@@ -587,7 +736,8 @@ private fun NetBalanceHeroSlide(
 @Composable
 private fun IncomeHighlightsSlide(
     recapData: MonthlyRecapData,
-    isPrivateMode: Boolean
+    isPrivateMode: Boolean,
+    isYearlyRecap: Boolean = false
 ) {
     BentoCard(
         modifier = Modifier
@@ -627,7 +777,7 @@ private fun IncomeHighlightsSlide(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
-                    text = "Общий доход за месяц",
+                    text = if (isYearlyRecap) "Общий доход за год" else "Общий доход за месяц",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -683,7 +833,8 @@ private fun IncomeHighlightsSlide(
 @Composable
 private fun SpendingBreakdownSlide(
     recapData: MonthlyRecapData,
-    isPrivateMode: Boolean
+    isPrivateMode: Boolean,
+    isYearlyRecap: Boolean = false
 ) {
     BentoCard(
         modifier = Modifier
@@ -723,7 +874,7 @@ private fun SpendingBreakdownSlide(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
-                    text = "Всего расходов за месяц",
+                    text = if (isYearlyRecap) "Всего расходов за год" else "Всего расходов за месяц",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -756,7 +907,7 @@ private fun SpendingBreakdownSlide(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Крупнейшая покупка месяца",
+                                    text = if (isYearlyRecap) "Крупнейшая покупка года" else "Крупнейшая покупка месяца",
                                     style = MaterialTheme.typography.labelMediumEmphasized,
                                     color = MaterialTheme.brandBlue
                                 )
@@ -789,7 +940,8 @@ private fun SpendingBreakdownSlide(
 @Composable
 private fun TopCategoriesSlide(
     recapData: MonthlyRecapData,
-    isPrivateMode: Boolean
+    isPrivateMode: Boolean,
+    isYearlyRecap: Boolean = false
 ) {
     BentoCard(
         modifier = Modifier
@@ -828,7 +980,7 @@ private fun TopCategoriesSlide(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "В этом месяце не было расходов",
+                        text = if (isYearlyRecap) "В этом году не было расходов" else "В этом месяце не было расходов",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -910,7 +1062,8 @@ private fun TopCategoriesSlide(
 @Composable
 private fun ShareablePosterSlide(
     recapData: MonthlyRecapData,
-    isPrivateMode: Boolean
+    isPrivateMode: Boolean,
+    isYearlyRecap: Boolean = false
 ) {
     BentoCard(
         modifier = Modifier
@@ -931,7 +1084,11 @@ private fun ShareablePosterSlide(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Нажмите «Recap PNG» или «PDF Отчёт» ниже, чтобы поделиться карточкой итогов месяца.",
+                text = if (isYearlyRecap) {
+                    "Нажмите «Recap PNG» или «PDF Отчёт» ниже, чтобы поделиться карточкой итогов года."
+                } else {
+                    "Нажмите «Recap PNG» или «PDF Отчёт» ниже, чтобы поделиться карточкой итогов месяца."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

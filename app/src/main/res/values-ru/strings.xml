@@ -15,4 +15,6 @@
     <string name="shortcut_scan_long">Сканировать чек</string>
     <string name="safe_to_spend_title">Доступно на сегодня</string>
     <string name="add_expense_action">+ Расход</string>
+    <string name="dapy_widget_label">Dapy AI</string>
+    <string name="dapy_widget_description">Маскот Dapy с дневным лимитом и быстрым переходом в ИИ-чат</string>
 </resources>

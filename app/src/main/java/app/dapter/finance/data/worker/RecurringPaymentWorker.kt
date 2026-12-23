@@ -35,11 +35,11 @@ class RecurringPaymentWorker(
             Log.d(TAG, "Checking auto recurring rules, found ${dueRules.size} due rule(s)")
 
             for (rule in dueRules) {
-                // 1. Insert new expense transaction
+                val accountCurrency = app.repository.getAccountById(rule.accountId)?.currency ?: "KZT"
                 val tx = Transaction(
                     accountId = rule.accountId,
                     amount = rule.amount,
-                    currency = "KZT",
+                    currency = accountCurrency,
                     type = TransactionType.EXPENSE,
                     categoryId = rule.categoryId,
                     merchant = rule.title,
@@ -47,20 +47,19 @@ class RecurringPaymentWorker(
                     note = "Auto-recorded recurring payment: ${rule.frequency.label}",
                     tags = listOf("recurring", "auto_recorded", rule.frequency.name.lowercase())
                 )
-                app.repository.insertTransaction(tx)
-
-                // 2. Advance next due date
                 val nextCal = advanceNextDueDate(rule.nextDueDate, rule.frequency)
-                app.repository.updateRecurringRule(rule.copy(nextDueDate = nextCal.timeInMillis))
+                val updatedRule = rule.copy(nextDueDate = nextCal.timeInMillis)
+                // Insert transaction and advance nextDueDate atomically to prevent double-charging on retry
+                app.repository.recordAutoRecurringPayment(tx, updatedRule)
 
                 // 3. Trigger local notification
                 NotificationHelper.showRecurringPaymentRecordedNotification(
                     context = applicationContext,
                     ruleTitle = rule.title,
                     amount = rule.amount,
-                    currency = "KZT"
+                    currency = accountCurrency
                 )
-                Log.d(TAG, "Auto-recorded recurring payment for '${rule.title}', amount=${rule.amount}")
+                Log.d(TAG, "Auto-recorded recurring payment for '${rule.title}', amount=${rule.amount} $accountCurrency")
             }
 
             // 4. Check all recurring rules for reminder-only due rules and 1-2 day advance reminders

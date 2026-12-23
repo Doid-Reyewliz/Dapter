@@ -10,10 +10,17 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:name=".DapterApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -29,10 +36,14 @@
         <uses-native-library
             android:name="libOpenCL.so"
             android:required="false" />
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
             android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication">
             <intent-filter>
@@ -72,6 +83,17 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".presentation.tiles.BlindMcpRelayTileService"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Dapter MCP"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".data.notification.BootReceiver"
             android:exported="true">
@@ -103,6 +125,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/safe_to_spend_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".presentation.widget.DapyMascotWidgetReceiver"
+            android:label="@string/dapy_widget_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/dapy_mascot_widget_info" />
         </receiver>
     </application>
 

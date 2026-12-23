@@ -64,6 +64,11 @@ import app.dapter.finance.ui.theme.ExpressiveMotionTokens
 import app.dapter.finance.ui.theme.tabularMoney
 import java.util.Locale
 
+enum class DistributionMode {
+    CATEGORIES,
+    SUBCATEGORIES
+}
+
 /**
  * Category Distribution Donut Card with Interactive Legend matching Sleek Home Mockup (Image 3).
  *

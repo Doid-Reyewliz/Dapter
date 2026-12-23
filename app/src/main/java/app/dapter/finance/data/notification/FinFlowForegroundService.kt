@@ -42,9 +42,19 @@ class FinFlowForegroundService : Service() {
         } catch (e: Throwable) {
             Log.e("FinFlowFGService", "Failed to start foreground notification", e)
             _isServiceRunning.value = false
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
+    }
+
+    /**
+     * Android 15+ enforces a 6-hour runtime timeout for `dataSync` foreground services.
+     * Stopping cleanly here prevents a system-triggered RemoteServiceException crash.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w("FinFlowFGService", "Foreground service reached Android dataSync timeout (startId=$startId); stopping cleanly")
+        _isServiceRunning.value = false
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
@@ -53,36 +63,54 @@ class FinFlowForegroundService : Service() {
     }
 
     companion object {
-        private const val PREFS_NAME = "finflow_bg_prefs"
-        private const val KEY_ENABLED = "is_foreground_service_enabled"
-        private const val LEGACY_DAPTER_PREFS = "dapter_bank_sync"
-        private const val LEGACY_KEY_ENABLED = "foreground_service_enabled"
+        private const val PREFS_NAME = "dapter_bank_sync"
+        private const val KEY_ENABLED = "foreground_service_enabled"
+        private const val LEGACY_BG_PREFS = "finflow_bg_prefs"
+        private const val LEGACY_BG_KEY_ENABLED = "is_foreground_service_enabled"
+        private const val LEGACY_SYNC_PREFS = "finflow_bank_sync"
 
         private val _isServiceRunning = MutableStateFlow(false)
         val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()
 
         fun isEnabled(context: Context): Boolean {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val appCtx = context.applicationContext
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (prefs.contains(KEY_ENABLED)) {
                 return prefs.getBoolean(KEY_ENABLED, false)
             }
-            // Check legacy preference locations if user previously set it
-            val legacyPrefs = context.getSharedPreferences(LEGACY_DAPTER_PREFS, Context.MODE_PRIVATE)
-            if (legacyPrefs.contains(LEGACY_KEY_ENABLED)) {
-                return legacyPrefs.getBoolean(LEGACY_KEY_ENABLED, false)
+            // Migrate legacy preference files if user previously toggled the setting
+            val legacyBg = appCtx.getSharedPreferences(LEGACY_BG_PREFS, Context.MODE_PRIVATE)
+            if (legacyBg.contains(LEGACY_BG_KEY_ENABLED)) {
+                val value = legacyBg.getBoolean(LEGACY_BG_KEY_ENABLED, false)
+                prefs.edit().putBoolean(KEY_ENABLED, value).apply()
+                return value
             }
-            // Safe default: requires explicit opt-in in BankIntegrationScreen to prevent
-            // unwanted persistent notifications and background start exceptions on Android 14+
+            val legacySync = appCtx.getSharedPreferences(LEGACY_SYNC_PREFS, Context.MODE_PRIVATE)
+            if (legacySync.contains(KEY_ENABLED)) {
+                val value = legacySync.getBoolean(KEY_ENABLED, false)
+                prefs.edit().putBoolean(KEY_ENABLED, value).apply()
+                return value
+            }
+            // Safe opt-in default: prevents unwanted persistent notifications and
+            // Android 12+/15+ background FGS start crashes.
             return false
         }
 
         fun setEnabled(context: Context, enabled: Boolean) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
+            val appCtx = context.applicationContext
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_ENABLED, enabled)
+                .apply()
+            // Keep legacy key synced to prevent stale reads
+            appCtx.getSharedPreferences(LEGACY_BG_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(LEGACY_BG_KEY_ENABLED, enabled)
+                .apply()
             if (enabled) {
-                start(context)
+                start(appCtx)
             } else {
-                stop(context)
+                stop(appCtx)
             }
         }
 
@@ -94,7 +122,7 @@ class FinFlowForegroundService : Service() {
                 } else {
                     context.startService(intent)
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w("FinFlowFGService", "Unable to start foreground service: ${e.message}")
                 _isServiceRunning.value = false
             }
@@ -104,7 +132,7 @@ class FinFlowForegroundService : Service() {
             try {
                 val intent = Intent(context, FinFlowForegroundService::class.java)
                 context.stopService(intent)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w("FinFlowFGService", "Unable to stop foreground service: ${e.message}")
             } finally {
                 _isServiceRunning.value = false

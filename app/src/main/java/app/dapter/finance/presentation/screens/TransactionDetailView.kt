@@ -143,10 +143,14 @@ fun TransactionDetailView(
         onBack()
     }
 
-    val fullDateFormat = remember { SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()) }
-    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-    val dateString = remember(transaction.timestamp) { fullDateFormat.format(Date(transaction.timestamp)) }
-    val timeString = remember(transaction.timestamp) { timeFormat.format(Date(transaction.timestamp)) }
+    val fullDateFormat = remember(strings.language) {
+        SimpleDateFormat("EEEE, d MMMM yyyy", Locale.forLanguageTag(strings.language.code))
+    }
+    val timeFormat = remember(strings.language) {
+        SimpleDateFormat("HH:mm:ss", Locale.forLanguageTag(strings.language.code))
+    }
+    val dateString = remember(transaction.timestamp, fullDateFormat) { fullDateFormat.format(Date(transaction.timestamp)) }
+    val timeString = remember(transaction.timestamp, timeFormat) { timeFormat.format(Date(transaction.timestamp)) }
 
     val sign = when (transaction.type) {
         TransactionType.INCOME -> "+"
@@ -951,8 +955,15 @@ fun TransactionDetailView(
                         }
                     }
 
-                    // Tags Section (if any)
-                    if (transaction.tags.isNotEmpty()) {
+                    // Tags Section (hide internal auto_captured technical tag)
+                    val visibleTags = remember(transaction.tags) {
+                        transaction.tags.filterNot { tag ->
+                            val clean = tag.removePrefix("#").trim()
+                            clean.equals("auto_captured", ignoreCase = true) ||
+                                clean.equals("auto captured", ignoreCase = true)
+                        }
+                    }
+                    if (visibleTags.isNotEmpty()) {
                         BentoCard(
                             modifier = Modifier.fillMaxWidth(),
                             cornerSize = 22.dp,
@@ -977,7 +988,7 @@ fun TransactionDetailView(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    transaction.tags.forEach { tag ->
+                                    visibleTags.forEach { tag ->
                                         Surface(
                                             shape = ChipShape,
                                             color = MaterialTheme.colorScheme.surfaceContainerHighest

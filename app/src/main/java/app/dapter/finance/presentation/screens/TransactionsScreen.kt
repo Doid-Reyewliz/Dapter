@@ -644,8 +644,9 @@ fun TransactionsScreen(
                                 itemVerticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
+                                    modifier = Modifier.weight(1f, fill = false),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     IconButton(
                                         onClick = {
@@ -664,7 +665,7 @@ fun TransactionsScreen(
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
                                         Text(
                                             text = "${strings.selectedCount}: ${state.selectedTransactionIdsForGrouping.size}",
                                             style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
@@ -806,6 +807,11 @@ fun TransactionsScreen(
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
+
+                                    app.dapter.finance.presentation.components.AiChatHeaderButton(
+                                        tab = app.dapter.finance.presentation.viewmodel.NavTab.TRANSACTIONS,
+                                        size = 38.dp
+                                    )
 
                                     ProfileAvatarButton(
                                         userProfile = state.userProfile,
@@ -1354,26 +1360,12 @@ fun TransactionsScreen(
                                 { targetPair: InternalTransferPair ->
                                     onConfirmInternalTransfer?.invoke(targetPair)
                                         ?: onMergeInternalTransfer?.invoke(targetPair)
-                                        ?: run {
-                                            try {
-                                                org.koin.core.context.GlobalContext.getOrNull()
-                                                    ?.get<MainViewModel>()
-                                                    ?.confirmInternalTransfer(targetPair)
-                                            } catch (_: Throwable) {}
-                                        }
                                     Unit
                                 }
                             }
                             val onDismissPair = remember(onDismissInternalTransfer) {
                                 { targetPair: InternalTransferPair ->
                                     onDismissInternalTransfer?.invoke(targetPair)
-                                        ?: run {
-                                            try {
-                                                org.koin.core.context.GlobalContext.getOrNull()
-                                                    ?.get<MainViewModel>()
-                                                    ?.dismissInternalTransfer(targetPair)
-                                            } catch (_: Throwable) {}
-                                        }
                                     Unit
                                 }
                             }
