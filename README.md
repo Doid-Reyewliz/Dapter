@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Platform: Android" />
-  <img src="https://img.shields.io/badge/Version-2.0.0-10B981?style=for-the-badge" alt="Version 2.0.0" />
+  <img src="https://img.shields.io/badge/Version-2.0.1-10B981?style=for-the-badge" alt="Version 2.0.1" />
   <img src="https://img.shields.io/badge/On--Device_AI-Gemma_4_%2F_Qwen3-7C3AED?style=for-the-badge&logo=google&logoColor=white" alt="On-Device AI" />
   <img src="https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack_Compose-Material_3_Expressive-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Compose & M3" />

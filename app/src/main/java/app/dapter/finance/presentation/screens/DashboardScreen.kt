@@ -846,43 +846,13 @@ fun DashboardScreen(
                                         Spacer(modifier = Modifier.width(12.dp))
 
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = tx.merchant,
-                                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false)
-                                                )
-                                                if (isGroupParent) {
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Surface(
-                                                        shape = DapterShapes.small,
-                                                        color = MaterialTheme.colorScheme.secondaryContainer
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Layers,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(11.dp),
-                                                                tint = MaterialTheme.colorScheme.onSecondaryContainer
-                                                            )
-                                                            Text(
-                                                                text = "${strings.groupedBadge} 1+${children.size}",
-                                                                style = MaterialTheme.typography.labelSmallEmphasized,
-                                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                            Text(
+                                                text = tx.merchant,
+                                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                             Spacer(modifier = Modifier.height(2.dp))
                                             FlowRow(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -925,6 +895,33 @@ fun DashboardScreen(
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
                                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (isGroupParent) {
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Surface(
+                                                    shape = DapterShapes.small,
+                                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Layers,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(11.dp),
+                                                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                        )
+                                                        Text(
+                                                            text = "${strings.groupedBadge} 1+${children.size}",
+                                                            style = MaterialTheme.typography.labelSmallEmphasized,
+                                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 }

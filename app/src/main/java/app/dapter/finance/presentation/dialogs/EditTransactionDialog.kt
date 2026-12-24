@@ -60,6 +60,7 @@ import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.rememberTactileFeedback
@@ -448,6 +449,12 @@ fun EditTransactionDialog(
                                 tactile.onToggle()
                                 selectedAccountId = acc.id
                             },
+                            leadingIcon = {
+                                BankBrandLogo(
+                                    bankBrand = acc.bankBrand,
+                                    size = 18.dp
+                                )
+                            },
                             label = {
                                 Text(
                                     text = acc.name,
@@ -481,6 +488,12 @@ fun EditTransactionDialog(
                                 onClick = {
                                     tactile.onToggle()
                                     selectedToAccountId = acc.id
+                                },
+                                leadingIcon = {
+                                    BankBrandLogo(
+                                        bankBrand = acc.bankBrand,
+                                        size = 18.dp
+                                    )
                                 },
                                 label = {
                                     Text(

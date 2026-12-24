@@ -308,14 +308,14 @@ fun ExpressiveBottomNav(
             label = "fabContentColor"
         )
         val fabShape = if (showCloseState) CircleShape else RoundedCornerShape(16.dp)
-        val toolbarHeight = if (showNavLabels) 64.dp else 56.dp
+        val toolbarHeight = 56.dp
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
         ) {
             HorizontalFloatingToolbar(
                 expanded = true,
@@ -329,11 +329,12 @@ fun ExpressiveBottomNav(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .height(toolbarHeight)
-                    .widthIn(max = if (showNavLabels) 332.dp else 264.dp)
             ) {
+                val slotLefts = remember { mutableStateListOf(0f, 0f, 0f, 0f) }
+                val slotWidths = remember { mutableStateListOf(0f, 0f, 0f, 0f) }
+
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
                         .height(toolbarHeight - 4.dp)
                         .drawBehind {
                             // Layer 1: Single continuous sliding capsule pill drawn in the draw phase (zero subcomposition)
@@ -346,10 +347,22 @@ fun ExpressiveBottomNav(
                             val inset = 2.dp.toPx()
                             val pillHeight = (size.height - inset * 2f).coerceAtLeast(0f)
                             val radius = pillHeight / 2f
-                            val slotCount = displayedTabs.size.coerceAtLeast(1)
-                            val slotWidth = size.width / slotCount
-                            val pillLeft = safeProgress * slotWidth + inset
-                            val pillWidth = (slotWidth - inset * 2f).coerceAtLeast(0f)
+
+                            val low = safeProgress.toInt().coerceIn(0, displayedTabs.lastIndex)
+                            val high = (low + 1).coerceIn(0, displayedTabs.lastIndex)
+                            val frac = (safeProgress - low).coerceIn(0f, 1f)
+                            val lowW = slotWidths[low]
+                            val highW = slotWidths[high]
+
+                            val (pillLeft, pillWidth) = if (lowW > 0f && highW > 0f) {
+                                val x = slotLefts[low] + (slotLefts[high] - slotLefts[low]) * frac
+                                val w = lowW + (highW - lowW) * frac
+                                (x + inset) to (w - inset * 2f).coerceAtLeast(0f)
+                            } else {
+                                val slotCount = displayedTabs.size.coerceAtLeast(1)
+                                val slotWidth = size.width / slotCount
+                                (safeProgress * slotWidth + inset) to (slotWidth - inset * 2f).coerceAtLeast(0f)
+                            }
 
                             drawRoundRect(
                                 color = activePillColor,
@@ -359,9 +372,9 @@ fun ExpressiveBottomNav(
                             )
                         }
                 ) {
-                    // Layer 2: 4 equal fixed-width slots (zero width jumping per GEMINI.md §2)
+                    // Layer 2: Compact wrap-content tab slots (active tab expands for icon + label, inactive tabs stay compact)
                     Row(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxHeight(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         displayedTabs.forEachIndexed { tabIndex, tab ->
@@ -401,11 +414,16 @@ fun ExpressiveBottomNav(
                                 label = "tabContentColor"
                             )
 
+                            val showTabLabel = showNavLabels && isSelected
+
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
                                     .fillMaxHeight()
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .defaultMinSize(minWidth = 42.dp, minHeight = 48.dp)
+                                    .onPlaced { coords ->
+                                        slotLefts[tabIndex] = coords.positionInParent().x
+                                        slotWidths[tabIndex] = coords.size.width.toFloat()
+                                    }
                                     .graphicsLayer {
                                         val pillScale = tabPressScaleState.value
                                         scaleX = pillScale
@@ -440,45 +458,62 @@ fun ExpressiveBottomNav(
                                     scaleY = scale
                                 }
 
-                                if (showNavLabels) {
-                                    androidx.compose.foundation.layout.Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 2.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = iconVector,
-                                            contentDescription = null,
-                                            tint = contentColor,
-                                            modifier = Modifier
-                                                .size(21.dp)
-                                                .then(iconScaleModifier)
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = shortNavLabel,
-                                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
-                                                fontSize = 10.sp,
-                                                lineHeight = 12.sp,
-                                                letterSpacing = (-0.2).sp
-                                            ),
-                                            color = contentColor,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                } else {
+                                val iconSize by animateDpAsState(
+                                    targetValue = if (showTabLabel) 20.dp else 22.dp,
+                                    animationSpec = ExpressiveMotionTokens.fastSpatial(),
+                                    label = "navTabIconSize"
+                                )
+
+                                Row(
+                                    modifier = Modifier.padding(
+                                        horizontal = if (showTabLabel) 12.dp else 8.dp
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
                                     Icon(
                                         imageVector = iconVector,
                                         contentDescription = null,
                                         tint = contentColor,
                                         modifier = Modifier
-                                            .size(24.dp)
+                                            .size(iconSize)
                                             .then(iconScaleModifier)
                                     )
+                                    AnimatedVisibility(
+                                        visible = showTabLabel,
+                                        enter = if (animatorsEnabled) {
+                                            fadeIn(fastEffectsSpec) + expandHorizontally(
+                                                animationSpec = labelExpandSpec,
+                                                expandFrom = Alignment.Start
+                                            )
+                                        } else {
+                                            EnterTransition.None
+                                        },
+                                        exit = if (animatorsEnabled) {
+                                            fadeOut(fastEffectsSpec) + shrinkHorizontally(
+                                                animationSpec = labelShrinkSpec,
+                                                shrinkTowards = Alignment.Start
+                                            )
+                                        } else {
+                                            ExitTransition.None
+                                        }
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = shortNavLabel,
+                                                style = MaterialTheme.typography.labelMediumEmphasized.copy(
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 14.sp,
+                                                    letterSpacing = (-0.1).sp
+                                                ),
+                                                color = contentColor,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

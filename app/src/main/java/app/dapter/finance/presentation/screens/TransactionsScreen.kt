@@ -90,6 +90,7 @@ import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.presentation.components.ActivityTransactionCard
 import app.dapter.finance.presentation.components.AnimatedCounterBadge
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.DateGroupHeader
 import app.dapter.finance.presentation.components.ExpressiveDialog
@@ -1042,7 +1043,6 @@ fun TransactionsScreen(
                                                 )
                                                 state.accounts.forEach { acc ->
                                                     val isAccSelected = state.selectedAccountId == acc.id
-                                                    val bankColor = CategoryVisualRegistry.getBankColor(acc)
                                                     FilterChip(
                                                         selected = isAccSelected,
                                                         onClick = {
@@ -1050,11 +1050,9 @@ fun TransactionsScreen(
                                                             onSelectAccount(if (isAccSelected) null else acc.id)
                                                         },
                                                         leadingIcon = {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(8.dp)
-                                                                    .clip(CircleShape)
-                                                                    .background(bankColor)
+                                                            BankBrandLogo(
+                                                                bankBrand = acc.bankBrand,
+                                                                size = 18.dp
                                                             )
                                                         },
                                                         label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },

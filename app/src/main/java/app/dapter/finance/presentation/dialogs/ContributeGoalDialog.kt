@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Goal
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.M3LinearWavyProgressIndicator
 import app.dapter.finance.presentation.components.formatKzt
@@ -199,6 +200,12 @@ fun ContributeGoalDialog(
                                     onClick = {
                                         tactile.onClick()
                                         selectedAccountId = acc.id
+                                    },
+                                    leadingIcon = {
+                                        BankBrandLogo(
+                                            bankBrand = acc.bankBrand,
+                                            size = 18.dp
+                                        )
                                     },
                                     label = {
                                         val isPrivacyHidden = app.dapter.finance.core.sensor.LocalPrivacyModeEnabled.current

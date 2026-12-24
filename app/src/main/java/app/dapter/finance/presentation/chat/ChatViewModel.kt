@@ -20,6 +20,7 @@ import app.dapter.finance.core.ai.query.FinancialHistoryQueryEngine
 import app.dapter.finance.core.ai.query.HistoryQueryResult
 import app.dapter.finance.core.ai.receipt.AiReceiptStructurer
 import app.dapter.finance.core.ai.runtime.BackendMode
+import app.dapter.finance.core.ai.runtime.CloudGoogleAiModel
 import app.dapter.finance.core.ai.runtime.GoogleHydrogenClient
 import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.core.ai.runtime.LlmTurn
@@ -821,6 +822,7 @@ class ChatViewModel(
 
             try {
                 val useCloudHydrogen = state.userProfile.aiEngineMode.equals("CLOUD_HYDROGEN", ignoreCase = true)
+                val selectedCloudModel = CloudGoogleAiModel.fromKey(state.userProfile.cloudAiModel)
                 val hydrogenApiKey = state.userProfile.googleHydrogenApiKey.trim()
 
                 // 0. What-If / Affordability Coach hybrid path (exact math card + live AI commentary when model is ready)
@@ -969,9 +971,9 @@ class ChatViewModel(
                 val responseStream = if (useCloudHydrogen) {
                     if (hydrogenApiKey.isEmpty()) {
                         val keyRequiredMsg = when (strings.language) {
-                            AppLanguage.KAZAKH -> "Google Hydrogen онлайн режимі таңдалған. Жалғастыру үшін Баптаулар → ЖИ-көмекші бөлімінде API кілтін енгізіңіз немесе жергілікті режимге ауысыңыз."
-                            AppLanguage.RUSSIAN -> "Выбран онлайн-режим Google Hydrogen. Укажите API-ключ в Настройках → ИИ-ассистент или переключитесь на локальную модель."
-                            AppLanguage.ENGLISH -> "Google Hydrogen online mode is active. Add your API key in Settings → AI Assistant or switch back to Local mode."
+                            AppLanguage.KAZAKH -> "${selectedCloudModel.fullDisplayName} онлайн режимі таңдалған. Жалғастыру үшін Баптаулар → ЖИ-көмекші бөлімінде API кілтін енгізіңіз немесе жергілікті режимге ауысыңыз."
+                            AppLanguage.RUSSIAN -> "Выбран онлайн-режим ${selectedCloudModel.fullDisplayName}. Укажите API-ключ в Настройках → ИИ-ассистент или переключитесь на локальную модель."
+                            AppLanguage.ENGLISH -> "${selectedCloudModel.fullDisplayName} online mode is active. Add your API key in Settings → AI Assistant or switch back to Local mode."
                         }
                         appendMessage(
                             author = ChatAuthor.SYSTEM,
@@ -985,6 +987,7 @@ class ChatViewModel(
                         history = localHistory,
                         userMessage = sanitizedUserText,
                         language = strings.language,
+                        modelId = selectedCloudModel.modelId,
                     )
                 } else {
                     effectiveLlmService.generateResponseStream(
@@ -2323,12 +2326,14 @@ class ChatViewModel(
         val streamBuffer = StringBuilder()
         try {
             val responseStream = if (useCloudHydrogen) {
+                val selectedCloudModel = CloudGoogleAiModel.fromKey(state.userProfile.cloudAiModel)
                 cloudHydrogenClient.generateResponseStream(
                     apiKey = hydrogenApiKey,
                     systemPrompt = hybridSystemPrompt,
                     history = localHistory,
                     userMessage = sanitizedUserText,
                     language = strings.language,
+                    modelId = selectedCloudModel.modelId,
                 )
             } else {
                 effectiveLlmService.generateResponseStream(

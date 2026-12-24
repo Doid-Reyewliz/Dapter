@@ -118,6 +118,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import app.dapter.finance.core.ai.runtime.CloudGoogleAiModel
 import app.dapter.finance.core.ai.runtime.GoogleHydrogenClient
 import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.core.ai.runtime.LocalAiModelManager
@@ -191,6 +192,7 @@ fun SettingsScreen(
     onToggleNavLabels: (Boolean) -> Unit = {},
     onSetAiMascot: (String) -> Unit = {},
     onSetAiEngineMode: (String) -> Unit = {},
+    onSetCloudAiModel: (String) -> Unit = {},
     onSetAiEnableThinking: (Boolean) -> Unit = {},
     onSetGoogleHydrogenApiKey: (String) -> Unit = {},
     onSetDeveloperMcpEnabled: (Boolean) -> Unit = {},
@@ -638,6 +640,7 @@ fun SettingsScreen(
         item {
             val selectedEngine = state.userProfile.aiEngineMode.ifBlank { "LOCAL" }
             val isHydrogenSelected = selectedEngine == "CLOUD_HYDROGEN"
+            val selectedCloudModel = CloudGoogleAiModel.fromKey(state.userProfile.cloudAiModel)
             val hasSavedKey = state.userProfile.googleHydrogenApiKey.isNotBlank()
             val selectedMascot = AiMascotType.fromKey(state.userProfile.aiMascot)
             val aiSectionRowCount = if (isHydrogenSelected) 2 else 4
@@ -690,9 +693,9 @@ fun SettingsScreen(
                                 Text(
                                     text = if (isHydrogenSelected) {
                                         when (strings.language) {
-                                            AppLanguage.KAZAKH -> "Онлайн • Google Hydrogen"
-                                            AppLanguage.RUSSIAN -> "Онлайн • Google Hydrogen"
-                                            AppLanguage.ENGLISH -> "Online • Google Hydrogen"
+                                            AppLanguage.KAZAKH -> "Онлайн • ${selectedCloudModel.fullDisplayName}"
+                                            AppLanguage.RUSSIAN -> "Онлайн • ${selectedCloudModel.fullDisplayName}"
+                                            AppLanguage.ENGLISH -> "Online • ${selectedCloudModel.fullDisplayName}"
                                         }
                                     } else {
                                         when (strings.language) {
@@ -759,7 +762,7 @@ fun SettingsScreen(
                                     ),
                                     M3ButtonGroupItem(
                                         value = "CLOUD_HYDROGEN",
-                                        label = "Google Hydrogen",
+                                        label = "Google AI",
                                         icon = Icons.Default.CloudDone,
                                         testTag = "ai_engine_hydrogen"
                                     )
@@ -786,6 +789,50 @@ fun SettingsScreen(
                                     .padding(top = 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Cloud Google AI моделі"
+                                        AppLanguage.RUSSIAN -> "Модель Cloud Google AI"
+                                        AppLanguage.ENGLISH -> "Cloud Google AI Model"
+                                    },
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
+                                    color = subtitleColor
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("cloud_ai_model_group")
+                                ) {
+                                    M3ExpressiveConnectedButtonGroup(
+                                        items = listOf(
+                                            M3ButtonGroupItem(
+                                                value = CloudGoogleAiModel.HYDROGEN.modelId,
+                                                label = CloudGoogleAiModel.HYDROGEN.displayName,
+                                                testTag = "cloud_ai_model_hydrogen"
+                                            ),
+                                            M3ButtonGroupItem(
+                                                value = CloudGoogleAiModel.NEON.modelId,
+                                                label = CloudGoogleAiModel.NEON.displayName,
+                                                testTag = "cloud_ai_model_neon"
+                                            ),
+                                            M3ButtonGroupItem(
+                                                value = CloudGoogleAiModel.HELIUM.modelId,
+                                                label = CloudGoogleAiModel.HELIUM.displayName,
+                                                testTag = "cloud_ai_model_helium"
+                                            )
+                                        ),
+                                        selectedValue = selectedCloudModel.modelId,
+                                        onValueSelected = { modelId ->
+                                            tactile.onToggle()
+                                            hydrogenTestStatus = null
+                                            onSetCloudAiModel(modelId)
+                                        },
+                                        height = 44.dp,
+                                        showCheckmarkOnSelected = false
+                                    )
+                                }
+
                                 OutlinedTextField(
                                     value = hydrogenKeyDraft,
                                     onValueChange = { updated ->
@@ -873,7 +920,8 @@ fun SettingsScreen(
                                             settingsScope.launch {
                                                 val result = hydrogenClient.testConnection(
                                                     apiKey = keyToTest,
-                                                    language = strings.language
+                                                    language = strings.language,
+                                                    modelId = selectedCloudModel.modelId
                                                 )
                                                 isTestingHydrogen = false
                                                 hydrogenTestStatus = result.fold(

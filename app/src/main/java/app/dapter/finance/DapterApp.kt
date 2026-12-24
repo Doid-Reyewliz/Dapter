@@ -102,6 +102,21 @@ class DapterApp : Application(), ImageLoaderFactory {
             try {
                 val allTx = repository.getAllTransactionsSync()
                 val allAcc = repository.allAccounts.first().toMutableList()
+                val defaultBankNamesToClean = setOf(
+                    "kaspi bank", "halyk bank", "freedom bank", "forte bank", "fortebank",
+                    "bereke bank", "jusan bank", "eurasian bank", "home credit bank",
+                    "банк центркредит", "other bank"
+                )
+                allAcc.forEachIndexed { idx, acc ->
+                    if (acc.name.trim().lowercase() in defaultBankNamesToClean) {
+                        val cleaned = app.dapter.finance.domain.model.stripDefaultBankWord(acc.name)
+                        if (cleaned != acc.name) {
+                            val updatedAcc = acc.copy(name = cleaned)
+                            repository.updateAccount(updatedAcc)
+                            allAcc[idx] = updatedAcc
+                        }
+                    }
+                }
                 val tagToBrand = mapOf(
                     "kaspi" to BankBrand.KASPI,
                     "halyk" to BankBrand.HALYK,

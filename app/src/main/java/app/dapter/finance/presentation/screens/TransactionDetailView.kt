@@ -78,7 +78,7 @@ import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.MaterialMotionTokens
-import app.dapter.finance.presentation.components.MiniBankDot
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.formatCurrencyAmount
 import app.dapter.finance.presentation.components.formatKzt
 import app.dapter.finance.presentation.components.formatSignedCurrencyAmount
@@ -779,13 +779,11 @@ fun TransactionDetailView(
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     account?.let { acc ->
-                                        val brandColor = try {
-                                            Color(android.graphics.Color.parseColor(acc.colorHex))
-                                        } catch (_: Exception) {
-                                            MaterialTheme.colorScheme.primary
-                                        }
-                                        MiniBankDot(color = brandColor)
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                        BankBrandLogo(
+                                            bankBrand = acc.bankBrand,
+                                            size = 20.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
                                     }
                                     Text(
                                         text = account?.name ?: "Primary Account",
@@ -845,13 +843,22 @@ fun TransactionDetailView(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(
-                                            text = toAccount.name,
-                                            style = MaterialTheme.typography.bodyMediumEmphasized,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            BankBrandLogo(
+                                                bankBrand = toAccount.bankBrand,
+                                                size = 16.dp
+                                            )
+                                            Text(
+                                                text = toAccount.name,
+                                                style = MaterialTheme.typography.bodyMediumEmphasized,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))

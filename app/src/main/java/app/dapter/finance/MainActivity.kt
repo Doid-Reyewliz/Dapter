@@ -914,6 +914,7 @@ private fun SecondaryScreensOverlay(
                         onToggleNavLabels = { viewModel.setShowNavLabels(it) },
                         onSetAiMascot = { viewModel.setAiMascot(it) },
                         onSetAiEngineMode = { viewModel.setAiEngineMode(it) },
+                        onSetCloudAiModel = { viewModel.setCloudAiModel(it) },
                         onSetAiEnableThinking = { viewModel.setAiEnableThinking(it) },
                         onSetGoogleHydrogenApiKey = { viewModel.setGoogleHydrogenApiKey(it) },
                         onSetDeveloperMcpEnabled = { viewModel.setDeveloperMcpEnabled(it) }
@@ -1074,7 +1075,9 @@ private fun SecondaryScreensOverlay(
                         mascotType = AiMascotType.fromKey(state.userProfile.aiMascot),
                         userName = state.userProfile.name,
                         aiEngineMode = state.userProfile.aiEngineMode,
+                        cloudAiModel = state.userProfile.cloudAiModel,
                         hasHydrogenApiKey = state.userProfile.googleHydrogenApiKey.isNotBlank(),
+                        onSelectCloudAiModel = { viewModel.setCloudAiModel(it) },
                         onOpenSettings = { viewModel.selectTab(NavTab.SETTINGS) },
                         onOpenTransactions = { queryHint ->
                             if (!queryHint.isNullOrBlank()) {

@@ -20,7 +20,43 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Online streaming client for Google Gemini 4 Hydrogen (`gemini-4-hydrogen`) via the official
+ * Supported Cloud Google AI (Gemini 4) models selectable in Settings and Chat.
+ */
+enum class CloudGoogleAiModel(
+    val modelId: String,
+    val displayName: String,
+    val fullDisplayName: String,
+) {
+    HYDROGEN(
+        modelId = "gemini-4-hydrogen",
+        displayName = "Hydrogen",
+        fullDisplayName = "Google Hydrogen",
+    ),
+    NEON(
+        modelId = "gemini-4-neon",
+        displayName = "Neon",
+        fullDisplayName = "Google Neon",
+    ),
+    HELIUM(
+        modelId = "gemini-4-helium",
+        displayName = "Helium",
+        fullDisplayName = "Google Helium",
+    );
+
+    companion object {
+        fun fromKey(raw: String?): CloudGoogleAiModel {
+            val normalized = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull {
+                it.modelId.equals(normalized, ignoreCase = true) ||
+                    it.name.equals(normalized, ignoreCase = true) ||
+                    it.displayName.equals(normalized, ignoreCase = true)
+            } ?: HYDROGEN
+        }
+    }
+}
+
+/**
+ * Online streaming client for Cloud Google AI models (Hydrogen, Neon, Helium) via the official
  * Gemini REST API (`generativelanguage.googleapis.com/v1beta`).
  *
  * Uses `thinkingConfig.thinkingLevel` (`low`/`medium`/`high`/`xhigh`), never sends deprecated
@@ -48,13 +84,16 @@ open class GoogleHydrogenClient(
         userMessage: String,
         thinkingLevel: String = DEFAULT_THINKING_LEVEL,
         language: AppLanguage = AppLanguage.RUSSIAN,
+        modelId: String = this.modelId,
     ): Flow<String> = flow {
+        val selectedModel = CloudGoogleAiModel.fromKey(modelId)
+        val effectiveModelId = modelId.trim().ifEmpty { selectedModel.modelId }
         val cleanKey = apiKey.trim()
         if (cleanKey.isEmpty()) {
-            throw IllegalStateException(missingApiKeyError(language))
+            throw IllegalStateException(missingApiKeyError(language, selectedModel.fullDisplayName))
         }
 
-        val endpoint = "$baseUrl/v1beta/models/$modelId:streamGenerateContent?alt=sse"
+        val endpoint = "$baseUrl/v1beta/models/$effectiveModelId:streamGenerateContent?alt=sse"
         val payload = buildRequestPayload(
             systemPrompt = systemPrompt,
             history = history,
@@ -82,7 +121,7 @@ open class GoogleHydrogenClient(
             val code = conn.responseCode
             if (code !in 200..299) {
                 val errBody = readErrorStream(conn)
-                throw IllegalStateException(formatHttpError(code, errBody, language))
+                throw IllegalStateException(formatHttpError(code, errBody, language, selectedModel.fullDisplayName))
             }
 
             BufferedReader(InputStreamReader(conn.inputStream, StandardCharsets.UTF_8)).use { reader ->
@@ -127,16 +166,21 @@ open class GoogleHydrogenClient(
         }
     }.flowOn(ioDispatcher)
 
-    /** Verifies connectivity and API key validity against `gemini-4-hydrogen`. */
+    /** Verifies connectivity and API key validity against the selected Cloud Google AI model. */
     open suspend fun testConnection(
         apiKey: String,
         language: AppLanguage = AppLanguage.RUSSIAN,
+        modelId: String = this.modelId,
     ): Result<String> = withContext(ioDispatcher) {
+        val selectedModel = CloudGoogleAiModel.fromKey(modelId)
+        val effectiveModelId = modelId.trim().ifEmpty { selectedModel.modelId }
         val cleanKey = apiKey.trim()
         if (cleanKey.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException(missingApiKeyError(language)))
+            return@withContext Result.failure(
+                IllegalArgumentException(missingApiKeyError(language, selectedModel.fullDisplayName))
+            )
         }
-        val endpoint = "$baseUrl/v1beta/models/$modelId:generateContent"
+        val endpoint = "$baseUrl/v1beta/models/$effectiveModelId:generateContent"
         val payload = buildRequestPayload(
             systemPrompt = "Reply with OK.",
             history = emptyList(),
@@ -160,14 +204,14 @@ open class GoogleHydrogenClient(
             val code = conn.responseCode
             if (code in 200..299) {
                 val okText = when (language) {
-                    AppLanguage.KAZAKH -> "Google Hydrogen сәтті қосылды"
-                    AppLanguage.RUSSIAN -> "Google Hydrogen успешно подключён"
-                    AppLanguage.ENGLISH -> "Google Hydrogen connected successfully"
+                    AppLanguage.KAZAKH -> "${selectedModel.fullDisplayName} сәтті қосылды"
+                    AppLanguage.RUSSIAN -> "${selectedModel.fullDisplayName} успешно подключён"
+                    AppLanguage.ENGLISH -> "${selectedModel.fullDisplayName} connected successfully"
                 }
                 Result.success(okText)
             } else {
                 val errBody = readErrorStream(conn)
-                Result.failure(IllegalStateException(formatHttpError(code, errBody, language)))
+                Result.failure(IllegalStateException(formatHttpError(code, errBody, language, selectedModel.fullDisplayName)))
             }
         } catch (ce: CancellationException) {
             throw ce
@@ -263,42 +307,52 @@ open class GoogleHydrogenClient(
         }.getOrDefault("")
     }
 
-    private fun formatHttpError(code: Int, rawBody: String, language: AppLanguage): String {
+    private fun formatHttpError(
+        code: Int,
+        rawBody: String,
+        language: AppLanguage,
+        modelDisplayName: String = CloudGoogleAiModel.HYDROGEN.fullDisplayName,
+    ): String {
         val apiMessage = runCatching {
             JSONObject(rawBody).optJSONObject("error")?.optString("message").orEmpty()
         }.getOrDefault("").trim()
 
         return when (code) {
             401, 403 -> when (language) {
-                AppLanguage.KAZAKH -> "Google Hydrogen API кілті жарамсыз (HTTP $code). Баптаулардан тексеріңіз."
-                AppLanguage.RUSSIAN -> "Неверный API-ключ Google Hydrogen (HTTP $code). Проверьте ключ в Настройках."
-                AppLanguage.ENGLISH -> "Invalid Google Hydrogen API key (HTTP $code). Check your key in Settings."
+                AppLanguage.KAZAKH -> "$modelDisplayName API кілті жарамсыз (HTTP $code). Баптаулардан тексеріңіз."
+                AppLanguage.RUSSIAN -> "Неверный API-ключ $modelDisplayName (HTTP $code). Проверьте ключ в Настройках."
+                AppLanguage.ENGLISH -> "Invalid $modelDisplayName API key (HTTP $code). Check your key in Settings."
             }
             429 -> when (language) {
-                AppLanguage.KAZAKH -> "Google Hydrogen сұраныс шегі асты (HTTP 429). Сәлден кейін қайталаңыз."
-                AppLanguage.RUSSIAN -> "Превышен лимит запросов Google Hydrogen (HTTP 429). Попробуйте чуть позже."
-                AppLanguage.ENGLISH -> "Google Hydrogen rate limit reached (HTTP 429). Please try again shortly."
+                AppLanguage.KAZAKH -> "$modelDisplayName сұраныс шегі асты (HTTP 429). Сәлден кейін қайталаңыз."
+                AppLanguage.RUSSIAN -> "Превышен лимит запросов $modelDisplayName (HTTP 429). Попробуйте чуть позже."
+                AppLanguage.ENGLISH -> "$modelDisplayName rate limit reached (HTTP 429). Please try again shortly."
             }
             else -> if (apiMessage.isNotBlank()) {
-                "Google Hydrogen (HTTP $code): $apiMessage"
+                "$modelDisplayName (HTTP $code): $apiMessage"
             } else {
                 when (language) {
-                    AppLanguage.KAZAKH -> "Google Hydrogen қатесі (HTTP $code)."
-                    AppLanguage.RUSSIAN -> "Ошибка Google Hydrogen (HTTP $code)."
-                    AppLanguage.ENGLISH -> "Google Hydrogen error (HTTP $code)."
+                    AppLanguage.KAZAKH -> "$modelDisplayName қатесі (HTTP $code)."
+                    AppLanguage.RUSSIAN -> "Ошибка $modelDisplayName (HTTP $code)."
+                    AppLanguage.ENGLISH -> "$modelDisplayName error (HTTP $code)."
                 }
             }
         }
     }
 
-    private fun missingApiKeyError(language: AppLanguage): String = when (language) {
-        AppLanguage.KAZAKH -> "Google Hydrogen үшін Баптауларда Google AI Studio API кілтін енгізіңіз."
-        AppLanguage.RUSSIAN -> "Для работы Google Hydrogen укажите API-ключ Google AI Studio в Настройках."
-        AppLanguage.ENGLISH -> "Enter your Google AI Studio API key in Settings to use Google Hydrogen."
+    private fun missingApiKeyError(
+        language: AppLanguage,
+        modelDisplayName: String = CloudGoogleAiModel.HYDROGEN.fullDisplayName,
+    ): String = when (language) {
+        AppLanguage.KAZAKH -> "$modelDisplayName үшін Баптауларда Google AI Studio API кілтін енгізіңіз."
+        AppLanguage.RUSSIAN -> "Для работы $modelDisplayName укажите API-ключ Google AI Studio в Настройках."
+        AppLanguage.ENGLISH -> "Enter your Google AI Studio API key in Settings to use $modelDisplayName."
     }
 
     companion object {
         const val MODEL_ID_HYDROGEN: String = "gemini-4-hydrogen"
+        const val MODEL_ID_NEON: String = "gemini-4-neon"
+        const val MODEL_ID_HELIUM: String = "gemini-4-helium"
         const val DEFAULT_BASE_URL: String = "https://generativelanguage.googleapis.com"
         const val DEFAULT_THINKING_LEVEL: String = "medium"
         private const val CONNECT_TIMEOUT_MS: Int = 15_000

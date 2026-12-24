@@ -57,6 +57,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
@@ -68,6 +69,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
@@ -163,6 +165,7 @@ import app.dapter.finance.core.ai.context.AiMascotPersona
 import app.dapter.finance.core.ai.query.HistoryQueryIntent
 import app.dapter.finance.core.ai.query.HistoryQueryResult
 import app.dapter.finance.core.ai.runtime.BackendMode
+import app.dapter.finance.core.ai.runtime.CloudGoogleAiModel
 import app.dapter.finance.core.ai.runtime.LocalAiModelProfile
 import app.dapter.finance.core.ai.runtime.LocalModelState
 import app.dapter.finance.presentation.components.LocalAiModelCatalogSheet
@@ -240,8 +243,10 @@ fun ChatScreen(
     modifier: Modifier = Modifier,
     mascotType: AiMascotType = AiMascotType.DAPY,
     aiEngineMode: String = "LOCAL",
+    cloudAiModel: String = CloudGoogleAiModel.HYDROGEN.modelId,
     hasHydrogenApiKey: Boolean = false,
     userName: String = "",
+    onSelectCloudAiModel: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenTransactions: (String?) -> Unit = {},
 ) {
@@ -318,8 +323,10 @@ fun ChatScreen(
         onResetChat = { viewModel.resetConversation() },
         mascotType = mascotType,
         aiEngineMode = aiEngineMode,
+        cloudAiModel = cloudAiModel,
         hasHydrogenApiKey = hasHydrogenApiKey,
         userName = userName,
+        onSelectCloudAiModel = onSelectCloudAiModel,
         onOpenSettings = onOpenSettings,
         localModelState = localModelState,
         recommendedModelProfile = viewModel.recommendedLocalModelProfile(),
@@ -369,8 +376,10 @@ fun ChatScreenContent(
     onResetChat: () -> Unit = {},
     mascotType: AiMascotType = AiMascotType.DAPY,
     aiEngineMode: String = "LOCAL",
+    cloudAiModel: String = CloudGoogleAiModel.HYDROGEN.modelId,
     hasHydrogenApiKey: Boolean = false,
     userName: String = "",
+    onSelectCloudAiModel: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     localModelState: LocalModelState = LocalModelState.Installed("local", "", 0L, null),
     recommendedModelProfile: LocalAiModelProfile = LocalAiModelProfile.GEMMA4_E2B,
@@ -498,6 +507,8 @@ fun ChatScreenContent(
     val chatTheme = rememberAiMascotChatTheme(mascotType)
     val isNewChat = messages.isEmpty() && effectivePendingReviews.isEmpty() && !isGenerating
     val isCloudHydrogenMode = aiEngineMode.equals("CLOUD_HYDROGEN", ignoreCase = true)
+    val selectedCloudModel = remember(cloudAiModel) { CloudGoogleAiModel.fromKey(cloudAiModel) }
+    var showCloudModelSheet by remember { mutableStateOf(false) }
     val dapyMood = when {
         effectivePendingReviews.isNotEmpty() -> DapyMascotMood.MAKING_CHANGES
         hasActiveStreamingText -> DapyMascotMood.SPEAKING
@@ -830,6 +841,28 @@ fun ChatScreenContent(
                     },
                 )
 
+                AnimatedVisibility(
+                    visible = isCloudHydrogenMode,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CloudModelSelectorPill(
+                            selectedModel = selectedCloudModel,
+                            onClick = {
+                                tactile.onClick()
+                                onUserInteraction()
+                                showCloudModelSheet = true
+                            },
+                        )
+                    }
+                }
+
                 val showPinnedModelBanner = !isCloudHydrogenMode && (
                     localModelState is LocalModelState.Downloading ||
                         (isNewChat && localModelState !is LocalModelState.Installed)
@@ -860,6 +893,7 @@ fun ChatScreenContent(
                 ) {
                     HydrogenApiKeyPromptBanner(
                         language = strings.language,
+                        modelDisplayName = selectedCloudModel.fullDisplayName,
                         onOpenSettings = onOpenSettings,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -954,6 +988,19 @@ fun ChatScreenContent(
                     onAttachFromGallery()
                 },
                 onDismiss = { showAttachSheet = false },
+            )
+        }
+
+        if (showCloudModelSheet) {
+            CloudModelPickerBottomSheet(
+                selectedModel = selectedCloudModel,
+                language = strings.language,
+                onSelectModel = { model ->
+                    tactile.onToggle()
+                    showCloudModelSheet = false
+                    onSelectCloudAiModel(model.modelId)
+                },
+                onDismiss = { showCloudModelSheet = false },
             )
         }
     }
@@ -2180,8 +2227,159 @@ private fun previewContext(): AiFinancialContext = AiFinancialContext(
 )
 
 @Composable
+private fun CloudModelSelectorPill(
+    selectedModel: CloudGoogleAiModel,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .heightIn(min = 36.dp)
+            .testTag(ChatScreenTags.BACKEND_BADGE),
+        shape = PillShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Cloud,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = selectedModel.displayName,
+                style = MaterialTheme.typography.labelMediumEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CloudModelPickerBottomSheet(
+    selectedModel: CloudGoogleAiModel,
+    language: AppLanguage,
+    onSelectModel: (CloudGoogleAiModel) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = when (language) {
+                    AppLanguage.KAZAKH -> "Cloud Google AI моделі"
+                    AppLanguage.RUSSIAN -> "Модель Cloud Google AI"
+                    AppLanguage.ENGLISH -> "Cloud Google AI model"
+                },
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                val models = CloudGoogleAiModel.entries
+                models.forEachIndexed { index, model ->
+                    val isSelected = model == selectedModel
+                    SegmentedListItem(
+                        selected = isSelected,
+                        onClick = { onSelectModel(model) },
+                        shapes = ListItemDefaults.segmentedShapes(index = index, count = models.size),
+                        colors = ListItemDefaults.segmentedColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        leadingContent = {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Cloud,
+                                    contentDescription = null,
+                                    tint = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        },
+                        trailingContent = if (isSelected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        supportingContent = {
+                            Text(
+                                text = model.modelId,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("chat_cloud_model_${model.name.lowercase()}"),
+                    ) {
+                        Text(
+                            text = model.fullDisplayName,
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HydrogenApiKeyPromptBanner(
     language: AppLanguage,
+    modelDisplayName: String = CloudGoogleAiModel.HYDROGEN.fullDisplayName,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2215,9 +2413,9 @@ private fun HydrogenApiKeyPromptBanner(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = when (language) {
-                        AppLanguage.KAZAKH -> "Google Hydrogen API кілті қажет"
-                        AppLanguage.RUSSIAN -> "Нужен API-ключ Google Hydrogen"
-                        AppLanguage.ENGLISH -> "Google Hydrogen API key needed"
+                        AppLanguage.KAZAKH -> "$modelDisplayName API кілті қажет"
+                        AppLanguage.RUSSIAN -> "Нужен API-ключ $modelDisplayName"
+                        AppLanguage.ENGLISH -> "$modelDisplayName API key needed"
                     },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import app.dapter.finance.core.ai.runtime.CloudGoogleAiModel
 import app.dapter.finance.data.local.dao.UserSettingsDao
 import app.dapter.finance.data.local.entity.UserSettingsEntity
 import app.dapter.finance.data.security.KeyStoreSecretCipher
@@ -43,6 +44,7 @@ data class UserProfile(
     val showNavLabels: Boolean = true,
     val aiMascot: String = "dapy", // "dapy", "octo", "capy"
     val aiEngineMode: String = "LOCAL", // "LOCAL", "CLOUD_HYDROGEN"
+    val cloudAiModel: String = CloudGoogleAiModel.HYDROGEN.modelId,
     val aiEnableThinking: Boolean = false,
     val googleHydrogenApiKey: String = "",
     val enableDeveloperMcp: Boolean = false
@@ -98,6 +100,9 @@ class UserProfileManager(
                         showNavLabels = prefs.getBoolean("show_nav_labels", true),
                         aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
                         aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
+                        cloudAiModel = CloudGoogleAiModel.fromKey(
+                            prefs.getString(PREF_KEY_CLOUD_AI_MODEL, CloudGoogleAiModel.HYDROGEN.modelId)
+                        ).modelId,
                         aiEnableThinking = prefs.getBoolean("ai_enable_thinking", false),
                         googleHydrogenApiKey = KeyStoreSecretCipher.readOrMigrateSecret(
                             prefs = prefs,
@@ -170,6 +175,9 @@ class UserProfileManager(
             showNavLabels = prefs.getBoolean("show_nav_labels", true),
             aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
             aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
+            cloudAiModel = CloudGoogleAiModel.fromKey(
+                prefs.getString(PREF_KEY_CLOUD_AI_MODEL, CloudGoogleAiModel.HYDROGEN.modelId)
+            ).modelId,
             aiEnableThinking = prefs.getBoolean("ai_enable_thinking", false),
             googleHydrogenApiKey = KeyStoreSecretCipher.readOrMigrateSecret(
                 prefs = prefs,
@@ -511,6 +519,13 @@ class UserProfileManager(
         _profileFlow.value = updated
     }
 
+    fun setCloudAiModel(modelId: String) {
+        val safeModelId = CloudGoogleAiModel.fromKey(modelId).modelId
+        prefs.edit().putString(PREF_KEY_CLOUD_AI_MODEL, safeModelId).apply()
+        val updated = _profileFlow.value.copy(cloudAiModel = safeModelId)
+        _profileFlow.value = updated
+    }
+
     fun setGoogleHydrogenApiKey(apiKey: String) {
         val cleaned = apiKey.trim()
         KeyStoreSecretCipher.writeSecret(
@@ -550,6 +565,7 @@ class UserProfileManager(
     companion object {
         private const val PROFILE_SECRET_KEY_ALIAS = "dapter_profile_secret_key"
         private const val PREF_KEY_HYDROGEN_API_KEY = "google_hydrogen_api_key"
+        private const val PREF_KEY_CLOUD_AI_MODEL = "cloud_ai_model"
         private const val AVATAR_MAX_DIMENSION_PX = 512
         private const val AVATAR_COMPRESSION_QUALITY = 82
         private const val AVATAR_COMPACT_THRESHOLD_BYTES = 150L * 1024L

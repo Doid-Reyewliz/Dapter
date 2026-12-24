@@ -2947,16 +2947,16 @@ class MainViewModel(
 
         val (brand, defaultName, colorHex) = when {
             lower.contains("kaspi") || lower.contains("каспи") -> Triple(BankBrand.KASPI, "Kaspi Gold", BankBrand.KASPI.defaultColorHex)
-            lower.contains("freedom") || lower.contains("фридом") -> Triple(BankBrand.FREEDOM, "Freedom Bank", BankBrand.FREEDOM.defaultColorHex)
-            lower.contains("bereke") || lower.contains("береке") -> Triple(BankBrand.BEREKE, "Bereke Bank", BankBrand.BEREKE.defaultColorHex)
-            lower.contains("halyk") || lower.contains("халык") -> Triple(BankBrand.HALYK, "Halyk Bank", BankBrand.HALYK.defaultColorHex)
-            lower.contains("forte") || lower.contains("форте") -> Triple(BankBrand.FORTE, "Forte Bank", BankBrand.FORTE.defaultColorHex)
-            lower.contains("jusan") || lower.contains("жусан") -> Triple(BankBrand.JUSAN, "Jusan Bank", BankBrand.JUSAN.defaultColorHex)
-            lower.contains("centercredit") || lower.contains("bcc") || lower.contains("бцк") -> Triple(BankBrand.BCC, "Банк ЦентрКредит", BankBrand.BCC.defaultColorHex)
-            lower.contains("smartbank") || lower.contains("eubank") || lower.contains("евразий") -> Triple(BankBrand.EUBANK, "Eurasian Bank", BankBrand.EUBANK.defaultColorHex)
-            lower.contains("home credit") || lower.contains("homecredit") || lower.contains("хоум") -> Triple(BankBrand.HCB, "Home Credit Bank", BankBrand.HCB.defaultColorHex)
+            lower.contains("freedom") || lower.contains("фридом") -> Triple(BankBrand.FREEDOM, "Freedom", BankBrand.FREEDOM.defaultColorHex)
+            lower.contains("bereke") || lower.contains("береке") -> Triple(BankBrand.BEREKE, "Bereke", BankBrand.BEREKE.defaultColorHex)
+            lower.contains("halyk") || lower.contains("халык") -> Triple(BankBrand.HALYK, "Halyk", BankBrand.HALYK.defaultColorHex)
+            lower.contains("forte") || lower.contains("форте") -> Triple(BankBrand.FORTE, "Forte", BankBrand.FORTE.defaultColorHex)
+            lower.contains("jusan") || lower.contains("жусан") -> Triple(BankBrand.JUSAN, "Jusan", BankBrand.JUSAN.defaultColorHex)
+            lower.contains("centercredit") || lower.contains("bcc") || lower.contains("бцк") -> Triple(BankBrand.BCC, "ЦентрКредит", BankBrand.BCC.defaultColorHex)
+            lower.contains("smartbank") || lower.contains("eubank") || lower.contains("евразий") -> Triple(BankBrand.EUBANK, "Eurasian", BankBrand.EUBANK.defaultColorHex)
+            lower.contains("home credit") || lower.contains("homecredit") || lower.contains("хоум") -> Triple(BankBrand.HCB, "Home Credit", BankBrand.HCB.defaultColorHex)
             lower.contains("simply") || lower.contains("симпл") -> Triple(BankBrand.SIMPLY, "Simply", BankBrand.SIMPLY.defaultColorHex)
-            else -> Triple(BankBrand.OTHER, bankName.ifBlank { "Bank Account" }, "#00897B")
+            else -> Triple(BankBrand.OTHER, app.dapter.finance.domain.model.stripDefaultBankWord(bankName).ifBlank { "Account" }, "#00897B")
         }
 
         val newAcc = Account(
@@ -3036,6 +3036,10 @@ class MainViewModel(
 
     fun setAiEngineMode(mode: String) {
         userProfileManager.setAiEngineMode(mode)
+    }
+
+    fun setCloudAiModel(modelId: String) {
+        userProfileManager.setCloudAiModel(modelId)
     }
 
     fun setAiEnableThinking(enabled: Boolean) {
