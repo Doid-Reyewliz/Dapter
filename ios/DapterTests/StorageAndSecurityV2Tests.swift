@@ -636,49 +636,55 @@ final class StorageAndSecurityV2Tests: XCTestCase {
         // 2. Large > 64 KB multi-chunk Android v2 gzip AES-256-GCM backup round-trip
         let tsMs: Int64 = 1_789_600_000_000
         let txCount = 450
-        let largeTxs: [[String: Any]] = (1...txCount).map { idx in
-            [
-                "id": idx,
-                "accountId": 1,
-                "categoryId": 10,
-                "merchant": "Merchant #\(idx) — Magnum Cash & Carry Almaty Store Branch \(idx)",
-                "amount": Double(1_000 + idx),
-                "currency": "KZT",
-                "type": "EXPENSE",
-                "timestamp": tsMs + Int64(idx * 60_000),
-                "note": "Large multi-chunk gzip verification note payload \(String(repeating: "x", count: 40))",
-                "tagsString": "bulk,gzip",
-                "isAutoCaptured": false
-            ]
+        let notePadding = String(repeating: "x", count: 40)
+        let noteText = "Large multi-chunk gzip verification note payload \(notePadding)"
+        var largeTxs: [[String: Any]] = []
+        largeTxs.reserveCapacity(txCount)
+        for idx in 1...txCount {
+            var row: [String: Any] = [:]
+            row["id"] = idx
+            row["accountId"] = 1
+            row["categoryId"] = 10
+            row["merchant"] = "Merchant #\(idx) — Magnum Cash & Carry Almaty Store Branch \(idx)"
+            row["amount"] = Double(1_000 + idx)
+            row["currency"] = "KZT"
+            row["type"] = "EXPENSE"
+            row["timestamp"] = tsMs + Int64(idx * 60_000)
+            row["note"] = noteText
+            row["tagsString"] = "bulk,gzip"
+            row["isAutoCaptured"] = false
+            largeTxs.append(row)
         }
-        let largeAndroidBackup: [String: Any] = [
-            "createdAt": tsMs,
-            "user": ["name": "Мурат", "themeMode": "DARK"],
-            "accounts": [
-                [
-                    "id": 1,
-                    "name": "Kaspi Gold",
-                    "type": "DEBIT_CARD",
-                    "bankBrand": "kaspi",
-                    "lastFourDigits": "4821",
-                    "balance": 990_000.0,
-                    "currency": "KZT",
-                    "colorHex": "#F14635",
-                    "isArchived": false
-                ]
-            ],
-            "categories": [
-                [
-                    "id": 10,
-                    "name": "Продукты",
-                    "type": "EXPENSE",
-                    "keywords": "magnum",
-                    "iconName": "shopping_cart",
-                    "colorHex": "#10B981"
-                ]
-            ],
-            "transactions": largeTxs
-        ]
+
+        var userDict: [String: Any] = [:]
+        userDict["name"] = "Мурат"
+        userDict["themeMode"] = "DARK"
+
+        var accountDict: [String: Any] = [:]
+        accountDict["id"] = 1
+        accountDict["name"] = "Kaspi Gold"
+        accountDict["type"] = "DEBIT_CARD"
+        accountDict["bankBrand"] = "kaspi"
+        accountDict["lastFourDigits"] = "4821"
+        accountDict["balance"] = 990_000.0
+        accountDict["currency"] = "KZT"
+        accountDict["colorHex"] = "#F14635"
+        accountDict["isArchived"] = false
+
+        var categoryDict: [String: Any] = [:]
+        categoryDict["id"] = 10
+        categoryDict["name"] = "Продукты"
+        categoryDict["type"] = "EXPENSE"
+        categoryDict["keywords"] = "magnum"
+        categoryDict["iconName"] = "shopping_cart"
+        categoryDict["colorHex"] = "#10B981"
+
+        var largeAndroidBackup: [String: Any] = [:]
+        largeAndroidBackup["createdAt"] = tsMs
+        largeAndroidBackup["user"] = userDict
+        largeAndroidBackup["accounts"] = [accountDict]
+        largeAndroidBackup["categories"] = [categoryDict]
+        largeAndroidBackup["transactions"] = largeTxs
 
         let rawLargeJson = try JSONSerialization.data(withJSONObject: largeAndroidBackup)
         XCTAssertGreaterThan(rawLargeJson.count, 65_536, "Plain JSON must exceed 64 KB decompression chunk size")
@@ -699,14 +705,14 @@ final class StorageAndSecurityV2Tests: XCTestCase {
             salt: salt,
             iv: iv
         )
-        let wireData = try JSONSerialization.data(withJSONObject: [
-            "version": 2,
-            "encrypted": true,
-            "compression": "gzip",
-            "salt": salt.base64EncodedString(),
-            "iv": iv.base64EncodedString(),
-            "ciphertext": cipherAndTag.base64EncodedString()
-        ])
+        var wireDict: [String: Any] = [:]
+        wireDict["version"] = 2
+        wireDict["encrypted"] = true
+        wireDict["compression"] = "gzip"
+        wireDict["salt"] = salt.base64EncodedString()
+        wireDict["iv"] = iv.base64EncodedString()
+        wireDict["ciphertext"] = cipherAndTag.base64EncodedString()
+        let wireData = try JSONSerialization.data(withJSONObject: wireDict)
 
         let decoded = try BackupExportService.shared.parseBackupResult(
             data: wireData,

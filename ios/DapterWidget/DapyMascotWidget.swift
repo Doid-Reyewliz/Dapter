@@ -76,8 +76,8 @@ struct DapyMascotWidget: Widget {
         StaticConfiguration(kind: Self.kind, provider: DapyMascotTimelineProvider()) { entry in
             DapyMascotWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName(LocalizedStringResource("Dapy Assistant"))
-        .description(LocalizedStringResource("Your financial companion with Safe-to-Spend & AI Chat shortcuts"))
+        .configurationDisplayName("Dapy Assistant")
+        .description("Your financial companion with Safe-to-Spend & AI Chat shortcuts")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

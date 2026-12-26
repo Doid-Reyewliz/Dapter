@@ -75,8 +75,8 @@ struct SafeToSpendWidget: Widget {
         StaticConfiguration(kind: Self.kind, provider: SafeToSpendTimelineProvider()) { entry in
             SafeToSpendWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName(LocalizedStringResource("Safe-to-Spend"))
-        .description(LocalizedStringResource("Daily spending allowance & monthly budget pace"))
+        .configurationDisplayName("Safe-to-Spend")
+        .description("Daily spending allowance & monthly budget pace")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
     }
 }

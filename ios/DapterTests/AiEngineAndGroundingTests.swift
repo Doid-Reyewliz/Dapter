@@ -90,7 +90,7 @@ final class AiEngineAndGroundingTests: XCTestCase {
                 currency: "KZT",
                 type: .expense,
                 categoryId: FinancialCategory.idFood,
-                subcategoryId: FinancialCategory.idGroceriesSubcategory,
+                subcategoryId: UUID(uuidString: "22222222-2222-2222-2222-222222222201")!,
                 date: fixedNow.addingTimeInterval(-2 * 86_400),
                 accountId: kaspi.id,
                 bankSource: "Kaspi Bank",
@@ -103,7 +103,7 @@ final class AiEngineAndGroundingTests: XCTestCase {
                 currency: "KZT",
                 type: .expense,
                 categoryId: FinancialCategory.idFood,
-                subcategoryId: FinancialCategory.idCoffeeSubcategory,
+                subcategoryId: UUID(uuidString: "22222222-2222-2222-2222-222222222206")!,
                 date: fixedNow.addingTimeInterval(-1 * 86_400),
                 accountId: kaspi.id,
                 bankSource: "Kaspi Bank"
@@ -114,7 +114,7 @@ final class AiEngineAndGroundingTests: XCTestCase {
                 currency: "KZT",
                 type: .expense,
                 categoryId: FinancialCategory.idTransport,
-                subcategoryId: FinancialCategory.idTaxiSubcategory,
+                subcategoryId: UUID(uuidString: "22222222-2222-2222-2222-222222222210")!,
                 date: fixedNow.addingTimeInterval(-3 * 86_400),
                 accountId: freedom.id,
                 bankSource: "Freedom Bank"
@@ -138,7 +138,7 @@ final class AiEngineAndGroundingTests: XCTestCase {
                 currency: "KZT",
                 type: .expense,
                 categoryId: FinancialCategory.idFood,
-                subcategoryId: FinancialCategory.idGroceriesSubcategory,
+                subcategoryId: UUID(uuidString: "22222222-2222-2222-2222-222222222201")!,
                 date: utcCalendar.date(byAdding: .month, value: -1, to: fixedNow)!,
                 accountId: kaspi.id,
                 bankSource: "Kaspi Bank"
