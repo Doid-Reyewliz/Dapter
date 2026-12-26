@@ -78,7 +78,7 @@ import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.MaterialMotionTokens
-import app.dapter.finance.presentation.components.MiniBankDot
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.formatCurrencyAmount
 import app.dapter.finance.presentation.components.formatKzt
 import app.dapter.finance.presentation.components.formatSignedCurrencyAmount
@@ -143,10 +143,14 @@ fun TransactionDetailView(
         onBack()
     }
 
-    val fullDateFormat = remember { SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()) }
-    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-    val dateString = remember(transaction.timestamp) { fullDateFormat.format(Date(transaction.timestamp)) }
-    val timeString = remember(transaction.timestamp) { timeFormat.format(Date(transaction.timestamp)) }
+    val fullDateFormat = remember(strings.language) {
+        SimpleDateFormat("EEEE, d MMMM yyyy", Locale.forLanguageTag(strings.language.code))
+    }
+    val timeFormat = remember(strings.language) {
+        SimpleDateFormat("HH:mm:ss", Locale.forLanguageTag(strings.language.code))
+    }
+    val dateString = remember(transaction.timestamp, fullDateFormat) { fullDateFormat.format(Date(transaction.timestamp)) }
+    val timeString = remember(transaction.timestamp, timeFormat) { timeFormat.format(Date(transaction.timestamp)) }
 
     val sign = when (transaction.type) {
         TransactionType.INCOME -> "+"
@@ -775,13 +779,11 @@ fun TransactionDetailView(
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     account?.let { acc ->
-                                        val brandColor = try {
-                                            Color(android.graphics.Color.parseColor(acc.colorHex))
-                                        } catch (_: Exception) {
-                                            MaterialTheme.colorScheme.primary
-                                        }
-                                        MiniBankDot(color = brandColor)
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                        BankBrandLogo(
+                                            bankBrand = acc.bankBrand,
+                                            size = 20.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
                                     }
                                     Text(
                                         text = account?.name ?: "Primary Account",
@@ -841,13 +843,22 @@ fun TransactionDetailView(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(
-                                            text = toAccount.name,
-                                            style = MaterialTheme.typography.bodyMediumEmphasized,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            BankBrandLogo(
+                                                bankBrand = toAccount.bankBrand,
+                                                size = 16.dp
+                                            )
+                                            Text(
+                                                text = toAccount.name,
+                                                style = MaterialTheme.typography.bodyMediumEmphasized,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -951,8 +962,15 @@ fun TransactionDetailView(
                         }
                     }
 
-                    // Tags Section (if any)
-                    if (transaction.tags.isNotEmpty()) {
+                    // Tags Section (hide internal auto_captured technical tag)
+                    val visibleTags = remember(transaction.tags) {
+                        transaction.tags.filterNot { tag ->
+                            val clean = tag.removePrefix("#").trim()
+                            clean.equals("auto_captured", ignoreCase = true) ||
+                                clean.equals("auto captured", ignoreCase = true)
+                        }
+                    }
+                    if (visibleTags.isNotEmpty()) {
                         BentoCard(
                             modifier = Modifier.fillMaxWidth(),
                             cornerSize = 22.dp,
@@ -977,7 +995,7 @@ fun TransactionDetailView(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    transaction.tags.forEach { tag ->
+                                    visibleTags.forEach { tag ->
                                         Surface(
                                             shape = ChipShape,
                                             color = MaterialTheme.colorScheme.surfaceContainerHighest

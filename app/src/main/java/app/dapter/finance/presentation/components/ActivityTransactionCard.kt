@@ -18,6 +18,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -195,7 +198,7 @@ fun detectCashbackAmount(tx: Transaction, children: List<Transaction> = emptyLis
  * - WCAG 2.1 AA/AAA typography for tabular amounts, merchant, and bank tags
  * - >= 48.dp touch targets on all interactive controls
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ActivityTransactionCard(
     tx: Transaction,
@@ -224,17 +227,15 @@ fun ActivityTransactionCard(
     val strings = LocalAppStrings.current
     val isDark = isDapterDarkTheme()
     val tactile = rememberTactileFeedback()
-    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val timeFormat = remember(strings.language) {
+        SimpleDateFormat("HH:mm", Locale.forLanguageTag(strings.language.code))
+    }
 
     val isGroupParent = children.isNotEmpty()
     val netAmount = if (isGroupParent) TransactionGroup.calculateNetAmount(tx, children) else tx.amount
 
-    val accessibleBankTextColor = remember(account, isDark) {
-        getAccessibleBankBrandTextColor(account?.bankBrand, isDark)
-    }
     val categoryColor = remember(category) { CategoryVisualRegistry.getColor(category?.colorHex) }
     val catShape = remember(category) { CategoryVisualRegistry.getCategoryShape(category?.iconName) }
-    val cashbackAmount = remember(tx, children) { detectCashbackAmount(tx, children) }
     val hasNote = remember(tx.note) { tx.note.isNotBlank() }
 
     val cardShape = remember(itemPosition) {
@@ -409,6 +410,7 @@ fun ActivityTransactionCard(
                             style = MaterialTheme.typography.titleMediumEmphasized,
                             color = cardPrimaryTextColor,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .then(sharedMerchantModifier)
@@ -428,49 +430,16 @@ fun ActivityTransactionCard(
                                 )
                             }
                         }
-
-                        if (isGroupParent) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                shape = MaterialTheme.shapes.extraSmall,
-                                color = MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Layers,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(11.dp),
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                    Text(
-                                        text = "${strings.groupedBadge} 1+${children.size}",
-                                        style = MaterialTheme.typography.labelSmallEmphasized,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                        }
                     }
 
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     // Account & Category Subtitle Row
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (account != null) {
-                            Text(
-                                text = account.name,
-                                style = MaterialTheme.typography.labelSmallEmphasized,
-                                color = accessibleBankTextColor,
-                                maxLines = 1
-                            )
-                        }
+                        BankPill(account = account)
 
                         // High-Contrast Category Chip
                         val subcategory = subcategories.firstOrNull { it.id == tx.subcategoryId }
@@ -481,7 +450,7 @@ fun ActivityTransactionCard(
                                 color = MaterialTheme.colorScheme.surfaceContainerLow
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
@@ -495,27 +464,40 @@ fun ActivityTransactionCard(
                                         text = categoryTitle,
                                         style = MaterialTheme.typography.labelSmallEmphasized,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Cashback badge if detected
-                    if (cashbackAmount != null && cashbackAmount > 0.0) {
-                        Spacer(modifier = Modifier.height(3.dp))
+                    // Grouped indicator placed below Account & Category labels
+                    if (isGroupParent) {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Surface(
                             shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.mintBadgeColor,
-                            modifier = Modifier.testTag("cashback_badge_${tx.id}")
+                            color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
-                            Text(
-                                text = "+${formatKzt(cashbackAmount)} cashback",
-                                style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
-                                color = MaterialTheme.onMintBadgeColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Layers,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(11.dp),
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = "${strings.groupedBadge} 1+${children.size}",
+                                    style = MaterialTheme.typography.labelSmallEmphasized,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 

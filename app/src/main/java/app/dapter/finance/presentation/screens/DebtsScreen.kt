@@ -67,6 +67,7 @@ import app.dapter.finance.domain.model.DebtType
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.util.MoneyMath
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.M3ButtonGroupItem
 import app.dapter.finance.presentation.components.M3ExpressiveConnectedButtonGroup
@@ -224,7 +225,7 @@ fun DebtsScreen(
                 },
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(DapterShapes.large)
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .testTag("debts_back_btn")
             ) {
@@ -529,9 +530,12 @@ private fun DebtCardItem(
     onRepayClick: () -> Unit,
     onSettleClick: () -> Unit
 ) {
+    val strings = app.dapter.finance.presentation.localization.LocalAppStrings.current
     val tactile = rememberTactileFeedback()
     val linkedAccount = accounts.find { it.id == debt.linkedAccountId }
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val dateFormat = remember(strings.language) {
+        SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag(strings.language.code))
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -651,13 +655,12 @@ private fun DebtCardItem(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Progress Bar
-            LinearProgressIndicator(
-                progress = { debt.progress },
+            // Expressive Progress Bar
+            androidx.compose.material3.LinearWavyProgressIndicator(
+                progress = { debt.progress.coerceIn(0f, 1f) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape),
+                    .height(8.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
@@ -708,13 +711,11 @@ private fun DebtCardItem(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.CreditCard,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(13.dp)
+                                BankBrandLogo(
+                                    bankBrand = linkedAccount.bankBrand,
+                                    size = 14.dp
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = linkedAccount.name,
                                     style = MaterialTheme.typography.labelSmall,
@@ -933,6 +934,12 @@ private fun AddDebtDialog(
                                     tactile.onClick()
                                     selectedAccountId = acc.id
                                 },
+                                leadingIcon = {
+                                    BankBrandLogo(
+                                        bankBrand = acc.bankBrand,
+                                        size = 18.dp
+                                    )
+                                },
                                 label = { Text(acc.name) },
                                 shape = ChipShape,
                                 modifier = Modifier
@@ -1087,6 +1094,12 @@ private fun RepayDebtDialog(
                                     tactile.onClick()
                                     selectedAccountId = acc.id
                                 },
+                                leadingIcon = {
+                                    BankBrandLogo(
+                                        bankBrand = acc.bankBrand,
+                                        size = 18.dp
+                                    )
+                                },
                                 label = { Text(acc.name) },
                                 shape = ChipShape,
                                 modifier = Modifier
@@ -1211,6 +1224,12 @@ private fun SettleDebtDialog(
                                 onClick = {
                                     tactile.onClick()
                                     selectedAccountId = acc.id
+                                },
+                                leadingIcon = {
+                                    BankBrandLogo(
+                                        bankBrand = acc.bankBrand,
+                                        size = 18.dp
+                                    )
                                 },
                                 label = { Text(acc.name) },
                                 shape = ChipShape,

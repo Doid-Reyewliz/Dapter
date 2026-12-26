@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Subcategory
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.localization.AppLanguage
@@ -573,6 +574,12 @@ fun QuickFilterBottomSheet(
                             onClick = {
                                 tactile.onToggle()
                                 onSelectAccount(if (isSelected) null else account.id)
+                            },
+                            leadingIcon = {
+                                BankBrandLogo(
+                                    bankBrand = account.bankBrand,
+                                    size = 18.dp
+                                )
                             },
                             label = {
                                 Text(

@@ -20,9 +20,21 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
+
+/** Zero-dependency compile-compatible stubs replacing the removed `dev.chrisbanes.haze` library. */
+@Deprecated("Pure tonal surface policy retires Haze backdrop blur.")
+class HazeState
+
+@Deprecated("Pure tonal surface policy retires Haze backdrop blur.")
+data class HazeTint(val color: Color)
+
+@Deprecated("Pure tonal surface policy retires Haze backdrop blur.")
+data class HazeStyle(
+    val backgroundColor: Color = Color.Unspecified,
+    val tint: HazeTint? = null,
+    val blurRadius: Dp = 0.dp,
+    val noiseFactor: Float = 0f
+)
 
 /**
  * Retained as a compile-compatible bridge until M2/M3 screen migration completes.

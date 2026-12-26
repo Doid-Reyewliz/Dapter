@@ -330,17 +330,12 @@ fun HeaderTypographyDialog(
                     }
                 }
 
-                // TABS ROW (50% / 50% split)
-                TabRow(
+                // M3 PrimaryTabRow (50% / 50% split)
+                val strings = app.dapter.finance.presentation.localization.LocalAppStrings.current
+                androidx.compose.material3.PrimaryTabRow(
                     selectedTabIndex = selectedTab,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     contentColor = MaterialTheme.colorScheme.primary,
-                    indicator = { tabPositions ->
-                        SecondaryIndicator(
-                            Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    },
                     modifier = Modifier.clip(CardShape)
                 ) {
                     Tab(
@@ -351,7 +346,11 @@ fun HeaderTypographyDialog(
                         },
                         text = {
                             Text(
-                                "Customize",
+                                text = when (strings.language) {
+                                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Баптау"
+                                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Настроить"
+                                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Customize"
+                                },
                                 style = MaterialTheme.typography.labelLargeEmphasized
                             )
                         },
@@ -365,7 +364,11 @@ fun HeaderTypographyDialog(
                         },
                         text = {
                             Text(
-                                "M3 Presets",
+                                text = when (strings.language) {
+                                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Пресеттер"
+                                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Пресеты"
+                                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Presets"
+                                },
                                 style = MaterialTheme.typography.labelLargeEmphasized
                             )
                         },

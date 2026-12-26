@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import app.dapter.finance.data.notification.FinFlowForegroundService
 import app.dapter.finance.domain.model.BankBrand
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.DapterPageHeader
@@ -919,6 +920,12 @@ fun BankIntegrationScreen(
                                                 selectedTargetAccountId = acc.id
                                                 onSelectTargetAccount(acc.id)
                                                 tactile.onClick()
+                                            },
+                                            leadingIcon = {
+                                                BankBrandLogo(
+                                                    bankBrand = acc.bankBrand,
+                                                    size = 18.dp
+                                                )
                                             },
                                             label = { Text(acc.name, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                                             shape = ChipShape,

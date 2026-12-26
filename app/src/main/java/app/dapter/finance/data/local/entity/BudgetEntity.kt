@@ -1,10 +1,17 @@
 package app.dapter.finance.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import app.dapter.finance.domain.model.Budget
 
-@Entity(tableName = "budgets")
+@Entity(
+    tableName = "budgets",
+    indices = [
+        Index(value = ["monthKey"]),
+        Index(value = ["categoryId"])
+    ]
+)
 data class BudgetEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val categoryId: Long,

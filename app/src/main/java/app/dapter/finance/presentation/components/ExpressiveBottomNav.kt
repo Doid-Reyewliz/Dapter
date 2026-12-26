@@ -2,16 +2,19 @@ package app.dapter.finance.presentation.components
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -19,7 +22,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,17 +34,22 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.FloatingToolbarDefaults
@@ -55,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -65,9 +73,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -76,8 +87,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.presentation.viewmodel.NavTab
 import app.dapter.finance.ui.theme.DapterTheme
@@ -152,6 +165,8 @@ fun ExpressiveBottomNav(
     currentTab: NavTab,
     onTabSelect: (NavTab) -> Unit,
     onActionClick: () -> Unit = {},
+    onOpenAiChat: (() -> Unit)? = null,
+    aiMascot: AiMascotType = AiMascotType.DAPY,
     isFilterMenuExpanded: Boolean = false,
     showNavLabels: Boolean = true,
     pagerProgress: (() -> Float)? = null,
@@ -185,6 +200,8 @@ fun ExpressiveBottomNav(
     val fabPressSpring = ExpressiveMotionTokens.fastSpatial<Float>()
     val fastEffectsSpec = ExpressiveMotionTokens.fastEffects<Float>()
     val fastEffectsColorSpec = ExpressiveMotionTokens.fastEffects<Color>()
+    val labelExpandSpec = ExpressiveMotionTokens.defaultSpatial<IntSize>()
+    val labelShrinkSpec = ExpressiveMotionTokens.fastEffects<IntSize>()
 
     // Keep indicatorProgress aligned with external pager swiping and settle cleanly if a swipe is cancelled
     LaunchedEffect(hasPagerProgressProvider, animatorsEnabled) {
@@ -247,20 +264,58 @@ fun ExpressiveBottomNav(
     val activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer
     val inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant
 
+    val scrimBgColor = MaterialTheme.colorScheme.background
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.45f to scrimBgColor.copy(alpha = 0.78f),
+                        1.0f to scrimBgColor
+                    )
+                )
+            }
             .navigationBarsPadding()
             .imePadding()
-            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
         contentAlignment = Alignment.Center
     ) {
+        val strings = LocalAppStrings.current
+        val isTransactions = displayedTabs.getOrNull(effectiveSelectedTabIndex) == NavTab.TRANSACTIONS
+        val showCloseState = isTransactions && isFilterMenuExpanded
+        val vibrantColors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()
+
+        val targetFabContainerColor = if (showCloseState) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            vibrantColors.fabContainerColor
+        }
+        val targetFabContentColor = if (showCloseState) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            vibrantColors.fabContentColor
+        }
+        val fabContainerColor by animateColorAsState(
+            targetValue = targetFabContainerColor,
+            animationSpec = fastEffectsColorSpec,
+            label = "fabContainerColor"
+        )
+        val fabContentColor by animateColorAsState(
+            targetValue = targetFabContentColor,
+            animationSpec = fastEffectsColorSpec,
+            label = "fabContentColor"
+        )
+        val fabShape = if (showCloseState) CircleShape else RoundedCornerShape(16.dp)
+        val toolbarHeight = 56.dp
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
         ) {
             HorizontalFloatingToolbar(
                 expanded = true,
@@ -268,53 +323,68 @@ fun ExpressiveBottomNav(
                 colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
                     toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                 expandedShadowElevation = 6.dp,
                 collapsedShadowElevation = 6.dp,
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .widthIn(max = if (showNavLabels) 332.dp else 264.dp)
+                    .height(toolbarHeight)
             ) {
+                val slotLefts = remember { mutableStateListOf(0f, 0f, 0f, 0f) }
+                val slotWidths = remember { mutableStateListOf(0f, 0f, 0f, 0f) }
+
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
+                        .height(toolbarHeight - 4.dp)
                         .drawBehind {
                             // Layer 1: Single continuous sliding capsule pill drawn in the draw phase (zero subcomposition)
-                            val slotCount = displayedTabs.size.coerceAtLeast(1)
-                            val slotWidth = size.width / slotCount
                             val raw = indicatorProgress.value
                             val safeProgress = if (raw.isNaN()) {
                                 currentTabIndexState.toFloat()
                             } else {
-                                raw.coerceIn(0f, (slotCount - 1).toFloat())
+                                raw.coerceIn(0f, (displayedTabs.size - 1).toFloat())
                             }
                             val inset = 2.dp.toPx()
-                            val pillWidth = (slotWidth - inset * 2f).coerceAtLeast(0f)
                             val pillHeight = (size.height - inset * 2f).coerceAtLeast(0f)
                             val radius = pillHeight / 2f
+
+                            val low = safeProgress.toInt().coerceIn(0, displayedTabs.lastIndex)
+                            val high = (low + 1).coerceIn(0, displayedTabs.lastIndex)
+                            val frac = (safeProgress - low).coerceIn(0f, 1f)
+                            val lowW = slotWidths[low]
+                            val highW = slotWidths[high]
+
+                            val (pillLeft, pillWidth) = if (lowW > 0f && highW > 0f) {
+                                val x = slotLefts[low] + (slotLefts[high] - slotLefts[low]) * frac
+                                val w = lowW + (highW - lowW) * frac
+                                (x + inset) to (w - inset * 2f).coerceAtLeast(0f)
+                            } else {
+                                val slotCount = displayedTabs.size.coerceAtLeast(1)
+                                val slotWidth = size.width / slotCount
+                                (safeProgress * slotWidth + inset) to (slotWidth - inset * 2f).coerceAtLeast(0f)
+                            }
+
                             drawRoundRect(
                                 color = activePillColor,
-                                topLeft = Offset(x = safeProgress * slotWidth + inset, y = inset),
+                                topLeft = Offset(x = pillLeft, y = inset),
                                 size = Size(width = pillWidth, height = pillHeight),
                                 cornerRadius = CornerRadius(radius, radius)
                             )
                         }
                 ) {
-                    // Layer 2: Fixed equal-width tab slots (zero width jumping)
-                    val strings = LocalAppStrings.current
+                    // Layer 2: Compact wrap-content tab slots (active tab expands for icon + label, inactive tabs stay compact)
                     Row(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxHeight(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         displayedTabs.forEachIndexed { tabIndex, tab ->
                             val isSelected = tabIndex == effectiveSelectedTabIndex
                             val iconVector = when (tab) {
-                                NavTab.DASHBOARD -> Icons.Default.Dashboard
-                                NavTab.TRANSACTIONS -> Icons.AutoMirrored.Filled.ReceiptLong
-                                NavTab.ANALYTICS -> Icons.Default.Insights
-                                NavTab.BUDGETS -> Icons.Default.AccountBalanceWallet
-                                else -> Icons.Default.Dashboard
+                                NavTab.DASHBOARD -> if (isSelected) Icons.Filled.Dashboard else Icons.Outlined.Dashboard
+                                NavTab.TRANSACTIONS -> if (isSelected) Icons.AutoMirrored.Filled.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong
+                                NavTab.ANALYTICS -> if (isSelected) Icons.Filled.Analytics else Icons.Outlined.Analytics
+                                NavTab.BUDGETS -> if (isSelected) Icons.Filled.AccountBalanceWallet else Icons.Outlined.AccountBalanceWallet
+                                else -> if (isSelected) Icons.Filled.Dashboard else Icons.Outlined.Dashboard
                             }
                             val localizedTabTitle = when (tab) {
                                 NavTab.DASHBOARD -> strings.navOverview
@@ -344,11 +414,16 @@ fun ExpressiveBottomNav(
                                 label = "tabContentColor"
                             )
 
+                            val showTabLabel = showNavLabels && isSelected
+
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
                                     .fillMaxHeight()
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .defaultMinSize(minWidth = 42.dp, minHeight = 48.dp)
+                                    .onPlaced { coords ->
+                                        slotLefts[tabIndex] = coords.positionInParent().x
+                                        slotWidths[tabIndex] = coords.size.width.toFloat()
+                                    }
                                     .graphicsLayer {
                                         val pillScale = tabPressScaleState.value
                                         scaleX = pillScale
@@ -383,45 +458,62 @@ fun ExpressiveBottomNav(
                                     scaleY = scale
                                 }
 
-                                if (showNavLabels) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 1.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = iconVector,
-                                            contentDescription = null,
-                                            tint = contentColor,
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .then(iconScaleModifier)
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = shortNavLabel,
-                                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
-                                                fontSize = 10.sp,
-                                                lineHeight = 12.sp,
-                                                letterSpacing = 0.sp
-                                            ),
-                                            color = contentColor,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                } else {
+                                val iconSize by animateDpAsState(
+                                    targetValue = if (showTabLabel) 20.dp else 22.dp,
+                                    animationSpec = ExpressiveMotionTokens.fastSpatial(),
+                                    label = "navTabIconSize"
+                                )
+
+                                Row(
+                                    modifier = Modifier.padding(
+                                        horizontal = if (showTabLabel) 12.dp else 8.dp
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
                                     Icon(
                                         imageVector = iconVector,
                                         contentDescription = null,
                                         tint = contentColor,
                                         modifier = Modifier
-                                            .size(24.dp)
+                                            .size(iconSize)
                                             .then(iconScaleModifier)
                                     )
+                                    AnimatedVisibility(
+                                        visible = showTabLabel,
+                                        enter = if (animatorsEnabled) {
+                                            fadeIn(fastEffectsSpec) + expandHorizontally(
+                                                animationSpec = labelExpandSpec,
+                                                expandFrom = Alignment.Start
+                                            )
+                                        } else {
+                                            EnterTransition.None
+                                        },
+                                        exit = if (animatorsEnabled) {
+                                            fadeOut(fastEffectsSpec) + shrinkHorizontally(
+                                                animationSpec = labelShrinkSpec,
+                                                shrinkTowards = Alignment.Start
+                                            )
+                                        } else {
+                                            ExitTransition.None
+                                        }
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = shortNavLabel,
+                                                style = MaterialTheme.typography.labelMediumEmphasized.copy(
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 14.sp,
+                                                    letterSpacing = (-0.1).sp
+                                                ),
+                                                color = contentColor,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -429,37 +521,7 @@ fun ExpressiveBottomNav(
                 }
             }
 
-            // Detached Vibrant Contextual Action FAB (56.dp, zero border)
-            val isTransactions = displayedTabs.getOrNull(effectiveSelectedTabIndex) == NavTab.TRANSACTIONS
-            val showCloseState = isTransactions && isFilterMenuExpanded
-            val vibrantColors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()
-
-            val targetFabContainerColor = if (showCloseState) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                vibrantColors.fabContainerColor
-            }
-            val targetFabContentColor = if (showCloseState) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                vibrantColors.fabContentColor
-            }
-            val fabContainerColor by animateColorAsState(
-                targetValue = targetFabContainerColor,
-                animationSpec = fastEffectsColorSpec,
-                label = "fabContainerColor"
-            )
-            val fabContentColor by animateColorAsState(
-                targetValue = targetFabContentColor,
-                animationSpec = fastEffectsColorSpec,
-                label = "fabContentColor"
-            )
-            val fabCornerRadius by animateDpAsState(
-                targetValue = if (showCloseState) 28.dp else 16.dp,
-                animationSpec = ExpressiveMotionTokens.fastSpatial(),
-                label = "fabCornerRadius"
-            )
-
+            // Detached Vibrant Contextual Action FAB (+ / Filters) on the right
             val fabInteractionSource = remember { MutableInteractionSource() }
             val isFabPressed by fabInteractionSource.collectIsPressedAsState()
             val fabScaleState = animateFloatAsState(
@@ -474,7 +536,7 @@ fun ExpressiveBottomNav(
                     onActionClick()
                 },
                 interactionSource = fabInteractionSource,
-                shape = RoundedCornerShape(fabCornerRadius),
+                shape = fabShape,
                 containerColor = fabContainerColor,
                 contentColor = fabContentColor,
                 elevation = FloatingActionButtonDefaults.elevation(
@@ -507,7 +569,11 @@ fun ExpressiveBottomNav(
                         isClose -> {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close Filters",
+                                contentDescription = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Сүзгілерді жабу"
+                                    AppLanguage.RUSSIAN -> "Закрыть фильтры"
+                                    AppLanguage.ENGLISH -> "Close Filters"
+                                },
                                 tint = fabContentColor,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -515,7 +581,11 @@ fun ExpressiveBottomNav(
                         onTransactionsTab -> {
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowUp,
-                                contentDescription = "Quick Filters",
+                                contentDescription = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Жылдам сүзгілер"
+                                    AppLanguage.RUSSIAN -> "Быстрые фильтры"
+                                    AppLanguage.ENGLISH -> "Quick Filters"
+                                },
                                 tint = fabContentColor,
                                 modifier = Modifier.size(26.dp)
                             )
@@ -523,7 +593,11 @@ fun ExpressiveBottomNav(
                         else -> {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "Add Transaction",
+                                contentDescription = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Операция қосу"
+                                    AppLanguage.RUSSIAN -> "Добавить операцию"
+                                    AppLanguage.ENGLISH -> "Add Transaction"
+                                },
                                 tint = fabContentColor,
                                 modifier = Modifier.size(26.dp)
                             )

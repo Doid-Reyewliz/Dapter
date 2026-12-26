@@ -13,8 +13,8 @@ android {
     applicationId = "app.dapter.finance"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.2.0"
+    versionCode = 5
+    versionName = "2.0.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -37,18 +37,29 @@ android {
 
   buildTypes {
     release {
-      isCrunchPngs = false
+      isCrunchPngs = true
       isMinifyEnabled = true
       isShrinkResources = true
+      ndk {
+        // Real Android devices run ARM; strip x86/x86_64 emulator native libs (~48 MB) from release builds
+        abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      signingConfig = if (file(keystorePath).exists()) {
-        signingConfigs.getByName("release")
-      } else {
-        signingConfigs.getByName("debugConfig")
+      val hasReleaseCreds = file(keystorePath).exists() &&
+        !System.getenv("STORE_PASSWORD").isNullOrBlank() &&
+        !System.getenv("KEY_PASSWORD").isNullOrBlank()
+      // Never silently sign release builds with the public debug.keystore
+      if (hasReleaseCreds) {
+        signingConfig = signingConfigs.getByName("release")
       }
     }
     debug { signingConfig = signingConfigs.getByName("debugConfig") }
+  }
+  bundle {
+    abi { enableSplit = true }
+    density { enableSplit = true }
+    language { enableSplit = true }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
@@ -57,6 +68,42 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+  }
+  androidResources {
+    localeFilters += listOf("kk", "ru", "en")
+    noCompress += listOf("litertlm", "bin")
+  }
+  packaging {
+    resources {
+      excludes += listOf(
+        // BouncyCastle post-quantum crypto lookup tables (~8 MB uncompressed, unused by PDF statement reader)
+        "org/bouncycastle/pqc/**",
+        // Unused CJK PDFBox CMap tables (Kazakhstan statements use Latin/Cyrillic)
+        "com/tom_roush/fontbox/resources/cmap/UniCNS*",
+        "com/tom_roush/fontbox/resources/cmap/UniGB*",
+        "com/tom_roush/fontbox/resources/cmap/UniJIS*",
+        "com/tom_roush/fontbox/resources/cmap/UniKS*",
+        "com/tom_roush/fontbox/resources/cmap/CNS*",
+        "com/tom_roush/fontbox/resources/cmap/GB*",
+        "com/tom_roush/fontbox/resources/cmap/ETen*",
+        "com/tom_roush/fontbox/resources/cmap/KSC*",
+        "com/tom_roush/fontbox/resources/cmap/B5*",
+        "com/tom_roush/fontbox/resources/cmap/90ms*",
+        "com/tom_roush/fontbox/resources/cmap/90pv*",
+        "com/tom_roush/fontbox/resources/cmap/Adobe-CNS*",
+        "com/tom_roush/fontbox/resources/cmap/Adobe-GB*",
+        "com/tom_roush/fontbox/resources/cmap/Adobe-Japan*",
+        "com/tom_roush/fontbox/resources/cmap/Adobe-Korea*",
+        // Build & debug metadata
+        "DebugProbesKt.bin",
+        "META-INF/DEPENDENCIES",
+        "META-INF/LICENSE*",
+        "META-INF/NOTICE*",
+        "META-INF/*.kotlin_module",
+        "META-INF/AL2.0",
+        "META-INF/LGPL2.1"
+      )
+    }
   }
   testOptions { 
     unitTests { 
@@ -223,7 +270,6 @@ dependencies {
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.graphics.shapes)
-  implementation(libs.haze)
   implementation(libs.androidx.compose.ui.text.google.fonts)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)
@@ -242,6 +288,7 @@ dependencies {
   implementation(libs.mlkit.text.recognition)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.litertlm.android)
   implementation("com.tom-roush:pdfbox-android:2.0.27.0")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

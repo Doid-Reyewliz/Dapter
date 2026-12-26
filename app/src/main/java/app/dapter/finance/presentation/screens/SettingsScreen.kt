@@ -3,6 +3,11 @@ package app.dapter.finance.presentation.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +47,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -53,34 +59,46 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Rule
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,14 +111,28 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import app.dapter.finance.core.ai.runtime.CloudGoogleAiModel
+import app.dapter.finance.core.ai.runtime.GoogleHydrogenClient
+import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
+import app.dapter.finance.core.ai.runtime.LocalAiModelManager
+import app.dapter.finance.core.ai.runtime.LocalModelState
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.presentation.components.AiMascotType
+import app.dapter.finance.presentation.components.LocalAiModelCatalogSheet
+import app.dapter.finance.presentation.components.localModelShortStatus
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.DapyAiMascot
+import app.dapter.finance.presentation.components.DapyMascotMood
+import app.dapter.finance.presentation.components.rememberAiMascotChatTheme
 import app.dapter.finance.presentation.components.ExpressiveAlertDialog
 import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.M3ButtonGroupItem
@@ -121,8 +153,13 @@ import app.dapter.finance.ui.theme.SubCardShape
 import app.dapter.finance.ui.theme.expenseColor
 import app.dapter.finance.ui.theme.incomeColor
 import app.dapter.finance.ui.theme.listItemPositionShape
+import app.dapter.finance.ui.theme.mintBadgeColor
+import app.dapter.finance.ui.theme.onMintBadgeColor
+import app.dapter.finance.ui.theme.onPeachBadgeColor
+import app.dapter.finance.ui.theme.peachBadgeColor
 import app.dapter.finance.ui.theme.resolveListItemPosition
 import app.dapter.finance.ui.theme.tabularMoney
+import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 
@@ -153,6 +190,12 @@ fun SettingsScreen(
     onTransferRoundUpToGoal: (targetGoalId: Long, sourceAccountId: Long) -> Unit = { _, _ -> },
     onAutoRecategorize: () -> Unit = {},
     onToggleNavLabels: (Boolean) -> Unit = {},
+    onSetAiMascot: (String) -> Unit = {},
+    onSetAiEngineMode: (String) -> Unit = {},
+    onSetCloudAiModel: (String) -> Unit = {},
+    onSetAiEnableThinking: (Boolean) -> Unit = {},
+    onSetGoogleHydrogenApiKey: (String) -> Unit = {},
+    onSetDeveloperMcpEnabled: (Boolean) -> Unit = {},
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -166,6 +209,42 @@ fun SettingsScreen(
     var isRestoring by remember { mutableStateOf(false) }
     val tactile = rememberTactileFeedback()
     val context = LocalContext.current
+    val settingsScope = rememberCoroutineScope()
+    val hydrogenClient = remember { GoogleHydrogenClient() }
+    val localModelManager = remember(context) {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<LocalAiModelManager>()
+    }
+    val localLlmService = remember(context) {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<LiteRtLmServiceImpl>()
+    }
+    val fallbackModelState = remember { kotlinx.coroutines.flow.MutableStateFlow<LocalModelState>(LocalModelState.NotInstalled) }
+    val localModelState by (localModelManager?.state ?: fallbackModelState).collectAsState()
+    var showLocalModelCatalog by remember { mutableStateOf(false) }
+    val settingsModelImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null && localModelManager != null) {
+            settingsScope.launch {
+                val suggestedName = uri.lastPathSegment?.substringAfterLast('/')
+                localModelManager.importModelFromUri(uri, suggestedName, llmService = localLlmService)
+            }
+        }
+    }
+    var hydrogenKeyDraft by remember { mutableStateOf(state.userProfile.googleHydrogenApiKey) }
+    var hydrogenKeyVisible by remember { mutableStateOf(false) }
+    var isTestingHydrogen by remember { mutableStateOf(false) }
+    var hydrogenTestStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var autoBackupConfig by remember {
+        mutableStateOf(app.dapter.finance.data.worker.EncryptedBackupWorker.loadConfig(context))
+    }
+    var versionTapCount by remember { mutableStateOf(0) }
+    var devUnlockBanner by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.userProfile.googleHydrogenApiKey) {
+        if (hydrogenKeyDraft != state.userProfile.googleHydrogenApiKey) {
+            hydrogenKeyDraft = state.userProfile.googleHydrogenApiKey
+        }
+    }
 
     val isDark = when (state.userProfile.themeMode) {
         "DARK" -> true
@@ -187,6 +266,7 @@ fun SettingsScreen(
     var isPinSet by remember { mutableStateOf(authManager.isPinSet()) }
     var isBioEnabled by remember { mutableStateOf(authManager.isBiometricEnabled) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var showRemovePinVerifyDialog by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -208,6 +288,21 @@ fun SettingsScreen(
             } catch (t: Throwable) {
                 t.printStackTrace()
             }
+        }
+    }
+
+    val backupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri != null) {
+            runCatching {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }
+            val updated = autoBackupConfig.copy(folderUri = treeUri.toString())
+            autoBackupConfig = updated
+            app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
         }
     }
 
@@ -344,25 +439,6 @@ fun SettingsScreen(
                                     color = iconTint
                                 )
                             }
-                        }
-
-                        // Verified badge icon at bottom center of avatar
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .offset(y = 2.dp)
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                                .border(1.5.dp, cardBg, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Verified,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(12.dp)
-                            )
                         }
                     }
 
@@ -546,6 +622,624 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // 3b. Section: AI ASSISTANT (Engine Mode + Mascot)
+        item {
+            SettingsSectionHeader(
+                title = when (strings.language) {
+                    AppLanguage.KAZAKH -> "ЖИ-КӨМЕКШІ"
+                    AppLanguage.RUSSIAN -> "ИИ-АССИСТЕНТ"
+                    AppLanguage.ENGLISH -> "AI ASSISTANT"
+                }
+            )
+        }
+
+        item {
+            val selectedEngine = state.userProfile.aiEngineMode.ifBlank { "LOCAL" }
+            val isHydrogenSelected = selectedEngine == "CLOUD_HYDROGEN"
+            val selectedCloudModel = CloudGoogleAiModel.fromKey(state.userProfile.cloudAiModel)
+            val hasSavedKey = state.userProfile.googleHydrogenApiKey.isNotBlank()
+            val selectedMascot = AiMascotType.fromKey(state.userProfile.aiMascot)
+            val aiSectionRowCount = if (isHydrogenSelected) 2 else 4
+            val segmentedColors = ListItemDefaults.segmentedColors(
+                containerColor = cardBg,
+            )
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+            ) {
+                // 1. AI Engine Switcher: Local vs Online Google Hydrogen
+                SegmentedListItem(
+                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = aiSectionRowCount),
+                    colors = segmentedColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_engine_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SettingsIconBox(
+                                icon = if (isHydrogenSelected) Icons.Default.CloudDone else Icons.Default.Memory,
+                                backgroundColor = iconBoxBg,
+                                iconTint = iconTint
+                            )
+
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "ЖИ режимі"
+                                        AppLanguage.RUSSIAN -> "Режим ИИ"
+                                        AppLanguage.ENGLISH -> "AI Engine"
+                                    },
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (isHydrogenSelected) {
+                                        when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Онлайн • ${selectedCloudModel.fullDisplayName}"
+                                            AppLanguage.RUSSIAN -> "Онлайн • ${selectedCloudModel.fullDisplayName}"
+                                            AppLanguage.ENGLISH -> "Online • ${selectedCloudModel.fullDisplayName}"
+                                        }
+                                    } else {
+                                        when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Жергілікті • Құрылғыда офлайн жұмыс"
+                                            AppLanguage.RUSSIAN -> "Локально • Офлайн на устройстве"
+                                            AppLanguage.ENGLISH -> "Local • Runs offline on device"
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subtitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (isHydrogenSelected) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = PillShape,
+                                    color = if (hasSavedKey) MaterialTheme.mintBadgeColor else MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = if (hasSavedKey) MaterialTheme.onMintBadgeColor else MaterialTheme.colorScheme.onSecondaryContainer,
+                                ) {
+                                    Text(
+                                        text = if (hasSavedKey) {
+                                            when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Кілт бар"
+                                                AppLanguage.RUSSIAN -> "Ключ ок"
+                                                AppLanguage.ENGLISH -> "Key set"
+                                            }
+                                        } else {
+                                            when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Кілт қажет"
+                                                AppLanguage.RUSSIAN -> "Нужен ключ"
+                                                AppLanguage.ENGLISH -> "Need key"
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_engine_button_group")
+                        ) {
+                            M3ExpressiveConnectedButtonGroup(
+                                items = listOf(
+                                    M3ButtonGroupItem(
+                                        value = "LOCAL",
+                                        label = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Жергілікті"
+                                            AppLanguage.RUSSIAN -> "Локальный"
+                                            AppLanguage.ENGLISH -> "Local"
+                                        },
+                                        icon = Icons.Default.Memory,
+                                        testTag = "ai_engine_local"
+                                    ),
+                                    M3ButtonGroupItem(
+                                        value = "CLOUD_HYDROGEN",
+                                        label = "Google AI",
+                                        icon = Icons.Default.CloudDone,
+                                        testTag = "ai_engine_hydrogen"
+                                    )
+                                ),
+                                selectedValue = selectedEngine,
+                                onValueSelected = { modeValue ->
+                                    tactile.onToggle()
+                                    hydrogenTestStatus = null
+                                    onSetAiEngineMode(modeValue)
+                                },
+                                height = 48.dp,
+                                showCheckmarkOnSelected = false
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = isHydrogenSelected,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Cloud Google AI моделі"
+                                        AppLanguage.RUSSIAN -> "Модель Cloud Google AI"
+                                        AppLanguage.ENGLISH -> "Cloud Google AI Model"
+                                    },
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
+                                    color = subtitleColor
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("cloud_ai_model_group")
+                                ) {
+                                    M3ExpressiveConnectedButtonGroup(
+                                        items = listOf(
+                                            M3ButtonGroupItem(
+                                                value = CloudGoogleAiModel.HYDROGEN.modelId,
+                                                label = CloudGoogleAiModel.HYDROGEN.displayName,
+                                                testTag = "cloud_ai_model_hydrogen"
+                                            ),
+                                            M3ButtonGroupItem(
+                                                value = CloudGoogleAiModel.NEON.modelId,
+                                                label = CloudGoogleAiModel.NEON.displayName,
+                                                testTag = "cloud_ai_model_neon"
+                                            ),
+                                            M3ButtonGroupItem(
+                                                value = CloudGoogleAiModel.HELIUM.modelId,
+                                                label = CloudGoogleAiModel.HELIUM.displayName,
+                                                testTag = "cloud_ai_model_helium"
+                                            )
+                                        ),
+                                        selectedValue = selectedCloudModel.modelId,
+                                        onValueSelected = { modelId ->
+                                            tactile.onToggle()
+                                            hydrogenTestStatus = null
+                                            onSetCloudAiModel(modelId)
+                                        },
+                                        height = 44.dp,
+                                        showCheckmarkOnSelected = false
+                                    )
+                                }
+
+                                OutlinedTextField(
+                                    value = hydrogenKeyDraft,
+                                    onValueChange = { updated ->
+                                        hydrogenKeyDraft = updated
+                                        hydrogenTestStatus = null
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("hydrogen_api_key_input"),
+                                    singleLine = true,
+                                    shape = CardShape,
+                                    label = {
+                                        Text(
+                                            text = when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Google AI Studio API кілті"
+                                                AppLanguage.RUSSIAN -> "API-ключ Google AI Studio"
+                                                AppLanguage.ENGLISH -> "Google AI Studio API Key"
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    placeholder = {
+                                        Text(
+                                            text = "AIza...",
+                                            maxLines = 1
+                                        )
+                                    },
+                                    visualTransformation = if (hydrogenKeyVisible) {
+                                        VisualTransformation.None
+                                    } else {
+                                        PasswordVisualTransformation()
+                                    },
+                                    trailingIcon = {
+                                        IconButton(onClick = { hydrogenKeyVisible = !hydrogenKeyVisible }) {
+                                            Icon(
+                                                imageVector = if (hydrogenKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    }
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val trimmedDraft = hydrogenKeyDraft.trim()
+                                    val hasUnsavedChanges = trimmedDraft != state.userProfile.googleHydrogenApiKey
+                                    Button(
+                                        onClick = {
+                                            tactile.onSuccess()
+                                            onSetGoogleHydrogenApiKey(trimmedDraft)
+                                            hydrogenTestStatus = true to when (strings.language) {
+                                                AppLanguage.KAZAKH -> if (trimmedDraft.isNotEmpty()) "Кілт сақталды" else "Кілт тазартылды"
+                                                AppLanguage.RUSSIAN -> if (trimmedDraft.isNotEmpty()) "Ключ сохранён" else "Ключ очищен"
+                                                AppLanguage.ENGLISH -> if (trimmedDraft.isNotEmpty()) "API key saved" else "API key cleared"
+                                            }
+                                        },
+                                        enabled = hasUnsavedChanges || (trimmedDraft.isNotEmpty() && !hasSavedKey),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("hydrogen_save_key_btn")
+                                    ) {
+                                        Text(
+                                            text = when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Сақтау"
+                                                AppLanguage.RUSSIAN -> "Сохранить"
+                                                AppLanguage.ENGLISH -> "Save"
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            tactile.onClick()
+                                            val keyToTest = trimmedDraft
+                                            if (keyToTest != state.userProfile.googleHydrogenApiKey) {
+                                                onSetGoogleHydrogenApiKey(keyToTest)
+                                            }
+                                            isTestingHydrogen = true
+                                            hydrogenTestStatus = null
+                                            settingsScope.launch {
+                                                val result = hydrogenClient.testConnection(
+                                                    apiKey = keyToTest,
+                                                    language = strings.language,
+                                                    modelId = selectedCloudModel.modelId
+                                                )
+                                                isTestingHydrogen = false
+                                                hydrogenTestStatus = result.fold(
+                                                    onSuccess = { msg -> true to msg },
+                                                    onFailure = { err -> false to (err.message ?: "Connection failed") }
+                                                )
+                                            }
+                                        },
+                                        enabled = trimmedDraft.isNotEmpty() && !isTestingHydrogen,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("hydrogen_test_btn")
+                                    ) {
+                                        if (isTestingHydrogen) {
+                                            app.dapter.finance.presentation.components.M3MiniLoadingIndicator(
+                                                dotSize = 4.dp,
+                                                dotColor = MaterialTheme.colorScheme.primary
+                                            )
+                                        } else {
+                                            Text(
+                                                text = when (strings.language) {
+                                                    AppLanguage.KAZAKH -> "Тексеру"
+                                                    AppLanguage.RUSSIAN -> "Проверить"
+                                                    AppLanguage.ENGLISH -> "Test"
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                hydrogenTestStatus?.let { (isSuccess, statusMsg) ->
+                                    Surface(
+                                        shape = CardShape,
+                                        color = if (isSuccess) MaterialTheme.mintBadgeColor else MaterialTheme.peachBadgeColor,
+                                        contentColor = if (isSuccess) MaterialTheme.onMintBadgeColor else MaterialTheme.onPeachBadgeColor,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = statusMsg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Онлайн режимде тек карта нөмірлері мен SMS кодтарсыз қаржылық жиынтық жіберіледі."
+                                        AppLanguage.RUSSIAN -> "В онлайн-режиме отправляются только обезличенные сводки без номеров карт и SMS-кодов."
+                                        AppLanguage.ENGLISH -> "Online mode only sends anonymized summaries without card numbers or SMS codes."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subtitleColor
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 2. Local AI Model Selector (only in LOCAL mode)
+                if (!isHydrogenSelected) {
+                    SegmentedListItem(
+                        onClick = {
+                            tactile.onClick()
+                            showLocalModelCatalog = true
+                        },
+                        shapes = ListItemDefaults.segmentedShapes(index = 1, count = aiSectionRowCount),
+                        colors = segmentedColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_local_model_row"),
+                        leadingContent = {
+                            SettingsIconBox(
+                                icon = Icons.Default.AutoAwesome,
+                                backgroundColor = iconBoxBg,
+                                iconTint = iconTint,
+                            )
+                        },
+                        trailingContent = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = subtitleColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = localModelShortStatus(localModelState, strings.language),
+                                style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    ) {
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Офлайн модель"
+                                AppLanguage.RUSSIAN -> "Локальная модель"
+                                AppLanguage.ENGLISH -> "Local Model"
+                            },
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    // 3. Optional Deep Reasoning (Thinking Mode) toggle
+                    val installedProfile = (localModelState as? LocalModelState.Installed)?.profile
+                    val supportsThinking = installedProfile?.supportsThinking ?: true
+                    SegmentedListItem(
+                        checked = state.userProfile.aiEnableThinking,
+                        onCheckedChange = { enabled ->
+                            tactile.onToggle()
+                            onSetAiEnableThinking(enabled)
+                        },
+                        enabled = supportsThinking,
+                        shapes = ListItemDefaults.segmentedShapes(index = 2, count = aiSectionRowCount),
+                        colors = segmentedColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_thinking_mode_row"),
+                        leadingContent = {
+                            SettingsIconBox(
+                                icon = Icons.Default.AutoFixHigh,
+                                backgroundColor = iconBoxBg,
+                                iconTint = iconTint,
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = state.userProfile.aiEnableThinking,
+                                onCheckedChange = { enabled ->
+                                    tactile.onToggle()
+                                    onSetAiEnableThinking(enabled)
+                                },
+                                enabled = supportsThinking,
+                                modifier = Modifier.testTag("ai_thinking_mode_switch"),
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Күрделі сұрақтарда дәлдік жоғары, бірақ жауап сәл баяу"
+                                    AppLanguage.RUSSIAN -> "Выше точность на сложных вопросах, но ответ занимает больше времени"
+                                    AppLanguage.ENGLISH -> "Higher accuracy on complex prompts, slightly slower replies"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    ) {
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Терең талдау"
+                                AppLanguage.RUSSIAN -> "Глубокий анализ"
+                                AppLanguage.ENGLISH -> "Deep Reasoning"
+                            },
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // 4. AI Assistant Mascot Picker
+                SegmentedListItem(
+                    shapes = ListItemDefaults.segmentedShapes(
+                        index = aiSectionRowCount - 1,
+                        count = aiSectionRowCount,
+                    ),
+                    colors = segmentedColors,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                    ) {
+                    Text(
+                        text = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Көмекші кейіпкерін таңдаңыз"
+                            AppLanguage.RUSSIAN -> "Выберите персонажа ассистента"
+                            AppLanguage.ENGLISH -> "Choose your AI companion"
+                        },
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Чат түстері мен көңіл-күйі таңдалған маскотқа бейімделеді"
+                            AppLanguage.RUSSIAN -> "Цвета и атмосфера ИИ-чата адаптируются под выбранного маскота"
+                            AppLanguage.ENGLISH -> "AI chat colors and accents automatically adapt to your mascot"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    val mascotOptions = listOf(
+                        Triple(
+                            AiMascotType.DAPY,
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Дэпи"
+                                AppLanguage.RUSSIAN -> "Дэпи"
+                                AppLanguage.ENGLISH -> "Dapy"
+                            },
+                            Pair(Color(0xFF557EEB), Color(0xFFA8AAFC))
+                        ),
+                        Triple(
+                            AiMascotType.OCTO,
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Окто"
+                                AppLanguage.RUSSIAN -> "Окто"
+                                AppLanguage.ENGLISH -> "Octo"
+                            },
+                            Pair(Color(0xFFEF4444), Color(0xFFFCA5A5))
+                        ),
+                        Triple(
+                            AiMascotType.CAPY,
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Капи"
+                                AppLanguage.RUSSIAN -> "Капи"
+                                AppLanguage.ENGLISH -> "Capy"
+                            },
+                            Pair(Color(0xFFC48E62), Color(0xFFEA580C))
+                        ),
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_mascot_picker"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        mascotOptions.forEach { (type, label, accentPair) ->
+                            val isSelected = selectedMascot == type
+                            val optionTheme = rememberAiMascotChatTheme(type)
+                            Surface(
+                                onClick = {
+                                    tactile.onToggle()
+                                    onSetAiMascot(type.storageKey)
+                                },
+                                shape = CardShape,
+                                color = if (isSelected) optionTheme.userBubbleBg else softPillBg,
+                                border = if (isSelected) {
+                                    BorderStroke(2.dp, optionTheme.primaryAccent)
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("mascot_option_${type.storageKey}")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    DapyAiMascot(
+                                        size = 64.dp,
+                                        mascotType = type,
+                                        mood = if (isSelected) DapyMascotMood.HAPPY else DapyMascotMood.IDLE,
+                                        showShadow = true,
+                                        interactive = false,
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = if (isSelected) {
+                                            MaterialTheme.typography.labelLargeEmphasized
+                                        } else {
+                                            MaterialTheme.typography.labelLarge
+                                        },
+                                        color = if (isSelected) {
+                                            optionTheme.userBubbleText
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(accentPair.first)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(accentPair.second)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 }
             }
         }
@@ -763,9 +1457,9 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Белгішелер астында мәтінді көрсету"
-                                    AppLanguage.RUSSIAN -> "Показывать текст под иконками"
-                                    AppLanguage.ENGLISH -> "Show text labels under navigation icons"
+                                    AppLanguage.KAZAKH -> "Белсенді бет атауын көрсету"
+                                    AppLanguage.RUSSIAN -> "Показывать подпись активной вкладки"
+                                    AppLanguage.ENGLISH -> "Show label for the active tab"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subtitleColor,
@@ -961,7 +1655,11 @@ fun SettingsScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "New",
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Жаңа"
+                                        AppLanguage.RUSSIAN -> "Новая"
+                                        AppLanguage.ENGLISH -> "New"
+                                    },
                                     style = MaterialTheme.typography.labelLargeEmphasized,
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
@@ -976,7 +1674,13 @@ fun SettingsScreen(
 
         // 6. Section: SECURITY & STORAGE
         item {
-            SettingsSectionHeader(title = "SECURITY & STORAGE")
+            SettingsSectionHeader(
+                title = when (strings.language) {
+                    AppLanguage.KAZAKH -> "ҚАУІПСІЗДІК ЖӘНЕ САҚТАУ"
+                    AppLanguage.RUSSIAN -> "БЕЗОПАСНОСТЬ И ХРАНЕНИЕ"
+                    AppLanguage.ENGLISH -> "SECURITY & STORAGE"
+                }
+            )
         }
 
         item {
@@ -1016,7 +1720,11 @@ fun SettingsScreen(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Biometric Unlock",
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Биометриялық құлып"
+                                        AppLanguage.RUSSIAN -> "Биометрический вход"
+                                        AppLanguage.ENGLISH -> "Biometric Unlock"
+                                    },
                                     style = MaterialTheme.typography.titleMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -1024,7 +1732,11 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Require FaceID / TouchID on launch",
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Кіргенде саусақ ізі немесе PIN сұрау"
+                                        AppLanguage.RUSSIAN -> "Отпечаток пальца или PIN при входе"
+                                        AppLanguage.ENGLISH -> "Require fingerprint or PIN on launch"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = subtitleColor,
                                     maxLines = 2,
@@ -1041,9 +1753,8 @@ fun SettingsScreen(
                                     if (checked && !isPinSet) {
                                         showPinDialog = true
                                     } else if (!checked) {
-                                        authManager.clearPin()
-                                        isPinSet = false
-                                        isBioEnabled = false
+                                        // Require current PIN or biometric verification before disabling app lock
+                                        showRemovePinVerifyDialog = true
                                     } else {
                                         authManager.setBiometricEnabled(true)
                                         isBioEnabled = true
@@ -1058,9 +1769,7 @@ fun SettingsScreen(
                             OutlinedButton(
                                 onClick = {
                                     tactile.onDelete()
-                                    authManager.clearPin()
-                                    isPinSet = false
-                                    isBioEnabled = false
+                                    showRemovePinVerifyDialog = true
                                 },
                                 shapes = ButtonDefaults.shapes(),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1077,7 +1786,11 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Удалить PIN-код",
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "PIN-кодты өшіру"
+                                        AppLanguage.RUSSIAN -> "Удалить PIN-код"
+                                        AppLanguage.ENGLISH -> "Remove PIN"
+                                    },
                                     style = MaterialTheme.typography.labelLargeEmphasized,
                                     color = MaterialTheme.colorScheme.error,
                                     maxLines = 1,
@@ -1116,15 +1829,49 @@ fun SettingsScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Daily Vault Backup",
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Авто-резервтік көшірме"
+                                    AppLanguage.RUSSIAN -> "Авто-бэкап"
+                                    AppLanguage.ENGLISH -> "Auto-Backup"
+                                },
                                 style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(2.dp))
+                            val freqSummary = if (!autoBackupConfig.enabled) {
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Өшірулі • қолмен баптау"
+                                    AppLanguage.RUSSIAN -> "Выключен • настройка расписания"
+                                    AppLanguage.ENGLISH -> "Disabled • tap to configure"
+                                }
+                            } else {
+                                val intervalLabel = when (autoBackupConfig.intervalHours) {
+                                    72L -> when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Әр 3 күнде"
+                                        AppLanguage.RUSSIAN -> "Раз в 3 дня"
+                                        AppLanguage.ENGLISH -> "Every 3 days"
+                                    }
+                                    168L -> when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Апта сайын"
+                                        AppLanguage.RUSSIAN -> "Раз в неделю"
+                                        AppLanguage.ENGLISH -> "Weekly"
+                                    }
+                                    else -> when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Күн сайын"
+                                        AppLanguage.RUSSIAN -> "Ежедневно"
+                                        AppLanguage.ENGLISH -> "Daily"
+                                    }
+                                }
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "$intervalLabel • ${autoBackupConfig.maxCopies} көшірме"
+                                    AppLanguage.RUSSIAN -> "$intervalLabel • до ${autoBackupConfig.maxCopies} копий"
+                                    AppLanguage.ENGLISH -> "$intervalLabel • up to ${autoBackupConfig.maxCopies} copies"
+                                }
+                            }
                             Text(
-                                text = "Encrypted copy saved at 04:00 AM",
+                                text = freqSummary,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subtitleColor,
                                 maxLines = 2,
@@ -1158,14 +1905,17 @@ fun SettingsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isBackingUp) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    app.dapter.finance.presentation.components.M3MiniLoadingIndicator(
+                                        dotSize = 4.dp,
+                                        dotColor = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 } else {
                                     Text(
-                                        text = "Auto",
+                                        text = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Авто"
+                                            AppLanguage.RUSSIAN -> "Авто"
+                                            AppLanguage.ENGLISH -> "Auto"
+                                        },
                                         style = MaterialTheme.typography.labelLargeEmphasized,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         maxLines = 1,
@@ -1332,6 +2082,12 @@ fun SettingsScreen(
                                                     onClick = {
                                                         selectedTargetAccountId = acc.id
                                                         tactile.onClick()
+                                                    },
+                                                    leadingIcon = {
+                                                        BankBrandLogo(
+                                                            bankBrand = acc.bankBrand,
+                                                            size = 18.dp
+                                                        )
                                                     },
                                                     label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
                                                     shape = ChipShape,
@@ -1523,6 +2279,18 @@ fun SettingsScreen(
             }
         }
 
+        // 7.5. Section: STORAGE & ON-DEMAND AI MODEL
+        item {
+            app.dapter.finance.presentation.settings.StorageSettingsSection()
+        }
+
+        // 7.6. Section: LOCAL BLIND MCP BRIDGE (Personal / Developer-only, hidden behind 7 taps on App Version)
+        if (state.userProfile.enableDeveloperMcp) {
+            item {
+                app.dapter.finance.presentation.settings.McpBridgeSettingsSection()
+            }
+        }
+
         // 8. Section: DATA MANAGEMENT (Delete All Data)
         item {
             SettingsSectionHeader(title = "DATA MANAGEMENT")
@@ -1602,7 +2370,101 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            // 9. App Version Footer (7 taps toggles Personal Developer Local MCP section)
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            tactile.onClick()
+                            if (state.userProfile.enableDeveloperMcp) {
+                                versionTapCount = 0
+                                onSetDeveloperMcpEnabled(false)
+                                devUnlockBanner = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Жергілікті MCP жасырылды"
+                                    AppLanguage.RUSSIAN -> "Локальный MCP скрыт"
+                                    AppLanguage.ENGLISH -> "Local MCP hidden"
+                                }
+                            } else {
+                                val next = versionTapCount + 1
+                                if (next >= 7) {
+                                    versionTapCount = 0
+                                    onSetDeveloperMcpEnabled(true)
+                                    devUnlockBanner = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Жеке жергілікті MCP ашылды"
+                                        AppLanguage.RUSSIAN -> "Личный локальный MCP открыт"
+                                        AppLanguage.ENGLISH -> "Personal Local MCP unlocked"
+                                    }
+                                } else {
+                                    versionTapCount = next
+                                    if (next >= 4) {
+                                        val left = 7 - next
+                                        devUnlockBanner = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "MCP ашуға тағы $left рет басыңыз"
+                                            AppLanguage.RUSSIAN -> "Ещё $left нажатия для открытия MCP"
+                                            AppLanguage.ENGLISH -> "$left more taps to unlock MCP"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        shape = PillShape,
+                        color = Color.Transparent,
+                        modifier = Modifier.testTag("settings_version_footer")
+                    ) {
+                        Text(
+                            text = "Dapter • v${app.dapter.finance.BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = subtitleColor.copy(alpha = 0.72f),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    devUnlockBanner?.let { banner ->
+                        Text(
+                            text = banner,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    // Local AI Model Catalog Sheet
+    if (showLocalModelCatalog) {
+        LocalAiModelCatalogSheet(
+            modelState = localModelState,
+            deviceRamGb = localModelManager?.deviceRamGb() ?: 8,
+            language = strings.language,
+            onSelectProfile = { profile ->
+                localModelManager?.downloadModel(profile = profile, llmService = localLlmService)
+            },
+            onCancelDownload = {
+                localModelManager?.cancelDownload()
+            },
+            onImportFromDevice = {
+                showLocalModelCatalog = false
+                settingsModelImportLauncher.launch(arrayOf("*/*"))
+            },
+            onRemoveInstalled = if (localModelManager != null) {
+                {
+                    settingsScope.launch {
+                        localModelManager.deleteAllModelsAndCache(localLlmService)
+                    }
+                }
+            } else {
+                null
+            },
+            onDismiss = { showLocalModelCatalog = false },
+        )
     }
 
     // PIN Dialog for Biometric Unlock
@@ -1616,7 +2478,11 @@ fun SettingsScreen(
                     .padding(24.dp)
             ) {
                 Text(
-                    text = if (isPinSet) "Change PIN Code" else "Set 4-Digit PIN Code",
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> if (isPinSet) "PIN-кодты өзгерту" else "4 таңбалы PIN-код орнату"
+                        AppLanguage.RUSSIAN -> if (isPinSet) "Изменить PIN-код" else "Установить 4-значный PIN-код"
+                        AppLanguage.ENGLISH -> if (isPinSet) "Change PIN Code" else "Set 4-Digit PIN Code"
+                    },
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1629,7 +2495,15 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = pinInput,
                         onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) pinInput = it },
-                        label = { Text("4 digits") },
+                        label = {
+                            Text(
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "4 сан"
+                                    AppLanguage.RUSSIAN -> "4 цифры"
+                                    AppLanguage.ENGLISH -> "4 digits"
+                                }
+                            )
+                        },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -1675,9 +2549,12 @@ fun SettingsScreen(
         }
     }
 
-    // Backup Options Dialog (Create or Restore Backup)
-    if (showBackupOptionsDialog) {
-        ExpressiveDialog(onDismissRequest = { showBackupOptionsDialog = false }) {
+    // Re-authentication Dialog before disabling / clearing PIN
+    if (showRemovePinVerifyDialog) {
+        var verifyPinInput by remember { mutableStateOf("") }
+        var verifyError by remember { mutableStateOf<String?>(null) }
+        val verifyScope = rememberCoroutineScope()
+        ExpressiveDialog(onDismissRequest = { showRemovePinVerifyDialog = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1685,7 +2562,148 @@ fun SettingsScreen(
                     .padding(24.dp)
             ) {
                 Text(
-                    text = "Daily Vault Backup",
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "PIN-кодты растау"
+                        AppLanguage.RUSSIAN -> "Подтвердите текущий PIN"
+                        AppLanguage.ENGLISH -> "Confirm Current PIN"
+                    },
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Қорғанысты өшіру үшін ағымдағы PIN-кодты енгізіңіз"
+                        AppLanguage.RUSSIAN -> "Введите текущий PIN-код, чтобы отключить защиту приложения"
+                        AppLanguage.ENGLISH -> "Enter your current PIN to disable app lock"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = verifyPinInput,
+                    onValueChange = {
+                        if (it.length <= 4 && it.all { ch -> ch.isDigit() }) {
+                            verifyPinInput = it
+                            verifyError = null
+                        }
+                    },
+                    label = {
+                        Text(
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Ағымдағы PIN (4 сан)"
+                                AppLanguage.RUSSIAN -> "Текущий PIN (4 цифры)"
+                                AppLanguage.ENGLISH -> "Current PIN (4 digits)"
+                            }
+                        )
+                    },
+                    isError = verifyError != null,
+                    supportingText = verifyError?.let { err -> { Text(err) } },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            showRemovePinVerifyDialog = false
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnCancel)
+                    }
+                    Button(
+                        onClick = {
+                            if (verifyPinInput.length == 4) {
+                                verifyScope.launch {
+                                    val valid = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        authManager.verifyPinOnly(verifyPinInput)
+                                    }
+                                    if (valid) {
+                                        tactile.onDelete()
+                                        authManager.clearPin()
+                                        isPinSet = false
+                                        isBioEnabled = false
+                                        showRemovePinVerifyDialog = false
+                                    } else {
+                                        tactile.onDelete()
+                                        val lockSec = ((authManager.getRemainingLockoutMs() + 999L) / 1000L).toInt()
+                                        verifyError = if (lockSec > 0) {
+                                            when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Тым көп қате. $lockSec сек күтіңіз"
+                                                AppLanguage.RUSSIAN -> "Слишком много попыток. Подождите $lockSec сек"
+                                                AppLanguage.ENGLISH -> "Too many attempts. Wait ${lockSec}s"
+                                            }
+                                        } else {
+                                            when (strings.language) {
+                                                AppLanguage.KAZAKH -> "Қате PIN-код"
+                                                AppLanguage.RUSSIAN -> "Неверный PIN-код"
+                                                AppLanguage.ENGLISH -> "Incorrect PIN"
+                                            }
+                                        }
+                                        verifyPinInput = ""
+                                    }
+                                }
+                            }
+                        },
+                        enabled = verifyPinInput.length == 4,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Өшіру"
+                                AppLanguage.RUSSIAN -> "Удалить"
+                                AppLanguage.ENGLISH -> "Remove"
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Flexible Auto-Backup & Manual Backup Dialog
+    if (showBackupOptionsDialog) {
+        val lastBackupFormatted = remember(autoBackupConfig.lastBackupTimestamp, strings.language) {
+            if (autoBackupConfig.lastBackupTimestamp > 0L) {
+                val fmt = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.forLanguageTag(strings.language.code))
+                fmt.format(java.util.Date(autoBackupConfig.lastBackupTimestamp))
+            } else {
+                when (strings.language) {
+                    AppLanguage.KAZAKH -> "Әлі жасалмаған"
+                    AppLanguage.RUSSIAN -> "Ещё не выполнялся"
+                    AppLanguage.ENGLISH -> "Not run yet"
+                }
+            }
+        }
+        ExpressiveDialog(onDismissRequest = { showBackupOptionsDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp)
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Автоматты бэкап баптаулары"
+                        AppLanguage.RUSSIAN -> "Автобэкап и резервные копии"
+                        AppLanguage.ENGLISH -> "Auto-Backup & Vault"
+                    },
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1694,13 +2712,235 @@ fun SettingsScreen(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "Create an encrypted backup archive in your Downloads folder or restore from a previous backup file.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = subtitleColor
-                    )
+                    // 1. Enable / Disable Auto-Backup Switch
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Автоматты бэкап"
+                                    AppLanguage.RUSSIAN -> "Автоматический бэкап"
+                                    AppLanguage.ENGLISH -> "Automatic backup"
+                                },
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Соңғысы: $lastBackupFormatted"
+                                    AppLanguage.RUSSIAN -> "Последний: $lastBackupFormatted"
+                                    AppLanguage.ENGLISH -> "Last run: $lastBackupFormatted"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor
+                            )
+                        }
+                        Switch(
+                            checked = autoBackupConfig.enabled,
+                            onCheckedChange = { enabled ->
+                                tactile.onToggle()
+                                val updated = autoBackupConfig.copy(enabled = enabled)
+                                autoBackupConfig = updated
+                                app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                            },
+                            modifier = Modifier.testTag("auto_backup_enabled_switch")
+                        )
+                    }
+
+                    if (autoBackupConfig.enabled) {
+                        // 2. Frequency Selector (Daily / Every 3 days / Weekly)
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Жиілігі"
+                                AppLanguage.RUSSIAN -> "Периодичность"
+                                AppLanguage.ENGLISH -> "Schedule"
+                            },
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = subtitleColor
+                        )
+                        val intervals = listOf(
+                            24L to when (strings.language) {
+                                AppLanguage.KAZAKH -> "Күн сайын"
+                                AppLanguage.RUSSIAN -> "Ежедневно"
+                                AppLanguage.ENGLISH -> "Daily"
+                            },
+                            72L to when (strings.language) {
+                                AppLanguage.KAZAKH -> "3 күнде 1 рет"
+                                AppLanguage.RUSSIAN -> "Раз в 3 дня"
+                                AppLanguage.ENGLISH -> "Every 3d"
+                            },
+                            168L to when (strings.language) {
+                                AppLanguage.KAZAKH -> "Апта сайын"
+                                AppLanguage.RUSSIAN -> "Раз в неделю"
+                                AppLanguage.ENGLISH -> "Weekly"
+                            }
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            intervals.forEach { (hours, label) ->
+                                val selected = autoBackupConfig.intervalHours == hours
+                                Surface(
+                                    onClick = {
+                                        tactile.onToggle()
+                                        val updated = autoBackupConfig.copy(intervalHours = hours)
+                                        autoBackupConfig = updated
+                                        app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                                    },
+                                    shape = PillShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else softPillBg,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMediumEmphasized,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // 3. Retention Copies Selector (3 / 5 / 10)
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Сақталатын көшірмелер саны"
+                                AppLanguage.RUSSIAN -> "Хранить последних копий"
+                                AppLanguage.ENGLISH -> "Copies to keep"
+                            },
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = subtitleColor
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(3, 5, 10).forEach { count ->
+                                val selected = autoBackupConfig.maxCopies == count
+                                Surface(
+                                    onClick = {
+                                        tactile.onToggle()
+                                        val updated = autoBackupConfig.copy(maxCopies = count)
+                                        autoBackupConfig = updated
+                                        app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                                    },
+                                    shape = PillShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else softPillBg,
+                                ) {
+                                    Text(
+                                        text = "$count",
+                                        style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // 4. Require Charging Switch
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Тек қуаттау кезінде"
+                                    AppLanguage.RUSSIAN -> "Только на зарядке"
+                                    AppLanguage.ENGLISH -> "Only while charging"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = autoBackupConfig.requireCharging,
+                                onCheckedChange = { charging ->
+                                    tactile.onToggle()
+                                    val updated = autoBackupConfig.copy(requireCharging = charging)
+                                    autoBackupConfig = updated
+                                    app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                                }
+                            )
+                        }
+
+                        // 5. SAF Custom Folder Picker
+                        val hasCustomFolder = !autoBackupConfig.folderUri.isNullOrBlank()
+                        OutlinedButton(
+                            onClick = {
+                                tactile.onClick()
+                                backupFolderLauncher.launch(null)
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> if (hasCustomFolder) "Қалтаны өзгерту (SAF)" else "Бэкап қалтасын таңдау"
+                                    AppLanguage.RUSSIAN -> if (hasCustomFolder) "Сменить папку автобэкапа" else "Выбрать папку для автобэкапа"
+                                    AppLanguage.ENGLISH -> if (hasCustomFolder) "Change backup folder" else "Choose backup folder"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (hasCustomFolder) {
+                            TextButton(
+                                onClick = {
+                                    tactile.onClick()
+                                    val updated = autoBackupConfig.copy(folderUri = null)
+                                    autoBackupConfig = updated
+                                    app.dapter.finance.data.worker.EncryptedBackupWorker.saveConfig(context, updated)
+                                }
+                            ) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Ішкі қоймаға қайтару"
+                                        AppLanguage.RUSSIAN -> "Сбросить на внутреннее хранилище"
+                                        AppLanguage.ENGLISH -> "Reset to private app storage"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+
+                        // 6. Run Auto-Backup Now
+                        FilledTonalButton(
+                            onClick = {
+                                tactile.onSuccess()
+                                app.dapter.finance.data.worker.EncryptedBackupWorker.runBackupNow(context)
+                                backupResultMsg = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Автобэкап фондық режимде іске қосылды"
+                                    AppLanguage.RUSSIAN -> "Автобэкап запущен в фоне"
+                                    AppLanguage.ENGLISH -> "Encrypted auto-backup started in background"
+                                }
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Қазір бэкап жасау"
+                                    AppLanguage.RUSSIAN -> "Выполнить автобэкап сейчас"
+                                    AppLanguage.ENGLISH -> "Run auto-backup now"
+                                }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = dividerColor)
+
                     Button(
                         onClick = {
                             tactile.onClick()
@@ -1746,7 +2986,7 @@ fun SettingsScreen(
                         Text(strings.btnRestoreBackup)
                     }
                 }
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -1761,7 +3001,13 @@ fun SettingsScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Text("Close")
+                        Text(
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Жабу"
+                                AppLanguage.RUSSIAN -> "Закрыть"
+                                AppLanguage.ENGLISH -> "Close"
+                            }
+                        )
                     }
                 }
             }
@@ -1971,7 +3217,11 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "Delete All Data?",
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Барлық деректерді жою керек пе?"
+                        AppLanguage.RUSSIAN -> "Удалить все данные?"
+                        AppLanguage.ENGLISH -> "Delete All Data?"
+                    },
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1982,7 +3232,11 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = "This will permanently delete all your accounts, transactions, budgets, and recurring rules. Because Dapter is 100% offline, this action cannot be undone.",
+                        text = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Барлық шоттар, операциялар, бюджеттер және қайталанатын төлемдер біржола жойылады. Бұл әрекетті кері қайтару мүмкін емес."
+                            AppLanguage.RUSSIAN -> "Все счета, операции, бюджеты и регулярные правила будут удалены безвозвратно. Это действие нельзя отменить."
+                            AppLanguage.ENGLISH -> "This will permanently delete all your accounts, transactions, budgets, and recurring rules. This action cannot be undone."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2002,7 +3256,7 @@ fun SettingsScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Text("Cancel")
+                        Text(strings.btnCancel)
                     }
                     Button(
                         onClick = {
@@ -2019,7 +3273,13 @@ fun SettingsScreen(
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .testTag("confirm_delete_all_data_btn")
                     ) {
-                        Text("Delete Everything")
+                        Text(
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Барлығын жою"
+                                AppLanguage.RUSSIAN -> "Удалить всё"
+                                AppLanguage.ENGLISH -> "Delete Everything"
+                            }
+                        )
                     }
                 }
             }

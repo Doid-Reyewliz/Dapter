@@ -15,4 +15,6 @@
     <string name="shortcut_scan_long">Scan Receipt QR</string>
     <string name="safe_to_spend_title">Safe-to-Spend Today</string>
     <string name="add_expense_action">+ Expense</string>
+    <string name="dapy_widget_label">Dapy AI</string>
+    <string name="dapy_widget_description">Dapy companion with daily Safe-to-Spend and quick AI chat access</string>
 </resources>

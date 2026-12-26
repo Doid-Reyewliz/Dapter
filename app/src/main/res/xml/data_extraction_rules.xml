@@ -1,13 +1,31 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <cloud-backup>
-        <exclude domain="sharedpref" path="ai_settings_prefs.xml" />
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <exclude domain="database" path="finoffline.db" />
+        <exclude domain="database" path="finoffline.db-wal" />
+        <exclude domain="database" path="finoffline.db-shm" />
+        <exclude domain="sharedpref" path="user_profile_prefs.xml" />
+        <exclude domain="sharedpref" path="dapter_backup_prefs.xml" />
+        <exclude domain="sharedpref" path="dapter_security_prefs.xml" />
+        <exclude domain="sharedpref" path="finflow_security_prefs.xml" />
+        <exclude domain="sharedpref" path="dapter_bank_sync.xml" />
+        <exclude domain="sharedpref" path="finflow_bg_prefs.xml" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="file" path="auto_backups/" />
+        <exclude domain="external" path="auto_backups/" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="sharedpref" path="ai_settings_prefs.xml" />
+        <exclude domain="database" path="finoffline.db" />
+        <exclude domain="database" path="finoffline.db-wal" />
+        <exclude domain="database" path="finoffline.db-shm" />
+        <exclude domain="sharedpref" path="user_profile_prefs.xml" />
+        <exclude domain="sharedpref" path="dapter_backup_prefs.xml" />
+        <exclude domain="sharedpref" path="dapter_security_prefs.xml" />
+        <exclude domain="sharedpref" path="finflow_security_prefs.xml" />
+        <exclude domain="sharedpref" path="dapter_bank_sync.xml" />
+        <exclude domain="sharedpref" path="finflow_bg_prefs.xml" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="file" path="auto_backups/" />
+        <exclude domain="external" path="auto_backups/" />
     </device-transfer>
 </data-extraction-rules>

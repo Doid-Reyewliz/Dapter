@@ -85,11 +85,11 @@ enum class M3FontFamilyChoice(
 
 fun getFontFamilyFromChoice(choice: M3FontFamilyChoice): FontFamily {
     return when (choice) {
-        M3FontFamilyChoice.GOOGLE_SANS_FLEX -> GoogleSansFlexFontFamily
-        M3FontFamilyChoice.ROBOTO_FLEX -> GoogleSansFlexFontFamily
+        M3FontFamilyChoice.GOOGLE_SANS_FLEX -> GoogleSansFlexRoundedFontFamily
+        M3FontFamilyChoice.ROBOTO_FLEX -> GoogleSansFlexRoundedFontFamily
         M3FontFamilyChoice.SERAFINA_SERIF -> FontFamily.Serif
         M3FontFamilyChoice.CONDENSED_PUNCH -> FontFamily.SansSerif
-        M3FontFamilyChoice.GEOMETRIC_NEO -> GoogleSansFlexFontFamily
+        M3FontFamilyChoice.GEOMETRIC_NEO -> GoogleSansFlexRoundedFontFamily
         M3FontFamilyChoice.FINANCIAL_MONO -> FontFamily.Monospace
         M3FontFamilyChoice.SCRIPT_CURSIVE -> FontFamily.Cursive
     }

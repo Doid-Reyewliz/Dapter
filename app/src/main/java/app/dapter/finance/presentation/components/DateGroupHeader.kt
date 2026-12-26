@@ -25,6 +25,18 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+private val dateFormatCache = object : ThreadLocal<MutableMap<String, SimpleDateFormat>>() {
+    override fun initialValue(): MutableMap<String, SimpleDateFormat> = HashMap(8)
+}
+
+private fun cachedDateFormat(pattern: String, languageCode: String): SimpleDateFormat {
+    val key = "$languageCode|$pattern"
+    val cache = dateFormatCache.get() ?: HashMap<String, SimpleDateFormat>(8).also { dateFormatCache.set(it) }
+    return cache.getOrPut(key) {
+        SimpleDateFormat(pattern, Locale.forLanguageTag(languageCode))
+    }
+}
+
 /**
  * Formats a date relative to today/yesterday or as full day string.
  * E.g. "Today, Oct 15", "Yesterday", "15 October 2026".
@@ -36,9 +48,10 @@ fun formatRelativeDateTitle(
     yesterdayKey: String,
     strings: AppStrings
 ): String {
+    val langCode = strings.language.code
     return when (dayKey) {
         todayKey -> {
-            val monthFormat = SimpleDateFormat("MMM d", Locale.getDefault())
+            val monthFormat = cachedDateFormat("MMM d", langCode)
             "${strings.today}, ${monthFormat.format(firstDate)}"
         }
         yesterdayKey -> {
@@ -52,7 +65,7 @@ fun formatRelativeDateTitle(
             } else {
                 "d MMMM yyyy"
             }
-            val formatter = SimpleDateFormat(formatPattern, Locale.getDefault())
+            val formatter = cachedDateFormat(formatPattern, langCode)
             formatter.format(firstDate)
         }
     }

@@ -2,9 +2,14 @@ package app.dapter.finance.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import app.dapter.finance.core.ai.runtime.CloudGoogleAiModel
 import app.dapter.finance.data.local.dao.UserSettingsDao
 import app.dapter.finance.data.local.entity.UserSettingsEntity
+import app.dapter.finance.data.security.KeyStoreSecretCipher
 import app.dapter.finance.ui.theme.HeaderTypographyConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +17,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 data class UserProfile(
     val name: String = "Alihan",
@@ -32,7 +41,13 @@ data class UserProfile(
     val virtualRoundUpSaved: Double = 0.0,
     val totalImpulseSaved: Double = 0.0,
     val lastCashReconciledTime: Long = 0L,
-    val showNavLabels: Boolean = true
+    val showNavLabels: Boolean = true,
+    val aiMascot: String = "dapy", // "dapy", "octo", "capy"
+    val aiEngineMode: String = "LOCAL", // "LOCAL", "CLOUD_HYDROGEN"
+    val cloudAiModel: String = CloudGoogleAiModel.HYDROGEN.modelId,
+    val aiEnableThinking: Boolean = false,
+    val googleHydrogenApiKey: String = "",
+    val enableDeveloperMcp: Boolean = false
 )
 
 class UserProfileManager(
@@ -82,7 +97,19 @@ class UserProfileManager(
                         virtualRoundUpSaved = entity.virtualRoundUpSaved,
                         totalImpulseSaved = entity.totalImpulseSaved,
                         lastCashReconciledTime = entity.lastCashReconciledTime,
-                        showNavLabels = prefs.getBoolean("show_nav_labels", true)
+                        showNavLabels = prefs.getBoolean("show_nav_labels", true),
+                        aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
+                        aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
+                        cloudAiModel = CloudGoogleAiModel.fromKey(
+                            prefs.getString(PREF_KEY_CLOUD_AI_MODEL, CloudGoogleAiModel.HYDROGEN.modelId)
+                        ).modelId,
+                        aiEnableThinking = prefs.getBoolean("ai_enable_thinking", false),
+                        googleHydrogenApiKey = KeyStoreSecretCipher.readOrMigrateSecret(
+                            prefs = prefs,
+                            prefKey = PREF_KEY_HYDROGEN_API_KEY,
+                            alias = PROFILE_SECRET_KEY_ALIAS
+                        ).orEmpty(),
+                        enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false)
                     )
                     _profileFlow.value = roomProfile
 
@@ -109,7 +136,13 @@ class UserProfileManager(
 
     private fun loadProfile(): UserProfile {
         val savedPhotoUri = prefs.getString("user_photo_uri", null)
-        val resolvedPhotoUri = validateOrResolvePhotoUri(savedPhotoUri)
+        // Avoid synchronous bitmap/contentResolver disk I/O during main-thread construction;
+        // transient content:// URIs are migrated on Dispatchers.IO inside init {}.
+        val resolvedPhotoUri = if (savedPhotoUri?.startsWith("content://") == true) {
+            savedPhotoUri
+        } else {
+            validateOrResolvePhotoUri(savedPhotoUri)
+        }
         return UserProfile(
             name = prefs.getString("user_name", "Alihan") ?: "Alihan",
             photoUri = resolvedPhotoUri,
@@ -139,7 +172,19 @@ class UserProfileManager(
             virtualRoundUpSaved = prefs.getFloat("virtual_round_up_saved", 0f).toDouble(),
             totalImpulseSaved = prefs.getFloat("total_impulse_saved", 0f).toDouble(),
             lastCashReconciledTime = prefs.getLong("last_cash_reconciled_time", 0L),
-            showNavLabels = prefs.getBoolean("show_nav_labels", true)
+            showNavLabels = prefs.getBoolean("show_nav_labels", true),
+            aiMascot = normalizeMascotKey(prefs.getString("ai_mascot", "dapy")),
+            aiEngineMode = normalizeAiEngineMode(prefs.getString("ai_engine_mode", "LOCAL")),
+            cloudAiModel = CloudGoogleAiModel.fromKey(
+                prefs.getString(PREF_KEY_CLOUD_AI_MODEL, CloudGoogleAiModel.HYDROGEN.modelId)
+            ).modelId,
+            aiEnableThinking = prefs.getBoolean("ai_enable_thinking", false),
+            googleHydrogenApiKey = KeyStoreSecretCipher.readOrMigrateSecret(
+                prefs = prefs,
+                prefKey = PREF_KEY_HYDROGEN_API_KEY,
+                alias = PROFILE_SECRET_KEY_ALIAS
+            ).orEmpty(),
+            enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false)
         )
     }
 
@@ -160,7 +205,7 @@ class UserProfileManager(
                 val parsed = Uri.parse(rawUri)
                 val bytes = appContext.contentResolver.openInputStream(parsed)?.use { it.readBytes() }
                 if (bytes != null && bytes.isNotEmpty()) {
-                    avatarFile.writeBytes(bytes)
+                    avatarFile.writeBytes(compressAvatarBytes(bytes))
                     val localUri = Uri.fromFile(avatarFile).toString() + "?t=${System.currentTimeMillis()}"
                     prefs.edit().putString("user_photo_uri", localUri).apply()
                     return localUri
@@ -251,7 +296,7 @@ class UserProfileManager(
                 val bytes = appContext.contentResolver.openInputStream(parsed)?.use { it.readBytes() }
                 if (bytes != null && bytes.isNotEmpty()) {
                     val avatarFile = File(appContext.filesDir, "user_avatar.jpg")
-                    avatarFile.writeBytes(bytes)
+                    avatarFile.writeBytes(compressAvatarBytes(bytes))
                     Uri.fromFile(avatarFile).toString() + "?t=${System.currentTimeMillis()}"
                 } else {
                     uriString
@@ -290,13 +335,29 @@ class UserProfileManager(
             val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             if (bytes != null && bytes.isNotEmpty()) {
                 val avatarFile = File(appContext.filesDir, "user_avatar.jpg")
-                avatarFile.writeBytes(bytes)
+                avatarFile.writeBytes(compressAvatarBytes(bytes))
                 val localUri = Uri.fromFile(avatarFile).toString() + "?t=${System.currentTimeMillis()}"
                 updatePhotoUri(localUri)
                 localUri
             } else null
         } catch (e: Exception) {
             null
+        }
+    }
+
+    /** Re-compresses an existing legacy multi-megabyte avatar file in place if larger than 150 KB. */
+    fun compactExistingAvatarIfNeeded(): Long {
+        val avatarFile = File(appContext.filesDir, "user_avatar.jpg")
+        if (!avatarFile.exists() || avatarFile.length() <= AVATAR_COMPACT_THRESHOLD_BYTES) return 0L
+        return try {
+            val before = avatarFile.length()
+            val compressed = compressAvatarBytes(avatarFile.readBytes())
+            if (compressed.isNotEmpty() && compressed.size < before) {
+                avatarFile.writeBytes(compressed)
+                before - compressed.size
+            } else 0L
+        } catch (_: Throwable) {
+            0L
         }
     }
 
@@ -442,5 +503,128 @@ class UserProfileManager(
         prefs.edit().putBoolean("show_nav_labels", enabled).apply()
         val updated = _profileFlow.value.copy(showNavLabels = enabled)
         _profileFlow.value = updated
+    }
+
+    fun setAiMascot(mascot: String) {
+        val safeMascot = normalizeMascotKey(mascot)
+        prefs.edit().putString("ai_mascot", safeMascot).apply()
+        val updated = _profileFlow.value.copy(aiMascot = safeMascot)
+        _profileFlow.value = updated
+    }
+
+    fun setAiEngineMode(mode: String) {
+        val safeMode = normalizeAiEngineMode(mode)
+        prefs.edit().putString("ai_engine_mode", safeMode).apply()
+        val updated = _profileFlow.value.copy(aiEngineMode = safeMode)
+        _profileFlow.value = updated
+    }
+
+    fun setCloudAiModel(modelId: String) {
+        val safeModelId = CloudGoogleAiModel.fromKey(modelId).modelId
+        prefs.edit().putString(PREF_KEY_CLOUD_AI_MODEL, safeModelId).apply()
+        val updated = _profileFlow.value.copy(cloudAiModel = safeModelId)
+        _profileFlow.value = updated
+    }
+
+    fun setGoogleHydrogenApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        KeyStoreSecretCipher.writeSecret(
+            prefs = prefs,
+            prefKey = PREF_KEY_HYDROGEN_API_KEY,
+            alias = PROFILE_SECRET_KEY_ALIAS,
+            plaintext = cleaned
+        )
+        val updated = _profileFlow.value.copy(googleHydrogenApiKey = cleaned)
+        _profileFlow.value = updated
+    }
+
+    fun setDeveloperMcpEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("enable_developer_mcp", enabled).apply()
+        val updated = _profileFlow.value.copy(enableDeveloperMcp = enabled)
+        _profileFlow.value = updated
+    }
+
+    fun setAiEnableThinking(enabled: Boolean) {
+        prefs.edit().putBoolean("ai_enable_thinking", enabled).apply()
+        val updated = _profileFlow.value.copy(aiEnableThinking = enabled)
+        _profileFlow.value = updated
+    }
+
+    private fun normalizeMascotKey(raw: String?): String = when (raw?.lowercase()) {
+        "octo" -> "octo"
+        "capy" -> "capy"
+        "dapy", "dap" -> "dapy"
+        else -> "dapy"
+    }
+
+    private fun normalizeAiEngineMode(raw: String?): String = when (raw?.uppercase()) {
+        "CLOUD_HYDROGEN", "HYDROGEN", "ONLINE" -> "CLOUD_HYDROGEN"
+        else -> "LOCAL"
+    }
+
+    companion object {
+        private const val PROFILE_SECRET_KEY_ALIAS = "dapter_profile_secret_key"
+        private const val PREF_KEY_HYDROGEN_API_KEY = "google_hydrogen_api_key"
+        private const val PREF_KEY_CLOUD_AI_MODEL = "cloud_ai_model"
+        private const val AVATAR_MAX_DIMENSION_PX = 512
+        private const val AVATAR_COMPRESSION_QUALITY = 82
+        private const val AVATAR_COMPACT_THRESHOLD_BYTES = 150L * 1024L
+
+        /**
+         * Downscales any raw camera/gallery image to at most 512x512 px and compresses to WebP/JPEG
+         * (~15-35 KB instead of 5-15 MB raw camera photos), saving both disk space and backup size.
+         * Falls back to original [rawBytes] cleanly when BitmapFactory is unavailable in JVM unit tests.
+         */
+        fun compressAvatarBytes(rawBytes: ByteArray): ByteArray {
+            if (rawBytes.isEmpty()) return rawBytes
+            return try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return rawBytes
+
+                var sampleSize = 1
+                val maxSide = max(bounds.outWidth, bounds.outHeight)
+                while (maxSide / (sampleSize * 2) >= AVATAR_MAX_DIMENSION_PX) {
+                    sampleSize *= 2
+                }
+
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+                    ?: return rawBytes
+
+                val targetBitmap = try {
+                    val w = decoded.width
+                    val h = decoded.height
+                    val largest = max(w, h)
+                    if (largest > AVATAR_MAX_DIMENSION_PX) {
+                        val scale = AVATAR_MAX_DIMENSION_PX.toFloat() / largest.toFloat()
+                        val dstW = max(1, (w * scale).roundToInt())
+                        val dstH = max(1, (h * scale).roundToInt())
+                        Bitmap.createScaledBitmap(decoded, dstW, dstH, true).also {
+                            if (it !== decoded) decoded.recycle()
+                        }
+                    } else {
+                        decoded
+                    }
+                } catch (_: Throwable) {
+                    decoded
+                }
+
+                val out = ByteArrayOutputStream(24 * 1024)
+                val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                } else {
+                    @Suppress("DEPRECATION")
+                    Bitmap.CompressFormat.WEBP
+                }
+                val encoded = targetBitmap.compress(format, AVATAR_COMPRESSION_QUALITY, out)
+                targetBitmap.recycle()
+
+                val result = out.toByteArray()
+                if (encoded && result.isNotEmpty() && result.size < rawBytes.size) result else rawBytes
+            } catch (_: Throwable) {
+                rawBytes
+            }
+        }
     }
 }

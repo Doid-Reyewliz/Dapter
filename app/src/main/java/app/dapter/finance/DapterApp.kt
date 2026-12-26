@@ -2,6 +2,9 @@ package app.dapter.finance
 
 import android.app.Application
 import android.util.Log
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.memory.MemoryCache
 import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.data.notification.BankNotificationBus
 import app.dapter.finance.data.notification.FinFlowForegroundService
@@ -24,8 +27,19 @@ import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
 
-class DapterApp : Application() {
+class DapterApp : Application(), ImageLoaderFactory {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            // All app images (user avatar) are local files; disable Coil's 250 MB default disk cache
+            .diskCache(null)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.08)
+                    .build()
+            }
+            .build()
 
     // Injected singletons from Koin — single source of truth
     val database: FinDatabase by inject()
@@ -49,20 +63,21 @@ class DapterApp : Application() {
         // Create notification channels for banking integration & foreground service
         NotificationHelper.createNotificationChannels(this)
 
-        // Initialize 24/7 background monitoring service if enabled in preferences
-        val prefs = getSharedPreferences("dapter_bank_sync", MODE_PRIVATE)
-        val legacyPrefs = getSharedPreferences("finflow_bank_sync", MODE_PRIVATE)
-        val isServiceEnabled = if (prefs.contains("foreground_service_enabled")) {
-            prefs.getBoolean("foreground_service_enabled", true)
-        } else {
-            legacyPrefs.getBoolean("foreground_service_enabled", true)
-        }
-        if (isServiceEnabled) {
-            FinFlowForegroundService.start(this)
-        }
-
-        // Offload heavy cold-start initialization (PDFBox assets + WorkManager scheduling) off the main thread
+        // Offload heavy cold-start initialization (FGS check, PDFBox assets, WorkManager, avatar compaction) off the main thread
         applicationScope.launch(Dispatchers.IO) {
+            try {
+                // Clean up legacy pre-rebrand SharedPreferences once migrated by FinFlowForegroundService
+                if (FinFlowForegroundService.isEnabled(this@DapterApp)) {
+                    FinFlowForegroundService.start(this@DapterApp)
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                    deleteSharedPreferences("finflow_bank_sync")
+                }
+            } catch (_: Throwable) {}
+            try {
+                userProfileManager.compactExistingAvatarIfNeeded()
+            } catch (_: Throwable) {}
+
             try {
                 com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
             } catch (_: Throwable) {
@@ -87,6 +102,21 @@ class DapterApp : Application() {
             try {
                 val allTx = repository.getAllTransactionsSync()
                 val allAcc = repository.allAccounts.first().toMutableList()
+                val defaultBankNamesToClean = setOf(
+                    "kaspi bank", "halyk bank", "freedom bank", "forte bank", "fortebank",
+                    "bereke bank", "jusan bank", "eurasian bank", "home credit bank",
+                    "банк центркредит", "other bank"
+                )
+                allAcc.forEachIndexed { idx, acc ->
+                    if (acc.name.trim().lowercase() in defaultBankNamesToClean) {
+                        val cleaned = app.dapter.finance.domain.model.stripDefaultBankWord(acc.name)
+                        if (cleaned != acc.name) {
+                            val updatedAcc = acc.copy(name = cleaned)
+                            repository.updateAccount(updatedAcc)
+                            allAcc[idx] = updatedAcc
+                        }
+                    }
+                }
                 val tagToBrand = mapOf(
                     "kaspi" to BankBrand.KASPI,
                     "halyk" to BankBrand.HALYK,
@@ -233,8 +263,8 @@ class DapterApp : Application() {
                                 categoryId = currentCats.find { it.name.contains("Перевод", ignoreCase = true) || it.name.contains("Финансы", ignoreCase = true) }?.id ?: 9L,
                                 merchant = "Снятие наличных в банкомате",
                                 timestamp = notification.timestamp,
-                                note = "Авто-перевод в буфер наличных",
-                                tags = listOf("cash_buffer", "atm", "auto_captured"),
+                                note = "auto captured",
+                                tags = listOf("cash_buffer", "atm"),
                                 isAutoCaptured = true,
                                 rawNotificationText = notification.rawText
                             )
@@ -293,8 +323,8 @@ class DapterApp : Application() {
                             subcategoryId = finalSubcategoryId,
                             merchant = finalMerchant,
                             timestamp = notification.timestamp,
-                            note = "Auto-captured from ${notification.bankBrand.displayName}",
-                            tags = listOf("auto_captured"),
+                            note = "auto captured",
+                            tags = emptyList(),
                             isAutoCaptured = true,
                             rawNotificationText = notification.rawText
                         )

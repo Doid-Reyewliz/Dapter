@@ -15,14 +15,22 @@ import androidx.compose.ui.unit.sp
 import app.dapter.finance.R
 
 /**
- * Local Google Sans Flex Font Family
+ * Local Google Sans Flex Font Family (Rounded everywhere, ROND = 100)
  * Bundled offline in app/src/main/res/font/google_sans_flex.ttf
- * Variable font supporting weight, width, optical size, slant, roundness, and grade axes.
+ * Variable font supporting Latin, Cyrillic (RU/KK), weight, and roundness axes.
  * Provides 100% offline availability without depending on Google Play Services.
  */
 @OptIn(ExperimentalTextApi::class)
 val GoogleSansFlexRoundedFontFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
     FontFamily(
+        Font(
+            resId = R.font.google_sans_flex,
+            weight = FontWeight.Light,
+            variationSettings = FontVariation.Settings(
+                FontVariation.weight(300),
+                FontVariation.Setting("ROND", 100f)
+            )
+        ),
         Font(
             resId = R.font.google_sans_flex,
             weight = FontWeight.Normal,
@@ -73,49 +81,6 @@ val GoogleSansFlexRoundedFontFamily: FontFamily = if (Build.VERSION.SDK_INT >= B
         )
     )
 } else {
-    FontFamily.SansSerif
-}
-
-@OptIn(ExperimentalTextApi::class)
-val GoogleSansFlexFontFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-    FontFamily(
-        Font(
-            resId = R.font.google_sans_flex,
-            weight = FontWeight.Light,
-            variationSettings = FontVariation.Settings(FontVariation.weight(300))
-        ),
-        Font(
-            resId = R.font.google_sans_flex,
-            weight = FontWeight.Normal,
-            variationSettings = FontVariation.Settings(FontVariation.weight(400))
-        ),
-        Font(
-            resId = R.font.google_sans_flex,
-            weight = FontWeight.Medium,
-            variationSettings = FontVariation.Settings(FontVariation.weight(500))
-        ),
-        Font(
-            resId = R.font.google_sans_flex,
-            weight = FontWeight.SemiBold,
-            variationSettings = FontVariation.Settings(FontVariation.weight(600))
-        ),
-        Font(
-            resId = R.font.google_sans_flex,
-            weight = FontWeight.Bold,
-            variationSettings = FontVariation.Settings(FontVariation.weight(700))
-        ),
-        Font(
-            resId = R.font.google_sans_flex,
-            weight = FontWeight.ExtraBold,
-            variationSettings = FontVariation.Settings(FontVariation.weight(800))
-        ),
-        Font(
-            resId = R.font.google_sans_flex,
-            weight = FontWeight.Black,
-            variationSettings = FontVariation.Settings(FontVariation.weight(900))
-        )
-    )
-} else {
     FontFamily(
         Font(resId = R.font.google_sans_flex, weight = FontWeight.Light),
         Font(resId = R.font.google_sans_flex, weight = FontWeight.Normal),
@@ -126,6 +91,9 @@ val GoogleSansFlexFontFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VE
         Font(resId = R.font.google_sans_flex, weight = FontWeight.Black)
     )
 }
+
+// Unified rounded Google Sans Flex across all text roles
+val GoogleSansFlexFontFamily: FontFamily = GoogleSansFlexRoundedFontFamily
 
 // Backwards-compatible aliases for existing references across codebase
 val RobotoFlexFontFamily = GoogleSansFlexFontFamily
@@ -322,7 +290,7 @@ fun createRoundedNumberTextStyle(
     letterSpacingSp: Float = -1f
 ): TextStyle {
     return TextStyle(
-        fontFamily = GoogleSansFlexFontFamily,
+        fontFamily = GoogleSansFlexRoundedFontFamily,
         fontWeight = weight,
         fontSize = fontSize.sp,
         lineHeight = (fontSize * 1.18f).sp,

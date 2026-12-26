@@ -1,6 +1,5 @@
 ﻿package app.dapter.finance.presentation.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -221,8 +220,8 @@ fun CategoryPill(
 }
 
 /**
- * Bank account pill (e.g. Kaspi Gold, Halyk Bonus) displaying a brand-colored dot and
- * WCAG AA-verified [getAccessibleBankBrandTextColor] label on a solid tonal surface.
+ * Bank account pill (e.g. Kaspi Gold, Halyk Bonus) displaying the bank's circular logo and
+ * WCAG AA-verified [getAccessibleBankBrandTextColor] label on a clean borderless tonal surface.
  */
 @Composable
 fun BankPill(
@@ -231,7 +230,6 @@ fun BankPill(
 ) {
     if (account == null || account.name.isBlank()) return
     val isDark = isDapterDarkTheme()
-    val bankColor = remember(account) { CategoryVisualRegistry.getBankColor(account) }
     val bankTextColor = remember(account.bankBrand, isDark) {
         getAccessibleBankBrandTextColor(account.bankBrand, isDark)
     }
@@ -239,7 +237,6 @@ fun BankPill(
     Surface(
         shape = ChipShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, bankColor.copy(alpha = 0.45f)),
         modifier = modifier
     ) {
         Row(

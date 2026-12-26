@@ -52,6 +52,7 @@ import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.RecurringFrequency
 import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.ExpressiveDialog
 import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.ui.theme.CardShape
@@ -249,6 +250,12 @@ fun AddTransactionDialog(
                         tactile.onToggle()
                         selectedAccountId = acc.id
                     },
+                    leadingIcon = {
+                        BankBrandLogo(
+                            bankBrand = acc.bankBrand,
+                            size = 18.dp
+                        )
+                    },
                     label = {
                         Text(
                             text = acc.name,
@@ -278,6 +285,12 @@ fun AddTransactionDialog(
                         onClick = {
                             tactile.onToggle()
                             selectedToAccountId = acc.id
+                        },
+                        leadingIcon = {
+                            BankBrandLogo(
+                                bankBrand = acc.bankBrand,
+                                size = 18.dp
+                            )
                         },
                         label = {
                             Text(
@@ -1149,6 +1162,12 @@ fun AddRecurringRuleDialog(
                     onClick = {
                         tactile.onToggle()
                         selectedAccountId = acc.id
+                    },
+                    leadingIcon = {
+                        BankBrandLogo(
+                            bankBrand = acc.bankBrand,
+                            size = 18.dp
+                        )
                     },
                     label = {
                         Text(

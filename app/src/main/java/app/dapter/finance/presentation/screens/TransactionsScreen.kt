@@ -90,6 +90,7 @@ import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.presentation.components.ActivityTransactionCard
 import app.dapter.finance.presentation.components.AnimatedCounterBadge
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.DateGroupHeader
 import app.dapter.finance.presentation.components.ExpressiveDialog
@@ -644,8 +645,9 @@ fun TransactionsScreen(
                                 itemVerticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
+                                    modifier = Modifier.weight(1f, fill = false),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     IconButton(
                                         onClick = {
@@ -664,7 +666,7 @@ fun TransactionsScreen(
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
                                         Text(
                                             text = "${strings.selectedCount}: ${state.selectedTransactionIdsForGrouping.size}",
                                             style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
@@ -806,6 +808,11 @@ fun TransactionsScreen(
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
+
+                                    app.dapter.finance.presentation.components.AiChatHeaderButton(
+                                        tab = app.dapter.finance.presentation.viewmodel.NavTab.TRANSACTIONS,
+                                        size = 38.dp
+                                    )
 
                                     ProfileAvatarButton(
                                         userProfile = state.userProfile,
@@ -1036,7 +1043,6 @@ fun TransactionsScreen(
                                                 )
                                                 state.accounts.forEach { acc ->
                                                     val isAccSelected = state.selectedAccountId == acc.id
-                                                    val bankColor = CategoryVisualRegistry.getBankColor(acc)
                                                     FilterChip(
                                                         selected = isAccSelected,
                                                         onClick = {
@@ -1044,11 +1050,9 @@ fun TransactionsScreen(
                                                             onSelectAccount(if (isAccSelected) null else acc.id)
                                                         },
                                                         leadingIcon = {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(8.dp)
-                                                                    .clip(CircleShape)
-                                                                    .background(bankColor)
+                                                            BankBrandLogo(
+                                                                bankBrand = acc.bankBrand,
+                                                                size = 18.dp
                                                             )
                                                         },
                                                         label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
@@ -1354,26 +1358,12 @@ fun TransactionsScreen(
                                 { targetPair: InternalTransferPair ->
                                     onConfirmInternalTransfer?.invoke(targetPair)
                                         ?: onMergeInternalTransfer?.invoke(targetPair)
-                                        ?: run {
-                                            try {
-                                                org.koin.core.context.GlobalContext.getOrNull()
-                                                    ?.get<MainViewModel>()
-                                                    ?.confirmInternalTransfer(targetPair)
-                                            } catch (_: Throwable) {}
-                                        }
                                     Unit
                                 }
                             }
                             val onDismissPair = remember(onDismissInternalTransfer) {
                                 { targetPair: InternalTransferPair ->
                                     onDismissInternalTransfer?.invoke(targetPair)
-                                        ?: run {
-                                            try {
-                                                org.koin.core.context.GlobalContext.getOrNull()
-                                                    ?.get<MainViewModel>()
-                                                    ?.dismissInternalTransfer(targetPair)
-                                            } catch (_: Throwable) {}
-                                        }
                                     Unit
                                 }
                             }

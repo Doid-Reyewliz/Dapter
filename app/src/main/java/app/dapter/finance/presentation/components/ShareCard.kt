@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,6 +118,13 @@ fun ShareCard(
                     .background(posterGradient)
                     .padding(18.dp)
             ) {
+                val strings = app.dapter.finance.presentation.localization.LocalAppStrings.current
+                val langLocale = remember(strings.language) { Locale.forLanguageTag(strings.language.code) }
+                val recapBannerLabel = when (strings.language) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "АЙ ҚОРЫТЫНДЫСЫ"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "ИТОГИ МЕСЯЦА"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "MONTHLY RECAP"
+                }
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -124,7 +132,7 @@ fun ShareCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "DAPTER WRAPPED • ${recapData.monthDisplayName.uppercase(Locale.US)}",
+                            text = "$recapBannerLabel • ${recapData.monthDisplayName.uppercase(langLocale)}",
                             style = MaterialTheme.typography.labelSmallEmphasized.copy(
                                 letterSpacing = 1.sp
                             ),
@@ -153,7 +161,11 @@ fun ShareCard(
                                         modifier = Modifier.size(12.dp)
                                     )
                                     Text(
-                                        text = "Приватно",
+                                        text = when (strings.language) {
+                                            app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Құпия"
+                                            app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Приватно"
+                                            app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Private"
+                                        },
                                         style = MaterialTheme.typography.labelSmallEmphasized,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -178,14 +190,22 @@ fun ShareCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = String.format(Locale.US, "Норма сбережений: %.1f%%", recapData.savingsRate),
+                            text = when (strings.language) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> String.format(langLocale, "Жинақ үлесі: %.1f%%", recapData.savingsRate)
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> String.format(langLocale, "Норма сбережений: %.1f%%", recapData.savingsRate)
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> String.format(langLocale, "Savings rate: %.1f%%", recapData.savingsRate)
+                            },
                             style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
                             color = posterContentColor,
                             modifier = Modifier.testTag("share_card_savings_rate")
                         )
                         if (streakDays != null && streakDays > 0) {
                             Text(
-                                text = "• Серия: $streakDays дн.",
+                                text = when (strings.language) {
+                                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "• Серия: $streakDays күн"
+                                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "• Серия: $streakDays дн."
+                                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "• Streak: ${streakDays}d"
+                                },
                                 style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
                                 color = posterContentColor,
                                 modifier = Modifier.testTag("share_card_streak")
@@ -196,6 +216,7 @@ fun ShareCard(
             }
         }
 
+        val shareStrings = app.dapter.finance.presentation.localization.LocalAppStrings.current
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -207,7 +228,7 @@ fun ShareCard(
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = "Доходы",
+                        text = shareStrings.income,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -230,7 +251,7 @@ fun ShareCard(
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = "Расходы",
+                        text = shareStrings.expense,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -260,7 +281,11 @@ fun ShareCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Всего операций",
+                    text = when (shareStrings.language) {
+                        app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Барлық операциялар"
+                        app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Всего операций"
+                        app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Total transactions"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -280,7 +305,11 @@ fun ShareCard(
 
         if (recapData.topCategories.isNotEmpty()) {
             Text(
-                text = "Топ категорий месяца",
+                text = when (shareStrings.language) {
+                    app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Айдың үздік санаттары"
+                    app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Топ категорий месяца"
+                    app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Top categories"
+                },
                 style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -313,7 +342,7 @@ fun ShareCard(
                                     .background(catColor)
                             )
                             Text(
-                                text = "#${idx + 1} ${cat.categoryName}",
+                                text = "#${idx + 1} ${shareStrings.localizeCategory(cat.categoryName)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

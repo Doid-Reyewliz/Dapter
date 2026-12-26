@@ -73,7 +73,7 @@ import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.TransactionType
-import app.dapter.finance.presentation.components.MiniBankDot
+import app.dapter.finance.presentation.components.BankBrandLogo
 import app.dapter.finance.presentation.components.SETTLED_CHECK_HOLD_MS
 import app.dapter.finance.presentation.components.formatKzt
 import app.dapter.finance.presentation.components.rememberTactileFeedback
@@ -519,25 +519,20 @@ fun RapidTransactionBottomSheet(
                             tactile.onToggle()
                             selectedAccountId = acc.id
                         },
+                        leadingIcon = {
+                            BankBrandLogo(
+                                bankBrand = acc.bankBrand,
+                                size = 18.dp
+                            )
+                        },
                         label = {
-                            val bankColor = try {
-                                Color(android.graphics.Color.parseColor(acc.colorHex))
-                            } catch (e: Exception) {
-                                MaterialTheme.colorScheme.primary
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                MiniBankDot(color = bankColor)
-                                Text(
-                                    text = acc.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 200.dp)
-                                )
-                            }
+                            Text(
+                                text = acc.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 200.dp)
+                            )
                         },
                         shape = ChipShape,
                         modifier = Modifier.heightIn(min = 48.dp)
