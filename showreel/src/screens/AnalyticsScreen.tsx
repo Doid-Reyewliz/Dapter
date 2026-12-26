@@ -1,543 +1,675 @@
 import React from 'react';
 import {
-  Share,
-  PieChart,
-  Grid3X3,
-  Droplets,
+  Calendar,
+  ChevronDown,
   Sparkles,
-  Repeat,
-  Flame,
-  ArrowUpRight,
-  CalendarClock,
-  Percent,
+  TrendingUp,
+  BarChart2,
 } from 'lucide-react';
-import { interpolate, spring, useVideoConfig } from 'remotion';
-import { LG, formatKZT, getPalette } from '../theme';
+import { interpolate } from 'remotion';
+import { M3, M3Palette } from '../theme';
 import {
-  DapterHeaderUtilityButtons,
-  LiquidCardHeader,
-  LiquidGlassCard,
-  LiquidGlassTabBar,
-  LiquidMeshScreenBg,
-} from '../components/LiquidGlassUI';
+  BankLogo,
+  DapyMascot,
+  ExpressiveBottomNav,
+} from '../components/M3ExpressiveUI';
 
 interface AnalyticsScreenProps {
-  localFrame: number;
+  isDark?: boolean;
+  chartDrawProgress?: number; // 0..1 animated SVG trajectory
   scrollY?: number;
-  tabIndex?: number;
-  isLight?: boolean;
+  heatmapProgress?: number; // 0..1 cascade cells
+  activeNavTab?: number;
 }
 
-const SEGMENTS = [
-  { name: 'Продукты и Еда', amount: 81_200, pct: 0.41, color: '#10B981' },
-  { name: 'Транспорт', amount: 43_600, pct: 0.22, color: '#06B6D4' },
-  { name: 'Шопинг и Одежда', amount: 39_640, pct: 0.20, color: '#8B5CF6' },
-  { name: 'Коммуналка и Связь', amount: 33_800, pct: 0.17, color: '#F59E0B' },
+// Deterministic 14x5 cashflow heatmap intensities for visual polish
+const HEATMAP_CELLS = [
+  1, 2, 0, 3, 2, 1, 2, 3, 1, 0, 2, 3, 2, 1,
+  2, 1, 3, 2, 0, 2, 1, 2, 3, 2, 1, 2, 0, 3,
+  0, 2, 1, 3, 2, 2, 0, 1, 2, 3, 2, 1, 2, 2,
+  1, 3, 2, 1, 2, 0, 3, 2, 1, 2, 3, 1, 2, 0,
+  2, 1, 0, 2, 3, 2, 1, 0, 2, 1, 2, 3, 2, 3,
 ];
 
-// Deterministic 18-column x 7-row spending intensity heatmap
-const HEATMAP_COLS = 18;
-const HEATMAP_ROWS = 7;
-const HEATMAP_VALUES: number[][] = Array.from({ length: HEATMAP_COLS }, (_, c) =>
-  Array.from({ length: HEATMAP_ROWS }, (_, r) => {
-    const v = Math.sin(c * 1.7 + r * 2.3) * 0.5 + 0.5;
-    if (v < 0.24) return 0;
-    return Number((0.25 + v * 0.75).toFixed(2));
-  })
-);
-
 export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
-  localFrame,
+  isDark = true,
+  chartDrawProgress = 1,
   scrollY = 0,
-  tabIndex = 2,
-  isLight = false,
+  heatmapProgress = 1,
+  activeNavTab = 2,
 }) => {
-  const { fps } = useVideoConfig();
-  const p = getPalette(isLight);
+  const c: M3Palette = isDark ? M3.dark : M3.light;
 
-  const donutProg = spring({
-    frame: Math.max(0, localFrame - 10),
-    fps,
-    config: { damping: 20, stiffness: 75 },
+  // Smooth bell/wave trajectory curve matching docs/screenshots/analytics.png
+  const curvePath =
+    'M 18 110 L 96 110 C 122 110, 134 26, 166 26 C 198 26, 210 110, 236 110 L 316 110';
+  const areaPath = `${curvePath} L 316 124 L 18 124 Z`;
+  const pathLength = 420;
+  const dashOffset = interpolate(chartDrawProgress, [0, 1], [pathLength, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
   });
-
-  const subExpand = spring({
-    frame: Math.max(0, localFrame - 68),
-    fps,
-    config: { damping: 16, stiffness: 120 },
+  const peakDotScale = interpolate(chartDrawProgress, [0.42, 0.62], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
   });
-
-  const R = 64;
-  const C = 2 * Math.PI * R;
-  let cumulative = 0;
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
-      <LiquidMeshScreenBg isLight={isLight} frame={localFrame + 700} />
-
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        backgroundColor: c.background,
+        color: c.onSurface,
+        overflow: 'hidden',
+        fontFamily: M3.font.body,
+      }}
+    >
       <div
         style={{
-          position: 'relative',
-          zIndex: 10,
-          padding: '58px 18px 100px 18px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 14,
           transform: `translateY(${-scrollY}px)`,
+          paddingBottom: 112,
         }}
       >
-        {/* 1. Screen Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontFamily: LG.font.display, fontSize: 22, fontWeight: 800, color: p.textPrimary }}>
-              Аналитика
-            </div>
-            <div style={{ fontFamily: LG.font.body, fontSize: 11.5, color: p.textSecondary }}>
-              Динамика расходов
-            </div>
+        {/* Top Bar matching docs/screenshots/analytics.png */}
+        <div
+          style={{
+            padding: '54px 16px 12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span
+            style={{
+              fontFamily: M3.font.display,
+              fontSize: 22,
+              fontWeight: 800,
+              letterSpacing: '-0.02em',
+            }}
+          >
+            Аналитика
+          </span>
+
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '7px 11px',
+              borderRadius: 999,
+              backgroundColor: c.surfaceContainerHigh,
+              fontFamily: M3.font.display,
+              fontSize: 12,
+              fontWeight: 700,
+              color: c.onSurface,
+            }}
+          >
+            <Calendar size={13} color={c.primary} />
+            <span>декабрь 2026</span>
+            <ChevronDown size={13} color={c.onSurfaceVariant} />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
             <div
               style={{
-                width: 31,
-                height: 31,
+                width: 36,
+                height: 36,
                 borderRadius: '50%',
-                background: p.glassFillSubtle,
-                border: `1px solid ${p.specularSecondary}`,
+                backgroundColor: c.secondaryContainer,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: p.cyan,
               }}
             >
-              <Share size={13} />
+              <DapyMascot mood="idle" size={26} />
             </div>
-            <DapterHeaderUtilityButtons isLight={isLight} />
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                backgroundColor: c.surfaceContainerHigh,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: M3.font.display,
+                fontSize: 12.5,
+                fontWeight: 700,
+              }}
+            >
+              AL
+            </div>
           </div>
         </div>
 
-        {/* 2. Period Selector Capsule */}
-        <div
-          style={{
-            display: 'flex',
-            gap: 4,
-            padding: 4,
-            borderRadius: 999,
-            background: p.glassFillSubtle,
-            border: `1px solid ${p.specularSecondary}`,
-          }}
-        >
-          {['Неделя', 'Месяц', 'Квартал', 'Год'].map((period, idx) => {
-            const active = idx === 1;
-            return (
-              <div
-                key={period}
+        <div style={{ padding: '0 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {/* Bank Filter Pills */}
+          <div style={{ display: 'flex', gap: 8, overflow: 'hidden' }}>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '8px 13px',
+                borderRadius: 999,
+                backgroundColor: c.primary,
+                color: c.onPrimary,
+                fontFamily: M3.font.display,
+                fontSize: 12,
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              <span
                 style={{
-                  flex: 1,
-                  height: 30,
-                  borderRadius: 999,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontFamily: LG.font.display,
-                  fontSize: 11.5,
-                  fontWeight: active ? 800 : 600,
-                  color: active ? '#FFFFFF' : p.textSecondary,
-                  background: active ? `linear-gradient(135deg, ${p.indigo}, ${p.cyan})` : 'transparent',
-                  boxShadow: active ? `0 4px 12px ${p.cyan}44` : 'none',
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  backgroundColor: c.onPrimary,
                 }}
-              >
-                {period}
-              </div>
-            );
-          })}
-        </div>
+              />
+              <span>Все счета</span>
+            </div>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '7px 12px',
+                borderRadius: 999,
+                backgroundColor: isDark ? M3.banks.kaspi.tintDark : M3.banks.kaspi.tintLight,
+                color: c.onSurface,
+                fontFamily: M3.font.display,
+                fontSize: 11.5,
+                fontWeight: 700,
+                flexShrink: 0,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              <BankLogo brand="kaspi" size={17} />
+              <span>Kaspi Gold 377 530 ₸</span>
+            </div>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '7px 12px',
+                borderRadius: 999,
+                backgroundColor: isDark ? M3.banks.halyk.tintDark : M3.banks.halyk.tintLight,
+                color: c.onSurface,
+                fontFamily: M3.font.display,
+                fontSize: 11.5,
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              <BankLogo brand="halyk" size={17} />
+              <span>Halyk</span>
+            </div>
+          </div>
 
-        {/* 3. KPI Mini Glass Cards Row */}
-        <div style={{ display: 'flex', gap: 8 }}>
-          {[
-            { title: 'Расход', val: '198 240 ₸', badge: 'Месяц', color: p.crimson, icon: ArrowUpRight },
-            { title: 'В день', val: '6 608 ₸', badge: '/ день', color: p.cyan, icon: CalendarClock },
-            { title: 'Сбережения', val: '59%', badge: '≥ 20%', color: p.emerald, icon: Percent },
-          ].map((kpi) => {
-            const Icon = kpi.icon;
-            return (
+          {/* Monthly Recap Banner (exact analytics.png) */}
+          <div
+            style={{
+              borderRadius: 22,
+              backgroundColor: c.primaryContainer,
+              padding: '13px 14px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 11,
+            }}
+          >
+            <div
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: '50%',
+                backgroundColor: c.primary,
+                color: c.onPrimary,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Sparkles size={18} strokeWidth={2.3} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <div
-                key={kpi.title}
                 style={{
-                  flex: 1,
-                  padding: '10px 9px',
-                  borderRadius: 17,
-                  background: isLight ? 'rgba(255,255,255,0.85)' : 'rgba(15, 23, 42, 0.7)',
-                  border: `1px solid ${kpi.color}38`,
-                  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 5,
+                  fontFamily: M3.font.display,
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  color: c.onPrimaryContainer,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Icon size={12} color={kpi.color} />
-                  <span
-                    style={{
-                      fontSize: 9,
-                      fontWeight: 700,
-                      color: kpi.color,
-                      background: `${kpi.color}20`,
-                      padding: '2px 6px',
-                      borderRadius: 999,
-                    }}
-                  >
-                    {kpi.badge}
-                  </span>
+                Итоги месяца
+              </div>
+              <div style={{ fontSize: 11, color: c.onPrimaryContainer, opacity: 0.85 }}>
+                Карточки за декабрь + экспорт PNG и PDF
+              </div>
+            </div>
+            <div
+              style={{
+                padding: '6px 12px',
+                borderRadius: 999,
+                backgroundColor: c.primary,
+                color: c.onPrimary,
+                fontFamily: M3.font.display,
+                fontSize: 11.5,
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              Открыть
+            </div>
+          </div>
+
+          {/* 3 KPI Bento Cards */}
+          <div style={{ display: 'flex', gap: 8 }}>
+            {[
+              { label: 'Всего трат', val: '65 310 ₸', sub: '4 категории', accent: false },
+              { label: 'В среднем/д', val: '2 840 ₸', sub: 'День 23', accent: false },
+              { label: 'Топ расход', val: 'Кафе', sub: '47% от общего', accent: true },
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                style={{
+                  flex: 1,
+                  borderRadius: 20,
+                  backgroundColor: c.surfaceContainer,
+                  padding: '11px 10px',
+                }}
+              >
+                <div style={{ fontSize: 10.5, color: c.onSurfaceVariant, marginBottom: 4 }}>
+                  {kpi.label}
                 </div>
                 <div
                   style={{
-                    fontFamily: LG.font.display,
-                    fontSize: 13.5,
+                    fontFamily: M3.font.display,
+                    fontSize: 15,
                     fontWeight: 800,
-                    color: p.textPrimary,
+                    color: kpi.accent ? c.primary : c.onSurface,
                     fontVariantNumeric: 'tabular-nums',
+                    marginBottom: 3,
                   }}
                 >
                   {kpi.val}
                 </div>
-                <div style={{ fontSize: 10, color: p.textSecondary }}>{kpi.title}</div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* 4. SpendingDistributionChart (Animated Frosted Donut) */}
-        <LiquidGlassCard isLight={isLight} accentColor={p.purple}>
-          <LiquidCardHeader
-            title="Топ категорий"
-            subtitle="Распределение за 30 дней"
-            icon={<PieChart size={15} />}
-            iconColor={p.purple}
-            isLight={isLight}
-          />
-
-          <div style={{ display: 'flex', justifyContent: 'center', margin: '4px 0 12px 0' }}>
-            <div style={{ position: 'relative', width: 164, height: 164 }}>
-              <svg width={164} height={164} viewBox="0 0 164 164">
-                <circle
-                  cx={82}
-                  cy={82}
-                  r={R}
-                  fill="none"
-                  stroke={p.glassFillSubtle}
-                  strokeWidth={18}
-                />
-                {SEGMENTS.map((seg) => {
-                  const segLen = seg.pct * C * donutProg;
-                  const gap = 5;
-                  const dash = `${Math.max(0, segLen - gap)} ${C}`;
-                  const offset = -cumulative * C * donutProg;
-                  cumulative += seg.pct;
-                  return (
-                    <circle
-                      key={seg.name}
-                      cx={82}
-                      cy={82}
-                      r={R}
-                      fill="none"
-                      stroke={seg.color}
-                      strokeWidth={18}
-                      strokeLinecap="round"
-                      strokeDasharray={dash}
-                      strokeDashoffset={offset}
-                      transform="rotate(-90 82 82)"
-                      style={{ filter: `drop-shadow(0 0 6px ${seg.color}66)` }}
-                    />
-                  );
-                })}
-              </svg>
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <span style={{ fontSize: 10, fontWeight: 700, color: p.textSecondary, letterSpacing: '0.05em' }}>
-                  РАСХОД
-                </span>
-                <span
-                  style={{
-                    fontFamily: LG.font.display,
-                    fontSize: 16,
-                    fontWeight: 800,
-                    color: p.textPrimary,
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {formatKZT(Math.round(198_240 * donutProg))}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {SEGMENTS.map((seg, i) => {
-              const isSelected = i === 0 && subExpand > 0.2;
-              return (
-                <div key={seg.name} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '8px 10px',
-                      borderRadius: 12,
-                      background: isSelected ? `${seg.color}22` : p.glassFillSubtle,
-                      border: `1px solid ${isSelected ? `${seg.color}77` : p.specularSecondary}`,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: '50%',
-                        background: seg.color,
-                        boxShadow: `0 0 8px ${seg.color}`,
-                      }}
-                    />
-                    <span
-                      style={{
-                        flex: 1,
-                        fontFamily: LG.font.display,
-                        fontSize: 12,
-                        fontWeight: isSelected ? 800 : 600,
-                        color: p.textPrimary,
-                      }}
-                    >
-                      {seg.name}
-                    </span>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: p.textSecondary }}>
-                      {Math.round(seg.pct * 100)}%
-                    </span>
-                    <span
-                      style={{
-                        fontFamily: LG.font.display,
-                        fontSize: 12,
-                        fontWeight: 800,
-                        color: p.textPrimary,
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      {formatKZT(seg.amount)}
-                    </span>
-                  </div>
-
-                  {/* Animated Subcategory Breakdown for Food */}
-                  {i === 0 && subExpand > 0.05 && (
-                    <div
-                      style={{
-                        overflow: 'hidden',
-                        maxHeight: interpolate(subExpand, [0, 1], [0, 56]),
-                        opacity: subExpand,
-                        paddingLeft: 14,
-                        paddingRight: 10,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: p.textSecondary }}>
-                        <span>• Супермаркеты (Magnum, Arbuz)</span>
-                        <span style={{ fontWeight: 700, color: p.textPrimary }}>54 800 ₸</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: p.textSecondary }}>
-                        <span>• Кофейни и доставка</span>
-                        <span style={{ fontWeight: 700, color: p.textPrimary }}>26 400 ₸</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </LiquidGlassCard>
-
-        {/* 5. 26-Week Spending Heatmap */}
-        <LiquidGlassCard isLight={isLight} accentColor={p.emerald}>
-          <LiquidCardHeader
-            title="Тепловая карта трат"
-            subtitle="Интенсивность за 182 дня"
-            icon={<Grid3X3 size={15} />}
-            iconColor={p.emerald}
-            isLight={isLight}
-          />
-          <div style={{ display: 'flex', gap: 4.5, justifyContent: 'space-between' }}>
-            {HEATMAP_VALUES.map((col, cIdx) => (
-              <div key={cIdx} style={{ display: 'flex', flexDirection: 'column', gap: 4.5 }}>
-                {col.map((intensity, rIdx) => {
-                  const wave = interpolate(
-                    localFrame - 115 - cIdx * 2 - rIdx * 1.2,
-                    [0, 16],
-                    [0, 1],
-                    { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
-                  );
-                  const activeOpacity = intensity === 0 ? 0.08 : (0.22 + intensity * 0.78) * wave;
-                  return (
-                    <div
-                      key={rIdx}
-                      style={{
-                        width: 13.5,
-                        height: 13.5,
-                        borderRadius: 3.5,
-                        backgroundColor:
-                          intensity === 0
-                            ? p.glassFillSubtle
-                            : `rgba(16, 185, 129, ${activeOpacity.toFixed(2)})`,
-                        boxShadow:
-                          intensity > 0.78 && wave > 0.8
-                            ? `0 0 6px rgba(16, 185, 129, 0.55)`
-                            : 'none',
-                      }}
-                    />
-                  );
-                })}
+                <div style={{ fontSize: 10, color: c.onSurfaceVariant }}>{kpi.sub}</div>
               </div>
             ))}
           </div>
-        </LiquidGlassCard>
 
-        {/* 6. Leak Hunter Glass Card */}
-        <LiquidGlassCard isLight={isLight} accentColor={p.crimson}>
-          <LiquidCardHeader
-            title="Охотник за утечками"
-            subtitle="Подписки и микро-привычки"
-            icon={<Droplets size={15} />}
-            iconColor={p.crimson}
-            isLight={isLight}
-          />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <div>
-              <div style={{ fontSize: 11, color: p.textSecondary }}>Потенциал экономии в год</div>
-              <div
-                style={{
-                  fontFamily: LG.font.display,
-                  fontSize: 21,
-                  fontWeight: 800,
-                  color: p.crimson,
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
-                148 000 ₸
-              </div>
-            </div>
-            <span
-              style={{
-                padding: '4px 10px',
-                borderRadius: 999,
-                background: `${p.amber}24`,
-                color: p.amber,
-                fontFamily: LG.font.display,
-                fontSize: 11.5,
-                fontWeight: 800,
-              }}
-            >
-              3 / 2
-            </span>
-          </div>
-
+          {/* Daily Spending Habits Card (exact analytics.png) */}
           <div
             style={{
+              borderRadius: 24,
+              backgroundColor: c.surfaceContainer,
+              padding: '15px 14px',
               display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '8px 10px',
-              borderRadius: 12,
-              background: p.glassFillSubtle,
-              marginBottom: 10,
+              flexDirection: 'column',
+              gap: 11,
             }}
           >
-            <Sparkles size={13} color={p.cyan} />
-            <span style={{ fontFamily: LG.font.display, fontSize: 11.5, fontWeight: 700, color: p.textPrimary }}>
-              Эквивалент 2 авиабилетов в Алматы
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            {/* Header */}
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 10,
-                padding: '8px 10px',
-                borderRadius: 13,
-                background: p.glassFillSubtle,
+                justifyContent: 'space-between',
               }}
             >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: '50%',
+                    backgroundColor: c.primaryContainer,
+                    color: c.primary,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <TrendingUp size={17} strokeWidth={2.4} />
+                </div>
+                <div
+                  style={{
+                    fontFamily: M3.font.display,
+                    fontSize: 14.5,
+                    fontWeight: 800,
+                    lineHeight: 1.2,
+                  }}
+                >
+                  Привычки
+                  <br />
+                  ежедневных трат
+                </div>
+              </div>
+
               <div
                 style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: '50%',
-                  background: `${p.purple}28`,
+                  display: 'flex',
+                  padding: 3,
+                  borderRadius: 12,
+                  backgroundColor: c.surfaceContainerLow,
+                  gap: 2,
+                }}
+              >
+                <div
+                  style={{
+                    width: 30,
+                    height: 28,
+                    borderRadius: 9,
+                    backgroundColor: c.surfaceContainerHigh,
+                    color: c.primary,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <TrendingUp size={14} />
+                </div>
+                <div
+                  style={{
+                    width: 30,
+                    height: 28,
+                    borderRadius: 9,
+                    color: c.onSurfaceVariant,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <BarChart2 size={14} />
+                </div>
+              </div>
+            </div>
+
+            {/* M3 Segmented Period Buttons */}
+            <div style={{ display: 'flex', gap: 3 }}>
+              <div
+                style={{
+                  flex: 1,
+                  height: 36,
+                  borderRadius: '18px 6px 6px 18px',
+                  backgroundColor: c.primary,
+                  color: c.onPrimary,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: p.purple,
+                  fontFamily: M3.font.display,
+                  fontSize: 12.5,
+                  fontWeight: 700,
                 }}
               >
-                <Repeat size={13} />
+                Неделя
               </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontFamily: LG.font.display, fontSize: 12.5, fontWeight: 700, color: p.textPrimary }}>
-                  Apple One & YouTube
-                </div>
-                <div style={{ fontSize: 10.5, color: p.textSecondary }}>Ежемесячно • 6×</div>
+              <div
+                style={{
+                  flex: 1,
+                  height: 36,
+                  borderRadius: 6,
+                  backgroundColor: c.secondaryContainer,
+                  color: c.onSecondaryContainer,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontFamily: M3.font.display,
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              >
+                Месяц
               </div>
-              <span style={{ fontFamily: LG.font.display, fontSize: 12.5, fontWeight: 800, color: p.textPrimary }}>
-                6 490 ₸
-              </span>
+              <div
+                style={{
+                  flex: 1,
+                  height: 36,
+                  borderRadius: '6px 18px 18px 6px',
+                  backgroundColor: c.secondaryContainer,
+                  color: c.onSecondaryContainer,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontFamily: M3.font.display,
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              >
+                Свой
+              </div>
             </div>
 
+            {/* Mini Stat Tiles */}
+            <div style={{ display: 'flex', gap: 7 }}>
+              {[
+                { label: 'СРЕДН. / ДЕНЬ', val: '2.6k ₸', color: c.onSurface },
+                { label: 'ПИК ДНЯ', val: '18.5k ₸', color: c.primary },
+                { label: 'БЕЗ ТРАТ', val: '6 дн', color: c.onSurface },
+              ].map((s) => (
+                <div
+                  key={s.label}
+                  style={{
+                    flex: 1,
+                    borderRadius: 16,
+                    backgroundColor: c.surfaceContainerLow,
+                    padding: '9px 9px',
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 9,
+                      fontWeight: 700,
+                      letterSpacing: '0.05em',
+                      color: c.onSurfaceVariant,
+                      marginBottom: 4,
+                    }}
+                  >
+                    {s.label}
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: M3.font.display,
+                      fontSize: 14,
+                      fontWeight: 800,
+                      color: s.color,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {s.val}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Spending Trajectory Animated Chart */}
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 7,
+                }}
+              >
+                <span style={{ fontFamily: M3.font.display, fontSize: 12.5, fontWeight: 700 }}>
+                  Траектория трат
+                </span>
+                <span
+                  style={{
+                    padding: '3px 9px',
+                    borderRadius: 999,
+                    backgroundColor: c.primaryContainer,
+                    color: c.onPrimaryContainer,
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  СРЕДН: 2.6k ₸
+                </span>
+              </div>
+
+              <div
+                style={{
+                  borderRadius: 18,
+                  backgroundColor: c.surfaceContainerLow,
+                  padding: '8px 6px 6px',
+                }}
+              >
+                <svg width="100%" viewBox="0 0 334 142" style={{ display: 'block' }}>
+                  <defs>
+                    <linearGradient id="trajGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={c.primary} stopOpacity="0.45" />
+                      <stop offset="100%" stopColor={c.primary} stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Dashed Average Line */}
+                  <line
+                    x1="14"
+                    y1="96"
+                    x2="320"
+                    y2="96"
+                    stroke={c.outline}
+                    strokeWidth="1.2"
+                    strokeDasharray="4 4"
+                    opacity="0.7"
+                  />
+
+                  {/* Area under curve */}
+                  <path d={areaPath} fill="url(#trajGrad)" opacity={chartDrawProgress * 0.9} />
+
+                  {/* Animated Trajectory Line */}
+                  <path
+                    d={curvePath}
+                    fill="none"
+                    stroke={c.primary}
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                    strokeDasharray={pathLength}
+                    strokeDashoffset={dashOffset}
+                  />
+
+                  {/* Glowing Peak Marker */}
+                  <g transform={`translate(166, 26) scale(${peakDotScale})`}>
+                    <circle r="10" fill={c.primary} opacity="0.24" />
+                    <circle r="5" fill={c.surfaceContainerLow} stroke={c.primary} strokeWidth="2.8" />
+                  </g>
+
+                  {/* Average badge */}
+                  <g transform="translate(274, 70)">
+                    <rect width="46" height="19" rx="6" fill={c.primaryContainer} />
+                    <text
+                      x="23"
+                      y="13"
+                      textAnchor="middle"
+                      fill={c.onPrimaryContainer}
+                      fontSize="10"
+                      fontWeight="700"
+                      fontFamily={M3.font.display}
+                    >
+                      2.6k
+                    </text>
+                  </g>
+
+                  {/* X-axis dates */}
+                  <text x="18" y="136" fill={c.onSurfaceVariant} fontSize="10" fontFamily={M3.font.display}>
+                    17.12
+                  </text>
+                  <text
+                    x="166"
+                    y="136"
+                    textAnchor="middle"
+                    fill={c.onSurfaceVariant}
+                    fontSize="10"
+                    fontFamily={M3.font.display}
+                  >
+                    20.12
+                  </text>
+                  <text
+                    x="316"
+                    y="136"
+                    textAnchor="end"
+                    fill={c.onSurfaceVariant}
+                    fontSize="10"
+                    fontFamily={M3.font.display}
+                  >
+                    23.12
+                  </text>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          {/* 26-Week Cashflow Heatmap (Revealed cleanly on scroll!) */}
+          <div
+            style={{
+              borderRadius: 24,
+              backgroundColor: c.surfaceContainer,
+              padding: '14px',
+            }}
+          >
             <div
               style={{
                 display: 'flex',
+                justifyContent: 'space-between',
                 alignItems: 'center',
-                gap: 10,
-                padding: '8px 10px',
-                borderRadius: 13,
-                background: p.glassFillSubtle,
+                marginBottom: 10,
               }}
             >
-              <div
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: '50%',
-                  background: `${p.amber}28`,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: p.amber,
-                }}
-              >
-                <Flame size={13} />
-              </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontFamily: LG.font.display, fontSize: 12.5, fontWeight: 700, color: p.textPrimary }}>
-                  Кофе с собой
-                </div>
-                <div style={{ fontSize: 10.5, color: p.textSecondary }}>14× в месяц • микро-утечка</div>
-              </div>
-              <span style={{ fontFamily: LG.font.display, fontSize: 12.5, fontWeight: 800, color: p.crimson }}>
-                26 400 ₸
+              <span style={{ fontFamily: M3.font.display, fontSize: 13.5, fontWeight: 700 }}>
+                Тепловая карта кэшфлоу
               </span>
+              <span style={{ fontSize: 11, color: c.income, fontWeight: 700 }}>26 недель</span>
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(14, 1fr)',
+                gap: 4.5,
+              }}
+            >
+              {HEATMAP_CELLS.map((lvl, idx) => {
+                const cellOp = interpolate(
+                  heatmapProgress,
+                  [(idx % 14) * 0.04, (idx % 14) * 0.04 + 0.35],
+                  [0.15, 1],
+                  { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
+                );
+                const bg =
+                  lvl === 0
+                    ? c.surfaceContainerHigh
+                    : lvl === 1
+                      ? `${c.primary}55`
+                      : lvl === 2
+                        ? `${c.primary}AA`
+                        : c.income;
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      height: 16,
+                      borderRadius: 5,
+                      backgroundColor: bg,
+                      opacity: cellOp,
+                    }}
+                  />
+                );
+              })}
             </div>
           </div>
-        </LiquidGlassCard>
+        </div>
       </div>
 
-      <LiquidGlassTabBar activeIndex={tabIndex} isLight={isLight} />
+      <ExpressiveBottomNav activeTab={activeNavTab} isDark={isDark} />
     </div>
   );
 };

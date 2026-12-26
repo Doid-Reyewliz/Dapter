@@ -1,6 +1,6 @@
 import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { LG } from '../theme';
+import { M3 } from '../theme';
 
 interface EyebrowPillProps {
   text: string;
@@ -11,7 +11,7 @@ interface EyebrowPillProps {
 
 export const EyebrowPill: React.FC<EyebrowPillProps> = ({
   text,
-  accentColor = LG.dark.cyan,
+  accentColor = M3.brand.iris,
   delay = 0,
   icon,
 }) => {
@@ -21,11 +21,11 @@ export const EyebrowPill: React.FC<EyebrowPillProps> = ({
   const prog = spring({
     frame: Math.max(0, frame - delay),
     fps,
-    config: { damping: 16, stiffness: 150, mass: 0.7 },
+    config: { damping: 16, stiffness: 155, mass: 0.7 },
   });
 
   const translateY = interpolate(prog, [0, 1], [18, 0]);
-  const opacity = interpolate(prog, [0, 0.7], [0, 1], { extrapolateRight: 'clamp' });
+  const opacity = interpolate(prog, [0, 0.65], [0, 1], { extrapolateRight: 'clamp' });
 
   return (
     <div
@@ -35,11 +35,9 @@ export const EyebrowPill: React.FC<EyebrowPillProps> = ({
         gap: 9,
         padding: '9px 20px',
         borderRadius: 999,
-        background: 'rgba(15, 23, 42, 0.62)',
-        backdropFilter: 'blur(18px)',
-        border: `1px solid ${accentColor}55`,
-        boxShadow: `0 8px 28px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.22), 0 0 24px ${accentColor}26`,
-        transform: `translateY(${translateY}px) scale(${0.94 + prog * 0.06})`,
+        background: '#161F33EB',
+        boxShadow: `0 10px 28px rgba(0,0,0,0.42), 0 0 0 1px ${accentColor}44`,
+        transform: `translateY(${translateY}px) scale(${0.92 + prog * 0.08})`,
         opacity,
       }}
     >
@@ -56,12 +54,12 @@ export const EyebrowPill: React.FC<EyebrowPillProps> = ({
       )}
       <span
         style={{
-          fontFamily: LG.font.display,
-          fontSize: 16,
+          fontFamily: M3.font.display,
+          fontSize: 15.5,
           fontWeight: 700,
-          letterSpacing: '0.09em',
+          letterSpacing: '0.07em',
           textTransform: 'uppercase',
-          color: '#E2E8F0',
+          color: M3.dark.onPrimaryContainer,
         }}
       >
         {text}
@@ -84,16 +82,16 @@ export const KineticHeadline: React.FC<KineticHeadlineProps> = ({
   subtitle,
   align = 'center',
   delay = 4,
-  fontSize = 58,
-  gradientColors = [LG.dark.cyan, LG.dark.indigo],
+  fontSize = 56,
+  gradientColors = [M3.brand.cyan, M3.brand.iris],
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
   const subProg = spring({
-    frame: Math.max(0, frame - delay - lines.length * 6 - 4),
+    frame: Math.max(0, frame - delay - lines.length * 6 - 3),
     fps,
-    config: { damping: 18, stiffness: 130 },
+    config: { damping: 18, stiffness: 135 },
   });
 
   return (
@@ -103,38 +101,38 @@ export const KineticHeadline: React.FC<KineticHeadlineProps> = ({
         flexDirection: 'column',
         alignItems: align === 'center' ? 'center' : 'flex-start',
         textAlign: align,
-        gap: 6,
+        gap: 4,
       }}
     >
       {lines.map((line, i) => {
         const lineProg = spring({
           frame: Math.max(0, frame - delay - i * 6),
           fps,
-          config: { damping: 17, stiffness: 135, mass: 0.8 },
+          config: { damping: 16, stiffness: 140, mass: 0.78 },
         });
-        const y = interpolate(lineProg, [0, 1], [62, 0]);
-        const op = interpolate(lineProg, [0, 0.5], [0, 1], { extrapolateRight: 'clamp' });
+        const y = interpolate(lineProg, [0, 1], [68, 0]);
+        const op = interpolate(lineProg, [0, 0.45], [0, 1], { extrapolateRight: 'clamp' });
 
         return (
           <div key={i} style={{ overflow: 'hidden', paddingBottom: 4 }}>
             <div
               style={{
-                fontFamily: LG.font.display,
+                fontFamily: M3.font.display,
                 fontSize,
                 fontWeight: 800,
                 lineHeight: 1.07,
-                letterSpacing: '-0.03em',
+                letterSpacing: '-0.032em',
                 transform: `translateY(${y}px)`,
                 opacity: op,
                 ...(line.gradient
                   ? {
-                      background: `linear-gradient(105deg, #FFFFFF 0%, ${gradientColors[0]} 45%, ${gradientColors[1]} 100%)`,
+                      background: `linear-gradient(100deg, #FFFFFF 0%, ${gradientColors[0]} 48%, ${gradientColors[1]} 100%)`,
                       WebkitBackgroundClip: 'text',
                       WebkitTextFillColor: 'transparent',
                     }
                   : {
-                      color: '#FFFFFF',
-                      textShadow: '0 8px 32px rgba(0,0,0,0.45)',
+                      color: '#F8FAFC',
+                      textShadow: '0 8px 30px rgba(0,0,0,0.45)',
                     }),
               }}
             >
@@ -148,14 +146,14 @@ export const KineticHeadline: React.FC<KineticHeadlineProps> = ({
         <div
           style={{
             marginTop: 8,
-            fontFamily: LG.font.body,
-            fontSize: 22,
+            fontFamily: M3.font.body,
+            fontSize: 21.5,
             fontWeight: 500,
             lineHeight: 1.38,
-            color: '#94A3B8',
-            maxWidth: 820,
-            transform: `translateY(${interpolate(subProg, [0, 1], [20, 0])}px)`,
-            opacity: interpolate(subProg, [0, 0.8], [0, 1], { extrapolateRight: 'clamp' }),
+            color: M3.dark.onSurfaceVariant,
+            maxWidth: 840,
+            transform: `translateY(${interpolate(subProg, [0, 1], [18, 0])}px)`,
+            opacity: interpolate(subProg, [0, 0.75], [0, 1], { extrapolateRight: 'clamp' }),
           }}
         >
           {subtitle}
@@ -190,12 +188,12 @@ export const FloatingCalloutBadge: React.FC<FloatingCalloutBadgeProps> = ({
   const enter = spring({
     frame: Math.max(0, frame - delay),
     fps,
-    config: { damping: 14, stiffness: 120, mass: 0.75 },
+    config: { damping: 14, stiffness: 125, mass: 0.72 },
   });
 
-  const hoverY = Math.sin((frame / 60) * 2.1 + floatPhase) * 6;
-  const scale = interpolate(enter, [0, 1], [0.78, 1]);
-  const opacity = interpolate(enter, [0, 0.65], [0, 1], { extrapolateRight: 'clamp' });
+  const hoverY = Math.sin((frame / 60) * 2.1 + floatPhase) * 5.5;
+  const scale = interpolate(enter, [0, 1], [0.76, 1]);
+  const opacity = interpolate(enter, [0, 0.6], [0, 1], { extrapolateRight: 'clamp' });
 
   return (
     <div
@@ -205,11 +203,9 @@ export const FloatingCalloutBadge: React.FC<FloatingCalloutBadgeProps> = ({
         alignItems: 'center',
         gap: 12,
         padding: '13px 18px',
-        borderRadius: 22,
-        background: 'rgba(15, 23, 42, 0.76)',
-        backdropFilter: 'blur(24px)',
-        border: `1px solid ${accentColor}55`,
-        boxShadow: `0 18px 40px rgba(0, 0, 0, 0.5), 0 0 28px ${accentColor}26, inset 0 1px 0 rgba(255,255,255,0.28)`,
+        borderRadius: 24,
+        background: '#161F33F2',
+        boxShadow: `0 20px 44px rgba(0, 0, 0, 0.54), 0 0 0 1px ${accentColor}4A`,
         transform: `translateY(${hoverY + interpolate(enter, [0, 1], [24, 0])}px) scale(${scale})`,
         opacity,
         zIndex: 30,
@@ -220,9 +216,8 @@ export const FloatingCalloutBadge: React.FC<FloatingCalloutBadgeProps> = ({
         style={{
           width: 40,
           height: 40,
-          borderRadius: 14,
+          borderRadius: '50%',
           background: `${accentColor}26`,
-          border: `1px solid ${accentColor}55`,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -232,13 +227,13 @@ export const FloatingCalloutBadge: React.FC<FloatingCalloutBadgeProps> = ({
       >
         {icon}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         <div
           style={{
-            fontFamily: LG.font.display,
+            fontFamily: M3.font.display,
             fontSize: 16,
             fontWeight: 700,
-            color: '#FFFFFF',
+            color: '#F1F5F9',
             whiteSpace: 'nowrap',
           }}
         >
@@ -247,10 +242,10 @@ export const FloatingCalloutBadge: React.FC<FloatingCalloutBadgeProps> = ({
         {subtitle && (
           <div
             style={{
-              fontFamily: LG.font.body,
+              fontFamily: M3.font.body,
               fontSize: 13,
               fontWeight: 500,
-              color: '#94A3B8',
+              color: M3.dark.onSurfaceVariant,
               whiteSpace: 'nowrap',
             }}
           >

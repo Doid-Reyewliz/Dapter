@@ -1,129 +1,142 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
-import { LG } from '../theme';
+import { M3 } from '../theme';
 
 interface StudioBackgroundProps {
   accentPrimary?: string;
   accentSecondary?: string;
   intensity?: number;
+  lightWash?: number; // 0..1 subtle studio brightening during Light Theme demo
 }
 
 const PARTICLES = [
-  { x: 110, y: 180, r: 3.5, speed: 0.7, phase: 0.2, color: '#06B6D4' },
-  { x: 960, y: 240, r: 4.5, speed: 0.55, phase: 1.4, color: '#6366F1' },
-  { x: 180, y: 610, r: 2.8, speed: 0.85, phase: 2.1, color: '#8B5CF6' },
-  { x: 910, y: 540, r: 3.2, speed: 0.65, phase: 3.0, color: '#10B981' },
-  { x: 85, y: 1020, r: 4.0, speed: 0.5, phase: 4.2, color: '#06B6D4' },
-  { x: 990, y: 980, r: 3.0, speed: 0.9, phase: 5.1, color: '#6366F1' },
-  { x: 540, y: 120, r: 2.5, speed: 0.75, phase: 0.9, color: '#FFFFFF' },
-  { x: 320, y: 1240, r: 3.6, speed: 0.6, phase: 2.8, color: '#10B981' },
-  { x: 780, y: 1190, r: 2.6, speed: 0.8, phase: 3.7, color: '#8B5CF6' },
-  { x: 240, y: 340, r: 2.2, speed: 1.0, phase: 1.7, color: '#FFFFFF' },
-  { x: 840, y: 360, r: 2.4, speed: 0.95, phase: 4.8, color: '#06B6D4' },
-  { x: 500, y: 1290, r: 3.1, speed: 0.7, phase: 5.6, color: '#6366F1' },
+  { x: 96, y: 170, r: 3.2, speed: 0.65, phase: 0.3, color: M3.brand.iris },
+  { x: 970, y: 230, r: 4.0, speed: 0.55, phase: 1.5, color: M3.brand.cyan },
+  { x: 165, y: 590, r: 2.6, speed: 0.8, phase: 2.2, color: M3.brand.blue },
+  { x: 925, y: 530, r: 3.1, speed: 0.6, phase: 3.1, color: M3.brand.emerald },
+  { x: 88, y: 1010, r: 3.8, speed: 0.5, phase: 4.1, color: M3.brand.cyan },
+  { x: 985, y: 970, r: 2.9, speed: 0.85, phase: 5.0, color: M3.brand.iris },
+  { x: 540, y: 110, r: 2.4, speed: 0.72, phase: 0.8, color: '#FFFFFF' },
+  { x: 310, y: 1245, r: 3.3, speed: 0.58, phase: 2.7, color: M3.brand.emerald },
+  { x: 775, y: 1195, r: 2.5, speed: 0.78, phase: 3.6, color: M3.brand.violet },
+  { x: 245, y: 330, r: 2.0, speed: 0.95, phase: 1.9, color: '#FFFFFF' },
 ];
 
 export const StudioBackground: React.FC<StudioBackgroundProps> = ({
-  accentPrimary = LG.dark.indigo,
-  accentSecondary = LG.dark.cyan,
+  accentPrimary = M3.brand.blue,
+  accentSecondary = M3.brand.cyan,
   intensity = 1,
+  lightWash = 0,
 }) => {
   const frame = useCurrentFrame();
   const t = frame / 60;
 
-  const orb1X = Math.sin(t * 0.45) * 90;
-  const orb1Y = Math.cos(t * 0.35) * 70;
-  const orb2X = Math.cos(t * 0.38) * 110;
-  const orb2Y = Math.sin(t * 0.42) * 85;
-  const orb3X = Math.sin(t * 0.3 + 1.5) * 95;
-  const orb3Y = Math.cos(t * 0.32 + 1.2) * 65;
+  const orb1X = Math.sin(t * 0.42) * 85;
+  const orb1Y = Math.cos(t * 0.34) * 65;
+  const orb2X = Math.cos(t * 0.36) * 105;
+  const orb2Y = Math.sin(t * 0.4) * 80;
+  const orb3X = Math.sin(t * 0.28 + 1.4) * 90;
+  const orb3Y = Math.cos(t * 0.3 + 1.1) * 60;
 
-  const sweepX = interpolate(frame % 360, [0, 360], [-500, 1580]);
+  const sweepX = interpolate(frame % 360, [0, 360], [-480, 1560]);
 
   return (
     <AbsoluteFill
       style={{
-        background: `linear-gradient(170deg, #070A13 0%, ${LG.dark.midnightBase} 42%, #0B1224 78%, #04060B 100%)`,
+        background: `linear-gradient(168deg, #060913 0%, ${M3.dark.background} 44%, #0D1528 80%, #050811 100%)`,
         overflow: 'hidden',
       }}
     >
-      {/* Architectural micro-dot matrix */}
+      {/* Subtle architectural M3 dot grid */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
           backgroundImage:
-            'radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px)',
-          backgroundSize: '36px 36px',
-          opacity: 0.35,
+            'radial-gradient(rgba(143, 163, 249, 0.16) 1px, transparent 1px)',
+          backgroundSize: '34px 34px',
+          opacity: 0.32,
           maskImage:
-            'radial-gradient(ellipse 75% 65% at 50% 48%, rgba(0,0,0,0.95) 0%, transparent 100%)',
+            'radial-gradient(ellipse 76% 66% at 50% 48%, rgba(0,0,0,0.95) 0%, transparent 100%)',
           WebkitMaskImage:
-            'radial-gradient(ellipse 75% 65% at 50% 48%, rgba(0,0,0,0.95) 0%, transparent 100%)',
+            'radial-gradient(ellipse 76% 66% at 50% 48%, rgba(0,0,0,0.95) 0%, transparent 100%)',
         }}
       />
 
-      {/* Ambient Liquid Mesh Orbs */}
+      {/* Dynamic Material You Tonal Studio Orbs */}
       <div
         style={{
           position: 'absolute',
-          left: 120 + orb1X,
-          top: 90 + orb1Y,
-          width: 760,
-          height: 760,
+          left: 110 + orb1X,
+          top: 70 + orb1Y,
+          width: 780,
+          height: 780,
           borderRadius: '50%',
-          background: `radial-gradient(circle, ${accentPrimary}66 0%, ${accentPrimary}1F 45%, transparent 72%)`,
-          filter: 'blur(90px)',
+          background: `radial-gradient(circle, ${accentPrimary}66 0%, ${accentPrimary}1E 45%, transparent 72%)`,
+          filter: 'blur(96px)',
           opacity: 0.72 * intensity,
         }}
       />
       <div
         style={{
           position: 'absolute',
-          right: -120 + orb2X,
-          top: 420 + orb2Y,
-          width: 720,
-          height: 720,
+          right: -130 + orb2X,
+          top: 430 + orb2Y,
+          width: 740,
+          height: 740,
           borderRadius: '50%',
-          background: `radial-gradient(circle, ${accentSecondary}59 0%, ${accentSecondary}1A 45%, transparent 72%)`,
-          filter: 'blur(95px)',
-          opacity: 0.68 * intensity,
+          background: `radial-gradient(circle, ${accentSecondary}54 0%, ${accentSecondary}16 45%, transparent 72%)`,
+          filter: 'blur(96px)',
+          opacity: 0.66 * intensity,
         }}
       />
       <div
         style={{
           position: 'absolute',
-          left: 140 + orb3X,
-          bottom: -160 + orb3Y,
+          left: 150 + orb3X,
+          bottom: -170 + orb3Y,
           width: 820,
-          height: 620,
+          height: 600,
           borderRadius: '50%',
-          background: `radial-gradient(circle, ${LG.dark.purple}4D 0%, ${LG.dark.emerald}22 50%, transparent 75%)`,
-          filter: 'blur(100px)',
-          opacity: 0.62 * intensity,
+          background: `radial-gradient(circle, ${M3.brand.iris}40 0%, ${M3.brand.emerald}18 52%, transparent 75%)`,
+          filter: 'blur(104px)',
+          opacity: 0.58 * intensity,
         }}
       />
 
-      {/* Subtle diagonal volumetric light beam */}
+      {/* Optional Frost Light ambient wash when showing Light Theme */}
+      {lightWash > 0.01 && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background:
+              'radial-gradient(ellipse 80% 70% at 50% 56%, rgba(222, 233, 253, 0.24) 0%, transparent 70%)',
+            opacity: lightWash,
+          }}
+        />
+      )}
+
+      {/* Subtle volumetric sweep */}
       <div
         style={{
           position: 'absolute',
           top: -240,
           left: sweepX,
-          width: 340,
+          width: 320,
           height: 1900,
           background:
-            'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.035) 50%, transparent 100%)',
+            'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.03) 50%, transparent 100%)',
           transform: 'rotate(22deg)',
           pointerEvents: 'none',
         }}
       />
 
-      {/* Floating ambient bokeh dust particles */}
+      {/* Floating ambient bokeh specks */}
       {PARTICLES.map((p, idx) => {
-        const dy = Math.sin(t * p.speed + p.phase) * 28;
-        const dx = Math.cos(t * (p.speed * 0.7) + p.phase) * 16;
-        const pulse = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.8 + p.phase));
+        const dy = Math.sin(t * p.speed + p.phase) * 24;
+        const dx = Math.cos(t * (p.speed * 0.7) + p.phase) * 14;
+        const pulse = 0.3 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.7 + p.phase));
         return (
           <div
             key={idx}
@@ -135,7 +148,7 @@ export const StudioBackground: React.FC<StudioBackgroundProps> = ({
               height: p.r * 2,
               borderRadius: '50%',
               backgroundColor: p.color,
-              opacity: pulse * 0.65,
+              opacity: pulse * 0.6,
               boxShadow: `0 0 ${p.r * 5}px ${p.color}`,
             }}
           />
@@ -148,7 +161,7 @@ export const StudioBackground: React.FC<StudioBackgroundProps> = ({
           position: 'absolute',
           inset: 0,
           background:
-            'radial-gradient(ellipse 90% 85% at 50% 45%, transparent 55%, rgba(2, 4, 10, 0.72) 100%)',
+            'radial-gradient(ellipse 92% 86% at 50% 46%, transparent 56%, rgba(4, 7, 15, 0.72) 100%)',
           pointerEvents: 'none',
         }}
       />

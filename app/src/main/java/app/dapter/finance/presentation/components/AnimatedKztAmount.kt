@@ -23,8 +23,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import app.dapter.finance.core.sensor.LocalPrivacyModeEnabled
 import app.dapter.finance.ui.theme.ExpressiveMotionTokens
-import app.dapter.finance.ui.theme.GoogleSansFlexFontFamily
-import app.dapter.finance.ui.theme.GoogleSansFlexRoundedFontFamily
 import app.dapter.finance.ui.theme.tabularMoney
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -103,11 +101,6 @@ fun AnimatedKztAmount(
         "$prefix${formatKzt(displayVal)}$suffix"
     }
 
-    val numericFontFamily = if (style.fontFamily == GoogleSansFlexRoundedFontFamily) {
-        GoogleSansFlexFontFamily
-    } else {
-        style.fontFamily
-    }
     val resolvedStyle = if (style.fontSize != TextUnit.Unspecified) {
         val baseSp = style.fontSize.value
         val scaledSp = computeStepAutoSizeFontSize(baseSp, formatted.length, minSizeSp = 14f)
@@ -117,12 +110,11 @@ fun AnimatedKztAmount(
             style.lineHeight
         }
         style.copy(
-            fontFamily = numericFontFamily,
             fontSize = scaledSp.sp,
             lineHeight = scaledLineHeight
         ).tabularMoney()
     } else {
-        style.copy(fontFamily = numericFontFamily).tabularMoney()
+        style.tabularMoney()
     }
 
     Text(

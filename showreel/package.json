@@ -1,8 +1,8 @@
 {
   "name": "dapter-showreel",
-  "version": "1.0.0",
+  "version": "2.0.1",
   "private": true,
-  "description": "Code-driven 1080x1350 Liquid Glass showreel for Dapter iOS",
+  "description": "Code-driven 1080x1350 Material 3 Expressive showreel for Dapter Android v2.0.1 on Google Pixel",
   "scripts": {
     "studio": "remotion studio",
     "render": "remotion render src/index.ts DapterShowreel out/dapter-showreel-1080x1350.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p"

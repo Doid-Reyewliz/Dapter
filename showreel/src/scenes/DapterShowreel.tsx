@@ -13,37 +13,43 @@ import {
 import {
   Sparkles,
   ShieldCheck,
-  QrCode,
   Landmark,
-  Zap,
-  Droplets,
-  SunMoon,
+  Cpu,
   Globe,
-  Lock,
-  TrendingUp,
   Layers,
-  Wallet,
+  QrCode,
+  TrendingUp,
+  SunMoon,
+  Lock,
+  Mic,
+  FileText,
+  Zap,
+  Target,
 } from 'lucide-react';
-import { LG } from '../theme';
+import { FONT_FACE_CSS, M3 } from '../theme';
 import { StudioBackground } from '../components/StudioBackground';
-import { IPhoneMockup } from '../components/IPhoneMockup';
+import { PixelMockup } from '../components/PixelMockup';
+import { DapyMascot } from '../components/M3ExpressiveUI';
 import {
   EyebrowPill,
   FloatingCalloutBadge,
   KineticHeadline,
 } from '../components/KineticText';
 import { DashboardScreen } from '../screens/DashboardScreen';
-import { RapidAddScreen } from '../screens/RapidAddScreen';
-import { InboxZeroScreen } from '../screens/InboxZeroScreen';
+import { TransactionsScreen } from '../screens/TransactionsScreen';
+import { AiChatScreen } from '../screens/AiChatScreen';
 import { AnalyticsScreen } from '../screens/AnalyticsScreen';
-import { BudgetsGoalsScreen } from '../screens/BudgetsGoalsScreen';
+import { BudgetsScreen } from '../screens/BudgetsScreen';
 
-// Helper for smooth scene fade-in / fade-out envelopes
+// Smooth scene opacity envelope with entrance & exit cross-dissolve
 const useSceneEnvelope = (duration: number, fadeIn = 18, fadeOut = 20) => {
   const frame = useCurrentFrame();
   const inOp =
     fadeIn > 0
-      ? interpolate(frame, [0, fadeIn], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      ? interpolate(frame, [0, fadeIn], [0, 1], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        })
       : 1;
   const outOp =
     fadeOut > 0
@@ -56,39 +62,55 @@ const useSceneEnvelope = (duration: number, fadeIn = 18, fadeOut = 20) => {
 };
 
 /* ============================================================================
- * SCENE 1: KINETIC BRAND INTRO (0 .. 210)
+ * SCENE 1: KINETIC BRAND INTRO (0 .. 205)
  * ============================================================================ */
 const Scene1Intro: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const opacity = useSceneEnvelope(210, 0, 22);
+  const opacity = useSceneEnvelope(205, 0, 22);
 
   const logoSpring = spring({
     frame: Math.max(0, frame - 8),
     fps,
-    config: { damping: 14, stiffness: 115, mass: 0.9 },
+    config: { damping: 14, stiffness: 120, mass: 0.88 },
   });
 
-  const ringExpand = interpolate(frame, [10, 120], [0.7, 1.35], {
+  const dapySpring = spring({
+    frame: Math.max(0, frame - 26),
+    fps,
+    config: { damping: 12, stiffness: 130, mass: 0.75 },
+  });
+
+  const ring1Scale = interpolate(frame, [8, 125], [0.65, 1.5], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: Easing.out(Easing.cubic),
   });
-  const ringOpacity = interpolate(frame, [10, 45, 130], [0, 0.55, 0], {
+  const ring1Op = interpolate(frame, [8, 42, 130], [0, 0.55, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
-  const exitZoom = interpolate(frame, [175, 210], [1, 1.16], {
+  const ring2Scale = interpolate(frame, [24, 150], [0.55, 1.85], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: Easing.out(Easing.cubic),
+  });
+  const ring2Op = interpolate(frame, [24, 60, 150], [0, 0.35, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+  const exitZoom = interpolate(frame, [170, 205], [1, 1.15], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: Easing.in(Easing.cubic),
   });
 
-  const badgesSpring = spring({
-    frame: Math.max(0, frame - 66),
+  const pillsSpring = spring({
+    frame: Math.max(0, frame - 58),
     fps,
-    config: { damping: 18, stiffness: 120 },
+    config: { damping: 17, stiffness: 125 },
   });
 
   return (
@@ -103,96 +125,127 @@ const Scene1Intro: React.FC = () => {
         padding: '0 64px',
       }}
     >
-      {/* Expanding Refractive Halo Rings */}
+      {/* Expanding M3 Expressive Pulse Rings */}
       <div
         style={{
           position: 'absolute',
-          width: 420,
-          height: 420,
+          width: 400,
+          height: 400,
           borderRadius: '50%',
-          border: `1.5px solid ${LG.dark.cyan}66`,
-          boxShadow: `0 0 80px ${LG.dark.indigo}44`,
-          transform: `scale(${ringExpand})`,
-          opacity: ringOpacity,
+          border: `1.5px solid ${M3.brand.iris}77`,
+          boxShadow: `0 0 80px ${M3.brand.blue}44`,
+          transform: `scale(${ring1Scale})`,
+          opacity: ring1Op,
+        }}
+      />
+      <div
+        style={{
+          position: 'absolute',
+          width: 440,
+          height: 440,
+          borderRadius: '50%',
+          border: `1.5px solid ${M3.brand.cyan}55`,
+          transform: `scale(${ring2Scale})`,
+          opacity: ring2Op,
         }}
       />
 
       {/* Eyebrow Pill */}
       <div style={{ marginBottom: 42 }}>
         <EyebrowPill
-          text="Новый дизайн • Liquid Glass"
-          accentColor={LG.dark.cyan}
+          text="Android 16 • Material 3 Expressive"
+          accentColor={M3.brand.iris}
           delay={4}
-          icon={<Sparkles size={16} color={LG.dark.cyan} />}
+          icon={<Sparkles size={16} color={M3.brand.cyan} />}
         />
       </div>
 
-      {/* Liquid Glass App Icon Tile */}
+      {/* App Icon Lockup + Dapy Mascot Peek */}
       <div
         style={{
           position: 'relative',
-          width: 174,
-          height: 174,
-          borderRadius: 42,
-          padding: 20,
-          background:
-            'linear-gradient(145deg, rgba(255,255,255,0.22) 0%, rgba(99,102,241,0.28) 45%, rgba(6,182,212,0.24) 100%)',
-          backdropFilter: 'blur(26px)',
-          border: '1.5px solid rgba(255,255,255,0.42)',
-          boxShadow: `
-            0 30px 70px rgba(0, 0, 0, 0.6),
-            0 0 65px ${LG.dark.indigo}66,
-            inset 0 2px 1px rgba(255,255,255,0.55)
-          `,
+          marginBottom: 40,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          transform: `scale(${interpolate(logoSpring, [0, 1], [0.45, 1])}) translateY(${interpolate(
-            logoSpring,
-            [0, 1],
-            [40, 0]
-          )}px)`,
-          marginBottom: 40,
         }}
       >
-        <Img
-          src={staticFile('ic_dapter_logo.png')}
+        <div
           style={{
-            width: 126,
-            height: 126,
-            objectFit: 'contain',
-            filter: 'drop-shadow(0 12px 24px rgba(0,0,0,0.45))',
+            width: 178,
+            height: 178,
+            borderRadius: 44,
+            background: '#FFFFFF',
+            boxShadow: `
+              0 32px 72px rgba(0, 0, 0, 0.62),
+              0 0 72px ${M3.brand.blue}55
+            `,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            transform: `scale(${interpolate(logoSpring, [0, 1], [0.42, 1])}) translateY(${interpolate(
+              logoSpring,
+              [0, 1],
+              [38, 0]
+            )}px)`,
           }}
-        />
+        >
+          <Img
+            src={staticFile('ic_dapter_logo.png')}
+            style={{
+              width: 192,
+              height: 192,
+              objectFit: 'cover',
+            }}
+          />
+        </div>
+
+        {/* Dapy Mascot bouncing on top-right corner */}
+        <div
+          style={{
+            position: 'absolute',
+            right: -46,
+            top: -28,
+            transform: `scale(${interpolate(dapySpring, [0, 1], [0.2, 1])}) rotate(${interpolate(
+              dapySpring,
+              [0, 1],
+              [-22, 8]
+            )}deg)`,
+            opacity: interpolate(dapySpring, [0, 0.5], [0, 1], { extrapolateRight: 'clamp' }),
+          }}
+        >
+          <DapyMascot mood="happy" size={88} floatOffset={Math.sin(frame / 14) * 4} />
+        </div>
       </div>
 
-      {/* Hero Wordmark & Subtitle */}
+      {/* Kinetic Headline */}
       <KineticHeadline
         lines={[
-          { text: 'Dapter', gradient: true },
-          { text: 'Финансы в стиле' },
-          { text: 'Liquid Glass', gradient: true },
+          { text: 'Dapter 2.0', gradient: true },
+          { text: 'Умные финансы' },
+          { text: 'на вашем Pixel', gradient: true },
         ]}
-        subtitle="Умный учёт, аналитика утечек и контроль бюджета на iPhone"
-        delay={24}
+        subtitle="Обновлённый дизайн Material 3 Expressive, локальный ИИ Gemma 4 и автозахват банков Казахстана"
+        delay={20}
         fontSize={72}
-        gradientColors={[LG.dark.cyan, LG.dark.indigo]}
+        gradientColors={[M3.brand.cyan, M3.brand.iris]}
       />
 
-      {/* Bottom Mini Feature Pills */}
+      {/* Bottom Mini Tonal Feature Pills */}
       <div
         style={{
-          marginTop: 48,
+          marginTop: 46,
           display: 'flex',
-          gap: 14,
-          opacity: interpolate(badgesSpring, [0, 0.7], [0, 1], { extrapolateRight: 'clamp' }),
-          transform: `translateY(${interpolate(badgesSpring, [0, 1], [24, 0])}px)`,
+          gap: 12,
+          opacity: interpolate(pillsSpring, [0, 0.7], [0, 1], { extrapolateRight: 'clamp' }),
+          transform: `translateY(${interpolate(pillsSpring, [0, 1], [24, 0])}px)`,
         }}
       >
         {[
-          { icon: ShieldCheck, text: '100% Офлайн', color: LG.dark.emerald },
-          { icon: Landmark, text: '32 банка РК', color: LG.dark.cyan },
-          { icon: Globe, text: 'RU • KK • EN', color: LG.dark.purple },
+          { icon: ShieldCheck, text: '100% Офлайн', color: M3.brand.emerald },
+          { icon: Cpu, text: 'Gemma 4 / Qwen3', color: M3.brand.iris },
+          { icon: Globe, text: 'RU • KK • EN', color: M3.brand.cyan },
         ].map((item) => {
           const Icon = item.icon;
           return (
@@ -204,10 +257,10 @@ const Scene1Intro: React.FC = () => {
                 gap: 8,
                 padding: '10px 18px',
                 borderRadius: 999,
-                background: 'rgba(15, 23, 42, 0.65)',
-                border: `1px solid ${item.color}4A`,
+                background: '#161F33EB',
+                boxShadow: `0 10px 26px rgba(0,0,0,0.4), 0 0 0 1px ${item.color}44`,
                 color: '#E2E8F0',
-                fontFamily: LG.font.display,
+                fontFamily: M3.font.display,
                 fontSize: 16,
                 fontWeight: 700,
               }}
@@ -223,32 +276,61 @@ const Scene1Intro: React.FC = () => {
 };
 
 /* ============================================================================
- * SCENE 2: HERO DASHBOARD + SAFE-TO-SPEND + HEALTH SCORE (190 .. 520)
+ * SCENE 2: HERO DASHBOARD + LIVE BANK NOTIFICATION CAPTURE (182 .. 525)
  * ============================================================================ */
 const Scene2Dashboard: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const opacity = useSceneEnvelope(330, 20, 22);
+  const opacity = useSceneEnvelope(343, 18, 22);
 
   const phoneEnter = spring({
     frame,
     fps,
-    config: { damping: 17, stiffness: 90, mass: 1.0 },
+    config: { damping: 16, stiffness: 92, mass: 0.98 },
   });
 
-  // Virtual scroll down inside Dashboard to unveil Safe-to-Spend & Financial Health
-  const scrollY = interpolate(frame, [95, 255], [0, 390], {
+  const balanceProg = interpolate(frame, [10, 68], [0.22, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: Easing.out(Easing.cubic),
+  });
+
+  // Live Kaspi Bank notification arrives at frame 82 and settles out at frame 178
+  const notifIn = spring({
+    frame: Math.max(0, frame - 82),
+    fps,
+    config: { damping: 15, stiffness: 135, mass: 0.78 },
+  });
+  const notifOut = interpolate(frame, [168, 192], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: Easing.in(Easing.cubic),
+  });
+  const notifProg = frame >= 82 ? notifIn * notifOut : 0;
+
+  // Balance & expense react smoothly right as the bank push lands
+  const notifDelta = interpolate(frame, [96, 128], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: Easing.out(Easing.cubic),
+  });
+
+  // Virtual scroll to reveal Inbox Zero & Cashflow Forecast
+  const scrollY = interpolate(frame, [175, 295], [0, 295], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: Easing.inOut(Easing.cubic),
   });
 
-  const rotateX = interpolate(phoneEnter, [0, 1], [20, 4]) - Math.sin(frame / 55) * 1.5;
+  const rotateX = interpolate(phoneEnter, [0, 1], [20, 3.5]) - Math.sin(frame / 54) * 1.4;
   const rotateY =
-    interpolate(phoneEnter, [0, 1], [-22, -5]) +
-    interpolate(frame, [60, 310], [0, 11], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const translateY = interpolate(phoneEnter, [0, 1], [290, 0]) + Math.sin(frame / 42) * 5;
-  const glint = interpolate(frame, [20, 165], [-0.2, 1.3], {
+    interpolate(phoneEnter, [0, 1], [-24, -6]) +
+    interpolate(frame, [50, 320], [0, 13], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+  const translateY = interpolate(phoneEnter, [0, 1], [260, 0]) + Math.sin(frame / 42) * 5;
+  const glint = interpolate(frame, [16, 135], [-0.35, 1.35], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -269,206 +351,131 @@ const Scene2Dashboard: React.FC = () => {
           zIndex: 20,
         }}
       >
-        <EyebrowPill text="Главный экран" accentColor={LG.dark.emerald} delay={4} />
+        <EyebrowPill text="Обновлённый обзор v2.0.1" accentColor={M3.brand.cyan} delay={2} />
         <KineticHeadline
           lines={[
-            { text: 'Весь ваш бюджет —' },
-            { text: 'на одном экране', gradient: true },
+            { text: 'Единый баланс' },
+            { text: 'и автозахват банков', gradient: true },
           ]}
-          delay={10}
+          delay={8}
           fontSize={56}
-          gradientColors={[LG.dark.emerald, LG.dark.cyan]}
+          gradientColors={[M3.brand.cyan, M3.brand.iris]}
         />
       </div>
 
-      {/* Centered 3D iPhone Mockup */}
+      {/* Hero Google Pixel 10 Pro */}
       <div
         style={{
           position: 'absolute',
-          top: 300,
+          top: 298,
           left: 0,
           right: 0,
           display: 'flex',
           justifyContent: 'center',
         }}
       >
-        <IPhoneMockup
+        <PixelMockup
           scale={1.06}
           rotateX={rotateX}
           rotateY={rotateY}
           translateY={translateY}
-          accentGlow={LG.dark.emerald}
+          accentGlow={M3.brand.blue}
           glintProgress={glint}
+          notification={
+            notifProg > 0.01
+              ? {
+                  bank: 'kaspi',
+                  title: 'Kaspi Gold • Coffee Boom',
+                  subtitle: 'Покупка • Категория: Кафе',
+                  amount: '-4 850 ₸',
+                  badgeText: 'Автозахват',
+                  progress: notifProg,
+                }
+              : undefined
+          }
         >
-          <DashboardScreen localFrame={frame} scrollY={scrollY} tabIndex={0} />
-        </IPhoneMockup>
+          <DashboardScreen
+            isDark={true}
+            scrollY={scrollY}
+            balanceProgress={balanceProg}
+            notificationDelta={notifDelta}
+            activeNavTab={0}
+          />
+        </PixelMockup>
       </div>
 
-      {/* Floating Glass Feature Badges */}
+      {/* Floating Feature Callouts */}
       <FloatingCalloutBadge
-        title="Safe-to-Spend"
-        subtitle="Лимит 18 450 ₸ на день"
-        icon={<Zap size={20} />}
-        accentColor={LG.dark.emerald}
-        delay={42}
-        floatPhase={0.3}
-        style={{ left: 36, top: 680 }}
-      />
-
-      <FloatingCalloutBadge
-        title="Индекс здоровья 86"
-        subtitle="Прогноз + подушка 4.2 мес"
-        icon={<TrendingUp size={20} />}
-        accentColor={LG.dark.cyan}
-        delay={120}
-        floatPhase={2.1}
-        style={{ right: 34, top: 870 }}
-      />
-    </AbsoluteFill>
-  );
-};
-
-/* ============================================================================
- * SCENE 3: RAPID ADD + DYNAMIC ISLAND BANK CAPTURE (500 .. 790)
- * ============================================================================ */
-const Scene3RapidAdd: React.FC = () => {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const opacity = useSceneEnvelope(290, 20, 22);
-
-  const phoneEnter = spring({
-    frame,
-    fps,
-    config: { damping: 16, stiffness: 100 },
-  });
-
-  // Dynamic Island bank notification expands (frames 12..115) then collapses cleanly
-  const islandOpen = spring({
-    frame: Math.max(0, frame - 12),
-    fps,
-    config: { damping: 15, stiffness: 140 },
-  });
-  const islandClose = spring({
-    frame: Math.max(0, frame - 110),
-    fps,
-    config: { damping: 18, stiffness: 150 },
-  });
-  const islandProgress = Math.max(0, islandOpen - islandClose);
-
-  const rotateY = interpolate(phoneEnter, [0, 1], [16, -11]) + Math.sin(frame / 45) * 2;
-  const rotateX = interpolate(phoneEnter, [0, 1], [8, 3]);
-  const translateX = interpolate(phoneEnter, [0, 1], [-60, 48]);
-  const glint = interpolate(frame, [30, 150], [-0.2, 1.3], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-
-  return (
-    <AbsoluteFill style={{ opacity }}>
-      {/* Top Left-Aligned Kinetic Copy */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 56,
-          left: 62,
-          right: 62,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'flex-start',
-          gap: 14,
-          zIndex: 20,
-        }}
-      >
-        <EyebrowPill
-          text="Мгновенный ввод"
-          accentColor={LG.dark.cyan}
-          delay={4}
-          icon={<Zap size={15} color={LG.dark.cyan} />}
-        />
-        <KineticHeadline
-          align="left"
-          lines={[
-            { text: 'Запись трат' },
-            { text: 'за 2 секунды', gradient: true },
-          ]}
-          subtitle="Авто-захват банковских SMS, сканер чеков ОФД и быстрые чипы сумм"
-          delay={10}
-          fontSize={56}
-          gradientColors={[LG.dark.cyan, LG.dark.indigo]}
-        />
-      </div>
-
-      {/* 3D Pivoted iPhone */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 335,
-          left: 0,
-          right: 0,
-          display: 'flex',
-          justifyContent: 'center',
-        }}
-      >
-        <IPhoneMockup
-          scale={1.04}
-          rotateX={rotateX}
-          rotateY={rotateY}
-          translateX={translateX}
-          accentGlow={LG.dark.indigo}
-          glintProgress={glint}
-          dynamicIslandToast={{
-            title: 'Kaspi Gold • Coffee Boom',
-            amount: '−2 450 ₸',
-            accentColor: LG.dark.emerald,
-            progress: islandProgress,
-          }}
-        >
-          <RapidAddScreen localFrame={frame} />
-        </IPhoneMockup>
-      </div>
-
-      {/* Floating Callouts on Left Side */}
-      <FloatingCalloutBadge
-        title="Kaspi • Freedom • Halyk"
-        subtitle="Импорт PDF, CSV и SMS"
+        title="Автозахват Push и PDF"
+        subtitle="Kaspi • Halyk • Freedom • Forte"
         icon={<Landmark size={20} />}
-        accentColor={LG.dark.cyan}
-        delay={26}
-        floatPhase={0.7}
-        style={{ left: 34, top: 610 }}
+        accentColor={M3.brand.cyan}
+        delay={38}
+        floatPhase={0.4}
+        style={{ left: 32, top: 650 }}
       />
-
       <FloatingCalloutBadge
-        title="Сканер QR чеков ОФД"
-        subtitle="Авто-разбивка позиций"
-        icon={<QrCode size={20} />}
-        accentColor={LG.dark.purple}
-        delay={72}
-        floatPhase={2.4}
-        style={{ left: 34, top: 760 }}
+        title="Прогноз запаса хода"
+        subtitle="Расчёт темпа трат в реальном времени"
+        icon={<TrendingUp size={20} />}
+        accentColor={M3.brand.emerald}
+        delay={180}
+        floatPhase={2.2}
+        style={{ right: 28, bottom: 138 }}
       />
     </AbsoluteFill>
   );
 };
 
 /* ============================================================================
- * SCENE 4: INBOX ZERO SWIPE TRIAGE (770 .. 1010)
+ * SCENE 3: CLEAN TRANSACTIONS & SMART GROUPING (505 .. 815)
  * ============================================================================ */
-const Scene4InboxZero: React.FC = () => {
+const Scene3Transactions: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const opacity = useSceneEnvelope(240, 20, 22);
+  const opacity = useSceneEnvelope(310, 18, 22);
 
   const phoneEnter = spring({
     frame,
     fps,
-    config: { damping: 16, stiffness: 100 },
+    config: { damping: 16, stiffness: 95, mass: 0.95 },
   });
 
-  const rotateY = interpolate(phoneEnter, [0, 1], [-18, 10]) - Math.sin(frame / 50) * 2.5;
-  const rotateX = interpolate(phoneEnter, [0, 1], [10, 3]);
-  const translateX = interpolate(phoneEnter, [0, 1], [60, -34]);
-  const glint = interpolate(frame, [40, 175], [-0.2, 1.3], {
+  // Nav pill smoothly glides from tab 0 -> tab 1 as scene begins
+  const navProg = spring({
+    frame: Math.max(0, frame - 8),
+    fps,
+    config: { damping: 16, stiffness: 120 },
+  });
+
+  const newTxProg = spring({
+    frame: Math.max(0, frame - 24),
+    fps,
+    config: { damping: 15, stiffness: 125 },
+  });
+
+  // Touch ripple taps the Magnum group card at frame 98
+  const tapGroup = interpolate(frame, [94, 126], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+  // Magnum 1+2 group expands cleanly on tap
+  const expandProg = spring({
+    frame: Math.max(0, frame - 106),
+    fps,
+    config: { damping: 15, stiffness: 115, mass: 0.9 },
+  });
+
+  const rotateY =
+    interpolate(phoneEnter, [0, 1], [22, 7]) -
+    interpolate(frame, [30, 290], [0, 14], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+  const rotateX = interpolate(phoneEnter, [0, 1], [14, 3]);
+  const translateY = interpolate(phoneEnter, [0, 1], [200, 0]) + Math.cos(frame / 44) * 5;
+  const glint = interpolate(frame, [65, 195], [-0.35, 1.35], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -479,8 +486,8 @@ const Scene4InboxZero: React.FC = () => {
         style={{
           position: 'absolute',
           top: 56,
-          left: 58,
-          right: 58,
+          left: 56,
+          right: 56,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -489,90 +496,268 @@ const Scene4InboxZero: React.FC = () => {
         }}
       >
         <EyebrowPill
-          text="Inbox Zero"
-          accentColor={LG.dark.amber}
-          delay={4}
-          icon={<Layers size={15} color={LG.dark.amber} />}
+          text="Операции • Segmented List"
+          accentColor={M3.brand.emerald}
+          delay={2}
+          icon={<Layers size={15} color={M3.brand.emerald} />}
         />
         <KineticHeadline
           lines={[
-            { text: 'Сортировка' },
-            { text: 'одним свайпом', gradient: true },
+            { text: 'Чистые карточки' },
+            { text: 'и умная группировка', gradient: true },
           ]}
-          subtitle="Приложение запоминает ваши категории и обновляет прошлые операции"
-          delay={10}
+          delay={8}
           fontSize={56}
-          gradientColors={[LG.dark.amber, LG.dark.emerald]}
+          gradientColors={[M3.brand.emerald, M3.brand.cyan]}
         />
       </div>
 
       <div
         style={{
           position: 'absolute',
-          top: 328,
+          top: 298,
           left: 0,
           right: 0,
           display: 'flex',
           justifyContent: 'center',
         }}
       >
-        <IPhoneMockup
-          scale={1.04}
+        <PixelMockup
+          scale={1.06}
           rotateX={rotateX}
           rotateY={rotateY}
-          translateX={translateX}
-          accentGlow={LG.dark.amber}
+          translateY={translateY}
+          accentGlow={M3.brand.emerald}
           glintProgress={glint}
+          touchPoint={
+            tapGroup > 0.01 && tapGroup < 0.99
+              ? { x: 255, y: 386, progress: tapGroup, color: M3.brand.emerald }
+              : undefined
+          }
         >
-          <InboxZeroScreen localFrame={frame} />
-        </IPhoneMockup>
+          <TransactionsScreen
+            isDark={true}
+            newTxProgress={newTxProg}
+            groupExpandProgress={expandProg}
+            selectedBankIndex={0}
+            activeNavTab={navProg}
+          />
+        </PixelMockup>
       </div>
 
       <FloatingCalloutBadge
-        title="Умное обучение"
-        subtitle="Правило для всех прошлых трат"
-        icon={<Sparkles size={20} />}
-        accentColor={LG.dark.cyan}
-        delay={92}
-        floatPhase={1.4}
-        style={{ right: 32, top: 740 }}
+        title="Кэшбэк и сплит чека"
+        subtitle="Точная математика BigDecimal"
+        icon={<Layers size={20} />}
+        accentColor={M3.brand.iris}
+        delay={112}
+        floatPhase={1.1}
+        style={{ left: 30, top: 615 }}
+      />
+      <FloatingCalloutBadge
+        title="Сканер ОФД QR и PDF"
+        subtitle="Выписки и чеки без интернета"
+        icon={<QrCode size={20} />}
+        accentColor={M3.brand.emerald}
+        delay={42}
+        floatPhase={2.8}
+        style={{ right: 28, bottom: 142 }}
       />
     </AbsoluteFill>
   );
 };
 
 /* ============================================================================
- * SCENE 5: DEEP ANALYTICS + 26-WEEK HEATMAP + LEAK HUNTER (990 .. 1310)
+ * SCENE 4: GEMMA 4 ON-DEVICE MULTIMODAL AI + DAPY MASCOT (795 .. 1215)
+ * ============================================================================ */
+const Scene4AiAssistant: React.FC = () => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const opacity = useSceneEnvelope(420, 18, 22);
+
+  const phoneEnter = spring({
+    frame,
+    fps,
+    config: { damping: 16, stiffness: 95, mass: 0.96 },
+  });
+
+  const promptProg = spring({
+    frame: Math.max(0, frame - 18),
+    fps,
+    config: { damping: 16, stiffness: 130 },
+  });
+
+  const thinkingIn = interpolate(frame, [40, 56], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+  // Streaming prose from frame 88 to 198
+  const streamProg = interpolate(frame, [88, 198], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: Easing.out(Easing.quad),
+  });
+
+  // Grounded fact card appears right as stream finishes
+  const factProg = spring({
+    frame: Math.max(0, frame - 188),
+    fps,
+    config: { damping: 15, stiffness: 120 },
+  });
+
+  // Gemini Intelligence energy perimeter glow: active during thinking & streaming, fades out smoothly when settled!
+  const glowUp = interpolate(frame, [38, 62], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const glowDown = interpolate(frame, [196, 232], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const aiEdgeGlow = glowUp * glowDown;
+
+  // Local AI Model Catalog Bottom Sheet slides up at frame 270
+  const sheetProg = spring({
+    frame: Math.max(0, frame - 268),
+    fps,
+    config: { damping: 17, stiffness: 112, mass: 0.95 },
+  });
+
+  const rotateX = interpolate(phoneEnter, [0, 1], [16, 2.5]);
+  const rotateY =
+    interpolate(phoneEnter, [0, 1], [-18, -3]) +
+    interpolate(frame, [40, 380], [0, 7], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+  const translateY = interpolate(phoneEnter, [0, 1], [220, 0]) + Math.sin(frame / 46) * 4.5;
+
+  return (
+    <AbsoluteFill style={{ opacity }}>
+      <div
+        style={{
+          position: 'absolute',
+          top: 56,
+          left: 56,
+          right: 56,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 14,
+          zIndex: 20,
+        }}
+      >
+        <EyebrowPill
+          text="Gemma 4 • Локальный ИИ без облака"
+          accentColor={M3.gemini.blue}
+          delay={2}
+          icon={<Sparkles size={15} color={M3.gemini.cyan} />}
+        />
+        <KineticHeadline
+          lines={[
+            { text: 'Мультимодальный ИИ' },
+            { text: 'прямо на устройстве', gradient: true },
+          ]}
+          delay={8}
+          fontSize={54}
+          gradientColors={[M3.gemini.cyan, M3.gemini.violet]}
+        />
+      </div>
+
+      <div
+        style={{
+          position: 'absolute',
+          top: 298,
+          left: 0,
+          right: 0,
+          display: 'flex',
+          justifyContent: 'center',
+        }}
+      >
+        <PixelMockup
+          scale={1.06}
+          rotateX={rotateX}
+          rotateY={rotateY}
+          translateY={translateY}
+          accentGlow={M3.gemini.indigo}
+          aiEdgeGlow={aiEdgeGlow}
+          aiGlowPhase={(frame * 3.8) % 360}
+        >
+          <AiChatScreen
+            isDark={true}
+            userPromptProgress={promptProg}
+            thinkingProgress={thinkingIn}
+            streamProgress={streamProg}
+            factCardProgress={factProg}
+            modelSheetProgress={sheetProg}
+            frame={frame}
+          />
+        </PixelMockup>
+      </div>
+
+      <FloatingCalloutBadge
+        title="Vision + Audio офлайн"
+        subtitle="Фото чеков и голосовой ввод"
+        icon={<Mic size={20} />}
+        accentColor={M3.gemini.cyan}
+        delay={42}
+        floatPhase={0.6}
+        style={{ left: 28, top: 560 }}
+      />
+      <FloatingCalloutBadge
+        title="Speculative Decoding"
+        subtitle="+72% скорости на Pixel 10 Pro"
+        icon={<Zap size={20} />}
+        accentColor={M3.gemini.violet}
+        delay={175}
+        floatPhase={2.4}
+        style={{ right: 26, bottom: 146 }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+/* ============================================================================
+ * SCENE 5: DEEP ANALYTICS + TRAJECTORY + 26-WEEK HEATMAP (1195 .. 1495)
  * ============================================================================ */
 const Scene5Analytics: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const opacity = useSceneEnvelope(320, 20, 22);
+  const opacity = useSceneEnvelope(300, 18, 22);
 
   const phoneEnter = spring({
     frame,
     fps,
-    config: { damping: 18, stiffness: 95 },
+    config: { damping: 16, stiffness: 95, mass: 0.95 },
   });
 
-  // Tab pill smoothly slides from 0 -> 2!
-  const tabSlide = spring({
-    frame: Math.max(0, frame - 6),
-    fps,
-    config: { damping: 16, stiffness: 110 },
+  const chartDraw = interpolate(frame, [26, 132], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: Easing.out(Easing.cubic),
   });
-  const activeTabIndex = interpolate(tabSlide, [0, 1], [0.5, 2]);
 
-  // Virtual scroll from Donut -> 26-Week Heatmap & Leak Hunter!
-  const scrollY = interpolate(frame, [105, 255], [0, 560], {
+  const scrollY = interpolate(frame, [135, 245], [0, 225], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: Easing.inOut(Easing.cubic),
   });
 
-  const rotateY = interpolate(frame, [0, 320], [-8, 8]);
-  const rotateX = interpolate(phoneEnter, [0, 1], [12, 3]);
-  const glint = interpolate(frame, [10, 160], [-0.2, 1.3], {
+  const heatmapProg = interpolate(frame, [155, 255], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+  const rotateX = interpolate(phoneEnter, [0, 1], [16, 3]);
+  const rotateY =
+    interpolate(phoneEnter, [0, 1], [20, 6]) -
+    interpolate(frame, [35, 280], [0, 13], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+  const translateY = interpolate(phoneEnter, [0, 1], [210, 0]) + Math.sin(frame / 44) * 5;
+  const glint = interpolate(frame, [40, 170], [-0.35, 1.35], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -593,100 +778,114 @@ const Scene5Analytics: React.FC = () => {
         }}
       >
         <EyebrowPill
-          text="Аналитика и утечки"
-          accentColor={LG.dark.purple}
-          delay={4}
-          icon={<Droplets size={15} color={LG.dark.purple} />}
+          text="Аналитика и Monthly Recap"
+          accentColor={M3.brand.iris}
+          delay={2}
+          icon={<TrendingUp size={15} color={M3.brand.iris} />}
         />
         <KineticHeadline
           lines={[
-            { text: 'Видите, куда уходит' },
-            { text: 'каждый тенге', gradient: true },
+            { text: 'Привычки трат' },
+            { text: 'и карта кэшфлоу', gradient: true },
           ]}
-          delay={10}
+          delay={8}
           fontSize={56}
-          gradientColors={[LG.dark.purple, LG.dark.cyan]}
+          gradientColors={[M3.brand.iris, M3.brand.cyan]}
         />
       </div>
 
       <div
         style={{
           position: 'absolute',
-          top: 300,
+          top: 298,
           left: 0,
           right: 0,
           display: 'flex',
           justifyContent: 'center',
         }}
       >
-        <IPhoneMockup
+        <PixelMockup
           scale={1.06}
           rotateX={rotateX}
           rotateY={rotateY}
-          accentGlow={LG.dark.purple}
+          translateY={translateY}
+          accentGlow={M3.brand.iris}
           glintProgress={glint}
         >
-          <AnalyticsScreen localFrame={frame} scrollY={scrollY} tabIndex={activeTabIndex} />
-        </IPhoneMockup>
+          <AnalyticsScreen
+            isDark={true}
+            chartDrawProgress={chartDraw}
+            scrollY={scrollY}
+            heatmapProgress={heatmapProg}
+            activeNavTab={2}
+          />
+        </PixelMockup>
       </div>
 
       <FloatingCalloutBadge
-        title="Тепловая карта"
-        subtitle="182 дня активности"
-        icon={<TrendingUp size={20} />}
-        accentColor={LG.dark.emerald}
-        delay={118}
+        title="Итоги месяца"
+        subtitle="Экспорт сторис в PNG и PDF"
+        icon={<FileText size={20} />}
+        accentColor={M3.brand.iris}
+        delay={34}
         floatPhase={0.9}
-        style={{ left: 32, top: 690 }}
+        style={{ left: 30, top: 530 }}
       />
-
       <FloatingCalloutBadge
-        title="−148 000 ₸ / год"
-        subtitle="Найдены скрытые утечки"
-        icon={<Droplets size={20} />}
-        accentColor={LG.dark.crimson}
-        delay={168}
+        title="26-недельный ритм"
+        subtitle="Тепловая карта и пики трат"
+        icon={<TrendingUp size={20} />}
+        accentColor={M3.brand.emerald}
+        delay={150}
         floatPhase={2.5}
-        style={{ right: 32, top: 890 }}
+        style={{ right: 28, bottom: 138 }}
       />
     </AbsoluteFill>
   );
 };
 
 /* ============================================================================
- * SCENE 6: BUDGETS, GOALS + DIAGONAL DARK/LIGHT LIQUID GLASS WIPE (1290 .. 1520)
+ * SCENE 6: BUDGETS, GOALS & LIGHT/DARK THEME MORPH (1475 .. 1780)
  * ============================================================================ */
-const Scene6BudgetsTheme: React.FC = () => {
+const Scene6BudgetsThemeMorph: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const opacity = useSceneEnvelope(230, 20, 22);
+  const opacity = useSceneEnvelope(305, 18, 22);
 
   const phoneEnter = spring({
     frame,
     fps,
-    config: { damping: 17, stiffness: 95 },
+    config: { damping: 16, stiffness: 95, mass: 0.95 },
   });
 
-  // Tab pill glides from 2 -> 3 (Budgets)
-  const tabSlide = spring({
-    frame: Math.max(0, frame - 4),
-    fps,
-    config: { damping: 16, stiffness: 120 },
+  const barsProg = interpolate(frame, [16, 86], [0.15, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: Easing.out(Easing.cubic),
   });
-  const tabIndex = interpolate(tabSlide, [0, 1], [2, 3]);
 
-  // Diagonal Light Theme reveal sweep across the iPhone display (frames 72..170)
-  const wipe = interpolate(frame, [72, 162], [-0.15, 1.15], {
+  // Diagonal Light <-> Dark Theme Curtain Wipe across Pixel OLED display!
+  const themeWipe = interpolate(frame, [96, 174], [0, 100], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: Easing.inOut(Easing.cubic),
   });
 
-  const wipePct = Math.round(wipe * 100);
-  const clipPoly = `polygon(0% 0%, ${wipePct + 18}% 0%, ${wipePct - 18}% 100%, 0% 100%)`;
+  const isMostlyLight = themeWipe > 52;
+  const rotateX = interpolate(phoneEnter, [0, 1], [15, 3]);
+  const rotateY =
+    interpolate(phoneEnter, [0, 1], [-18, -4]) +
+    interpolate(frame, [60, 285], [0, 11], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+  const translateY = interpolate(phoneEnter, [0, 1], [200, 0]) + Math.cos(frame / 44) * 5;
 
-  const rotateY = interpolate(frame, [0, 230], [7, -7]);
-  const rotateX = interpolate(phoneEnter, [0, 1], [10, 3]);
+  // Diagonal clip polygon sweeping smoothly from top-left to bottom-right
+  // Pixel screen aspect is 412 x 892 -> 18% horizontal tilt over 892px height = atan2(74.16, 892) = 4.75deg
+  const edgeTop = interpolate(themeWipe, [0, 100], [-6, 124]);
+  const edgeBottom = edgeTop - 18;
+  const beamCenterPct = edgeTop - 9;
 
   return (
     <AbsoluteFill style={{ opacity }}>
@@ -704,393 +903,360 @@ const Scene6BudgetsTheme: React.FC = () => {
         }}
       >
         <EyebrowPill
-          text="Бюджеты • Цели • Темы"
-          accentColor={LG.dark.cyan}
-          delay={4}
-          icon={<SunMoon size={15} color={LG.dark.cyan} />}
+          text={isMostlyLight ? 'Frost Light • Material You' : 'Obsidian Dark • Бюджет и Цели'}
+          accentColor={isMostlyLight ? M3.brand.cyan : M3.brand.amber}
+          delay={2}
+          icon={<SunMoon size={15} color={M3.brand.cyan} />}
         />
         <KineticHeadline
           lines={[
-            { text: 'Лимиты, цели и' },
-            { text: 'светлый / тёмный стиль', gradient: true },
+            { text: 'Цели, лимиты' },
+            { text: 'и адаптивные темы', gradient: true },
           ]}
-          delay={10}
-          fontSize={52}
-          gradientColors={[LG.dark.cyan, LG.dark.purple]}
+          delay={8}
+          fontSize={56}
+          gradientColors={[M3.brand.cyan, M3.brand.emerald]}
         />
       </div>
 
       <div
         style={{
           position: 'absolute',
-          top: 300,
+          top: 298,
           left: 0,
           right: 0,
           display: 'flex',
           justifyContent: 'center',
         }}
       >
-        <IPhoneMockup
+        <PixelMockup
           scale={1.06}
           rotateX={rotateX}
           rotateY={rotateY}
-          accentGlow={wipe > 0.45 ? LG.dark.cyan : LG.dark.purple}
-          isLightStatusBar={wipe > 0.55}
+          translateY={translateY}
+          accentGlow={isMostlyLight ? M3.brand.cyan : M3.brand.blue}
+          isLightStatusBar={isMostlyLight}
+          frameColor={isMostlyLight ? 'porcelain' : 'obsidian'}
         >
-          <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-            {/* Base Dark Liquid Glass Layer */}
-            <BudgetsGoalsScreen localFrame={frame} isLight={false} tabIndex={tabIndex} />
-
-            {/* Diagonal Light Liquid Glass Layer Revealed by Optical Sweep */}
-            {wipe > -0.14 && (
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  clipPath: clipPoly,
-                  WebkitClipPath: clipPoly,
-                  zIndex: 20,
-                }}
-              >
-                <BudgetsGoalsScreen localFrame={frame} isLight={true} tabIndex={tabIndex} />
-              </div>
-            )}
-
-            {/* Luminous Refraction Beam locked to the exact trigonometric diagonal cut */}
-            {wipe > -0.1 && wipe < 1.12 && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 431,
-                  left: wipe * 414,
-                  width: 6,
-                  height: 1120,
-                  background:
-                    'linear-gradient(180deg, rgba(6,182,212,0.92), rgba(255,255,255,0.99), rgba(99,102,241,0.92))',
-                  boxShadow: '0 0 26px 7px rgba(6, 182, 212, 0.85)',
-                  transform: 'translate(-50%, -50%) rotate(9.81deg)',
-                  zIndex: 35,
-                  pointerEvents: 'none',
-                }}
-              />
-            )}
+          {/* Base Obsidian Dark Layer */}
+          <div style={{ position: 'absolute', inset: 0 }}>
+            <BudgetsScreen isDark={true} progressAnim={barsProg} activeNavTab={3} />
           </div>
-        </IPhoneMockup>
+
+          {/* Animated Diagonal Frost Light Layer */}
+          {themeWipe > 0.2 && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                clipPath: `polygon(0% 0%, ${edgeTop}% 0%, ${edgeBottom}% 100%, 0% 100%)`,
+              }}
+            >
+              <BudgetsScreen isDark={false} progressAnim={barsProg} activeNavTab={3} />
+            </div>
+          )}
+
+          {/* Crisp Luminous Divider Beam aligned to exact diagonal seam */}
+          {themeWipe > 2 && themeWipe < 96 && (
+            <div
+              style={{
+                position: 'absolute',
+                top: -40,
+                bottom: -40,
+                left: `calc(${beamCenterPct}% - 2px)`,
+                width: 4,
+                background: `linear-gradient(180deg, ${M3.brand.cyan}, #FFFFFF, ${M3.brand.iris})`,
+                boxShadow: `0 0 24px ${M3.brand.cyan}`,
+                transform: 'rotate(4.75deg)',
+                transformOrigin: 'center center',
+                zIndex: 45,
+                pointerEvents: 'none',
+              }}
+            />
+          )}
+        </PixelMockup>
       </div>
 
       <FloatingCalloutBadge
-        title="Накопления на мечту"
-        subtitle="Отпуск в Токио • 74%"
-        icon={<Wallet size={20} />}
-        accentColor={LG.dark.purple}
-        delay={26}
+        title="Контроль темпа"
+        subtitle="Лимиты и цели-копилки"
+        icon={<Target size={20} />}
+        accentColor={M3.brand.amber}
+        delay={32}
         floatPhase={0.5}
-        style={{ left: 34, top: 770 }}
+        style={{ left: 24, top: 615 }}
       />
-
       <FloatingCalloutBadge
-        title="Adaptive Liquid Glass"
-        subtitle="Светлая и тёмная темы"
+        title="Dark & Light Theme"
+        subtitle="Динамические цвета Android 16"
         icon={<SunMoon size={20} />}
-        accentColor={LG.dark.cyan}
-        delay={96}
-        floatPhase={2.0}
-        style={{ right: 32, top: 650 }}
+        accentColor={M3.brand.cyan}
+        delay={116}
+        floatPhase={2.2}
+        style={{ right: 26, bottom: 138 }}
       />
     </AbsoluteFill>
   );
 };
 
 /* ============================================================================
- * SCENE 7: GRAND 3-PHONE FAN & BRAND OUTRO (1500 .. 1680)
+ * SCENE 7: DUAL-PIXEL SHOWCASE & BRAND FINALE (1755 .. 1980)
  * ============================================================================ */
-const Scene7Outro: React.FC = () => {
+const Scene7Finale: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const opacity = useSceneEnvelope(225, 22, 0);
 
-  const enter = spring({
+  const phonesEnter = spring({
     frame,
     fps,
-    config: { damping: 16, stiffness: 90, mass: 1.0 },
+    config: { damping: 16, stiffness: 86, mass: 1.0 },
   });
 
-  const fanSpread = spring({
-    frame: Math.max(0, frame - 8),
+  const lockupEnter = spring({
+    frame: Math.max(0, frame - 24),
     fps,
-    config: { damping: 18, stiffness: 85 },
+    config: { damping: 15, stiffness: 112 },
   });
 
-  const lockupSpring = spring({
-    frame: Math.max(0, frame - 26),
+  const badgeEnter = spring({
+    frame: Math.max(0, frame - 52),
     fps,
-    config: { damping: 16, stiffness: 105 },
+    config: { damping: 17, stiffness: 120 },
   });
-
-  const inOp = interpolate(frame, [0, 22], [0, 1], { extrapolateRight: 'clamp' });
 
   return (
-    <AbsoluteFill style={{ opacity: inOp }}>
-      {/* Upper Brand Lockup */}
+    <AbsoluteFill style={{ opacity }}>
+      {/* Dual Fanned Google Pixel 10 Pro Hardware Showcase (Top Stage) */}
       <div
         style={{
           position: 'absolute',
-          top: 72,
+          top: 56,
+          left: 0,
+          right: 0,
+          height: 670,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {/* Left Obsidian Pixel — Dashboard Dark */}
+        <div
+          style={{
+            position: 'absolute',
+            transform: `translateX(${interpolate(phonesEnter, [0, 1], [-240, -148])}px) translateY(${interpolate(
+              phonesEnter,
+              [0, 1],
+              [120, 18]
+            )}px)`,
+          }}
+        >
+          <PixelMockup
+            scale={0.68}
+            rotateY={18}
+            rotateZ={-7}
+            rotateX={4}
+            accentGlow={M3.brand.blue}
+            frameColor="obsidian"
+          >
+            <DashboardScreen isDark={true} balanceProgress={1} activeNavTab={0} />
+          </PixelMockup>
+        </div>
+
+        {/* Center-Right Porcelain Pixel — Budgets Light */}
+        <div
+          style={{
+            position: 'absolute',
+            transform: `translateX(${interpolate(phonesEnter, [0, 1], [240, 148])}px) translateY(${interpolate(
+              phonesEnter,
+              [0, 1],
+              [120, -6]
+            )}px)`,
+          }}
+        >
+          <PixelMockup
+            scale={0.68}
+            rotateY={-18}
+            rotateZ={7}
+            rotateX={4}
+            accentGlow={M3.brand.cyan}
+            isLightStatusBar={true}
+            frameColor="porcelain"
+          >
+            <BudgetsScreen isDark={false} progressAnim={1} activeNavTab={3} />
+          </PixelMockup>
+        </div>
+      </div>
+
+      {/* Bottom Cinematic Brand Lockup */}
+      <div
+        style={{
+          position: 'absolute',
           left: 56,
           right: 56,
+          bottom: 74,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           gap: 18,
-          zIndex: 30,
-          transform: `translateY(${interpolate(lockupSpring, [0, 1], [32, 0])}px)`,
-          opacity: interpolate(lockupSpring, [0, 0.7], [0, 1], { extrapolateRight: 'clamp' }),
+          zIndex: 25,
+          transform: `translateY(${interpolate(lockupEnter, [0, 1], [36, 0])}px)`,
+          opacity: interpolate(lockupEnter, [0, 0.7], [0, 1], { extrapolateRight: 'clamp' }),
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 18,
-          }}
-        >
+        {/* Logo + Dapy Pair */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <div
             style={{
-              width: 82,
-              height: 82,
+              width: 84,
+              height: 84,
               borderRadius: 22,
-              padding: 12,
-              background:
-                'linear-gradient(145deg, rgba(255,255,255,0.22), rgba(99,102,241,0.34), rgba(6,182,212,0.28))',
-              border: '1.5px solid rgba(255,255,255,0.42)',
-              boxShadow: `0 16px 40px rgba(0,0,0,0.5), 0 0 42px ${LG.dark.cyan}55`,
+              background: '#FFFFFF',
+              boxShadow: `0 18px 40px rgba(0,0,0,0.55), 0 0 40px ${M3.brand.blue}55`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              overflow: 'hidden',
             }}
           >
             <Img
               src={staticFile('ic_dapter_logo.png')}
-              style={{ width: 58, height: 58, objectFit: 'contain' }}
+              style={{ width: 92, height: 92, objectFit: 'cover' }}
             />
           </div>
-          <span
-            style={{
-              fontFamily: LG.font.display,
-              fontSize: 74,
-              fontWeight: 800,
-              letterSpacing: '-0.03em',
-              background: `linear-gradient(100deg, #FFFFFF 10%, ${LG.dark.cyan} 65%, ${LG.dark.indigo} 100%)`,
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-            }}
-          >
-            Dapter
-          </span>
+          <DapyMascot mood="happy" size={82} floatOffset={Math.sin(frame / 14) * 3.5} />
         </div>
 
+        <KineticHeadline
+          lines={[
+            { text: 'Dapter 2.0', gradient: true },
+            { text: 'Финансы под контролем' },
+          ]}
+          subtitle="Локальный ИИ Gemma 4 • Автозахват банков РК • Material 3 Expressive"
+          delay={24}
+          fontSize={54}
+          gradientColors={[M3.brand.cyan, M3.brand.iris]}
+        />
+
+        {/* Security & Tech Pill Strip */}
         <div
           style={{
-            fontFamily: LG.font.display,
-            fontSize: 28,
-            fontWeight: 700,
-            color: '#E2E8F0',
-            textAlign: 'center',
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+            gap: 10,
+            marginTop: 6,
+            opacity: interpolate(badgeEnter, [0, 0.75], [0, 1], { extrapolateRight: 'clamp' }),
+            transform: `translateY(${interpolate(badgeEnter, [0, 1], [18, 0])}px)`,
           }}
         >
-          Чистый контроль над вашими финансами
-        </div>
-
-        <div style={{ display: 'flex', gap: 12, marginTop: 4 }}>
           {[
-            { icon: Lock, text: 'Face ID & Приватность', color: LG.dark.emerald },
-            { icon: Sparkles, text: 'Liquid Glass iOS', color: LG.dark.cyan },
-            { icon: Globe, text: 'RU • KK • EN', color: LG.dark.purple },
-          ].map((pill) => {
-            const Icon = pill.icon;
+            { icon: Lock, text: 'AES-256-GCM', color: M3.brand.emerald },
+            { icon: Cpu, text: 'Gemma 4 Offline', color: M3.brand.iris },
+            { icon: ShieldCheck, text: 'Без облака и телеметрии', color: M3.brand.cyan },
+          ].map((item) => {
+            const Icon = item.icon;
             return (
               <div
-                key={pill.text}
+                key={item.text}
                 style={{
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 7,
-                  padding: '9px 16px',
+                  gap: 8,
+                  padding: '10px 18px',
                   borderRadius: 999,
-                  background: 'rgba(15, 23, 42, 0.72)',
-                  border: `1px solid ${pill.color}55`,
-                  fontFamily: LG.font.display,
-                  fontSize: 15,
+                  backgroundColor: '#161F33F2',
+                  boxShadow: `0 12px 28px rgba(0,0,0,0.45), 0 0 0 1px ${item.color}48`,
+                  color: '#F1F5F9',
+                  fontFamily: M3.font.display,
+                  fontSize: 15.5,
                   fontWeight: 700,
-                  color: '#FFFFFF',
                 }}
               >
-                <Icon size={15} color={pill.color} />
-                <span>{pill.text}</span>
+                <Icon size={16} color={item.color} />
+                <span>{item.text}</span>
               </div>
             );
           })}
         </div>
       </div>
-
-      {/* 3-iPhone Hero Fan Showcase */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 390,
-          left: 0,
-          right: 0,
-          height: 920,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        {/* Left Angled iPhone: Dashboard Dark */}
-        <div
-          style={{
-            position: 'absolute',
-            transform: `translateX(${interpolate(fanSpread, [0, 1], [0, -330])}px) translateY(${interpolate(
-              fanSpread,
-              [0, 1],
-              [60, 46]
-            )}px)`,
-            zIndex: 10,
-          }}
-        >
-          <IPhoneMockup
-            scale={0.78}
-            rotateY={22}
-            rotateZ={-7}
-            rotateX={6}
-            accentGlow={LG.dark.emerald}
-            opacity={interpolate(fanSpread, [0, 0.6], [0, 0.94], { extrapolateRight: 'clamp' })}
-          >
-            <DashboardScreen localFrame={180 + frame} scrollY={0} tabIndex={0} />
-          </IPhoneMockup>
-        </div>
-
-        {/* Right Angled iPhone: Budgets Light */}
-        <div
-          style={{
-            position: 'absolute',
-            transform: `translateX(${interpolate(fanSpread, [0, 1], [0, 330])}px) translateY(${interpolate(
-              fanSpread,
-              [0, 1],
-              [60, 46]
-            )}px)`,
-            zIndex: 10,
-          }}
-        >
-          <IPhoneMockup
-            scale={0.78}
-            rotateY={-22}
-            rotateZ={7}
-            rotateX={6}
-            accentGlow={LG.dark.purple}
-            isLightStatusBar={true}
-            opacity={interpolate(fanSpread, [0, 0.6], [0, 0.94], { extrapolateRight: 'clamp' })}
-          >
-            <BudgetsGoalsScreen localFrame={120 + frame} isLight={true} tabIndex={3} />
-          </IPhoneMockup>
-        </div>
-
-        {/* Center Hero iPhone: Analytics */}
-        <div
-          style={{
-            position: 'absolute',
-            transform: `translateY(${interpolate(enter, [0, 1], [120, 0])}px)`,
-            zIndex: 20,
-          }}
-        >
-          <IPhoneMockup
-            scale={0.92}
-            rotateX={4}
-            rotateY={Math.sin(frame / 45) * 4}
-            accentGlow={LG.dark.cyan}
-            glintProgress={interpolate(frame, [20, 140], [-0.2, 1.3], {
-              extrapolateLeft: 'clamp',
-              extrapolateRight: 'clamp',
-            })}
-          >
-            <AnalyticsScreen localFrame={90 + frame} scrollY={0} tabIndex={2} />
-          </IPhoneMockup>
-        </div>
-      </div>
-
-      {/* Subtle Bottom Fade Gradient */}
-      <div
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 150,
-          background: 'linear-gradient(180deg, transparent 0%, rgba(5, 7, 12, 0.88) 100%)',
-          zIndex: 25,
-          pointerEvents: 'none',
-        }}
-      />
     </AbsoluteFill>
   );
 };
 
 /* ============================================================================
- * MASTER SHOWREEL COMPOSITION (1080 × 1350 px @ 60fps = 1680 frames / 28s)
+ * ROOT MASTER COMPOSITION (1080 × 1350, 60 fps, 1980 frames = 33.0 sec)
  * ============================================================================ */
 export const DapterShowreel: React.FC = () => {
   const frame = useCurrentFrame();
 
-  // Smoothly shift studio aura accent colors across scenes
-  let accentPrimary: string = LG.dark.indigo;
-  let accentSecondary: string = LG.dark.cyan;
+  // Dynamic studio palette shifts smoothly with each act
+  const isAiAct = frame >= 795 && frame < 1210;
+  const isTxAct = frame >= 505 && frame < 810;
+  const isThemeLightPhase = frame >= 1575 && frame < 1780;
 
-  if (frame >= 190 && frame < 500) {
-    accentPrimary = LG.dark.emerald;
-    accentSecondary = LG.dark.cyan;
-  } else if (frame >= 500 && frame < 770) {
-    accentPrimary = LG.dark.indigo;
-    accentSecondary = LG.dark.cyan;
-  } else if (frame >= 770 && frame < 990) {
-    accentPrimary = LG.dark.amber;
-    accentSecondary = LG.dark.emerald;
-  } else if (frame >= 990 && frame < 1290) {
-    accentPrimary = LG.dark.purple;
-    accentSecondary = LG.dark.cyan;
-  } else if (frame >= 1290) {
-    accentPrimary = LG.dark.cyan;
-    accentSecondary = LG.dark.indigo;
-  }
+  const accentPrimary = isAiAct
+    ? M3.gemini.indigo
+    : isTxAct
+      ? M3.brand.emerald
+      : M3.brand.blue;
+
+  const accentSecondary = isAiAct
+    ? M3.gemini.violet
+    : isThemeLightPhase
+      ? M3.brand.cyan
+      : M3.brand.iris;
+
+  const lightWash = interpolate(frame, [1565, 1650, 1765, 1795], [0, 0.85, 0.85, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
 
   return (
-    <AbsoluteFill style={{ backgroundColor: LG.dark.midnightDeep, fontFamily: LG.font.body }}>
-      <StudioBackground accentPrimary={accentPrimary} accentSecondary={accentSecondary} />
+    <AbsoluteFill style={{ backgroundColor: '#060913', fontFamily: M3.font.body }}>
+      <style>{FONT_FACE_CSS}</style>
 
-      <Sequence from={0} durationInFrames={210}>
+      {/* Persistent Animated Studio Canvas */}
+      <StudioBackground
+        accentPrimary={accentPrimary}
+        accentSecondary={accentSecondary}
+        intensity={1}
+        lightWash={lightWash}
+      />
+
+      {/* Act 1: Kinetic Brand Intro */}
+      <Sequence from={0} durationInFrames={205}>
         <Scene1Intro />
       </Sequence>
 
-      <Sequence from={190} durationInFrames={330}>
+      {/* Act 2: Hero Dashboard + Live Kaspi Bank Push Auto-Capture */}
+      <Sequence from={182} durationInFrames={343}>
         <Scene2Dashboard />
       </Sequence>
 
-      <Sequence from={500} durationInFrames={290}>
-        <Scene3RapidAdd />
+      {/* Act 3: Clean v2.0.1 Transactions & Expandable Group Card */}
+      <Sequence from={505} durationInFrames={310}>
+        <Scene3Transactions />
       </Sequence>
 
-      <Sequence from={770} durationInFrames={240}>
-        <Scene4InboxZero />
+      {/* Act 4: Gemma 4 On-Device Multimodal AI + Dapy Mascot + Model Sheet */}
+      <Sequence from={795} durationInFrames={420}>
+        <Scene4AiAssistant />
       </Sequence>
 
-      <Sequence from={990} durationInFrames={320}>
+      {/* Act 5: Deep Analytics + Spending Trajectory + 26-Week Heatmap */}
+      <Sequence from={1195} durationInFrames={300}>
         <Scene5Analytics />
       </Sequence>
 
-      <Sequence from={1290} durationInFrames={230}>
-        <Scene6BudgetsTheme />
+      {/* Act 6: Budgets, Goals & Obsidian Dark <-> Frost Light Theme Morph */}
+      <Sequence from={1475} durationInFrames={305}>
+        <Scene6BudgetsThemeMorph />
       </Sequence>
 
-      <Sequence from={1500} durationInFrames={180}>
-        <Scene7Outro />
+      {/* Act 7: Dual-Pixel Finale & Brand Outro */}
+      <Sequence from={1755} durationInFrames={225}>
+        <Scene7Finale />
       </Sequence>
     </AbsoluteFill>
   );
