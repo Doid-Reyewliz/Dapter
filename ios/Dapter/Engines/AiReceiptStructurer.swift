@@ -14,7 +14,11 @@ public enum AiReceiptStructurer {
         options: []
     )
     private static let subtotalIgnoreRegex = try? NSRegularExpression(
-        pattern: "(?i)\\b(?:ндс|vat|налог|ққс|сдача|наличн|безнал|карт[аой]|бонус|скидк|кассир|смена|чек\\s*№|рнм|знм|фп|бин|иин|офд|комиссия|change|cash|card|tax|subtotal|commission)\\b",
+        pattern: "(?i)\\b(?:ндс|vat|налог|ққс|сдача|наличн|безнал|карт[аой]|бонус|скидк|кассир|смена|чек\\s*№|рнм|знм|фп|бин|иин|офд|комиссия|change|cash|card|tax|subtotal|commission|cashier)\\b",
+        options: []
+    )
+    private static let merchantIgnoreRegex = try? NSRegularExpression(
+        pattern: "(?i)\\b(?:ндс|vat|налог|ққс|сдача|наличн\\p{L}*|безнал\\p{L}*|бонус\\p{L}*|скидк\\p{L}*|кассир|смена|чек\\s*№|рнм|знм|фп|бин|иин|офд|комиссия|итого|всего|барлығы|жиыны|дата|время|date|time|change|tax|subtotal|commission|cashier)\\b",
         options: []
     )
     private static let noiseLineRegex = try? NSRegularExpression(
@@ -38,7 +42,7 @@ public enum AiReceiptStructurer {
         options: []
     )
     private static let recipientLineRegex = try? NSRegularExpression(
-        pattern: "(?i)^\\s*(?:получатель|кому|от\\s+кого|отправитель|қайда|кімге|кімнен|recipient|to|from|merchant)\\s*[:\\-]?\\s*(.+)$",
+        pattern: "(?i)^\\s*(получатель|кому|от\\s+кого|отправитель|қайда|кімге|кімнен|recipient|to|from|merchant)(?:\\s*[:\\-]\\s*|\\s+)(.+)$",
         options: []
     )
     private static let dateTimeRegex = try? NSRegularExpression(
@@ -52,8 +56,26 @@ public enum AiReceiptStructurer {
         _ rawText: String,
         language: AppLanguage = .ru
     ) -> StructuredReceiptDraft? {
-        let sanitized = AiContextRepository.sanitizeText(rawText)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawLines = rawText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !rawLines.isEmpty else { return nil }
+
+        // Sanitize each line while preserving recipient/sender transfer labels ("Отправитель:", "Получатель:", etc.)
+        // that AiContextRepository.sanitizeText's rawSmsPrefixRegex would otherwise strip as SMS headers.
+        let sanitizedLines: [String] = rawLines.compactMap { rawLine in
+            if let groups = firstMatchGroups(rawLine, recipientLineRegex), groups.count >= 3 {
+                let label = groups[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleanedVal = AiContextRepository.sanitizeText(groups[2])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                return cleanedVal.isEmpty ? nil : "\(label): \(cleanedVal)"
+            }
+            let cleaned = AiContextRepository.sanitizeText(rawLine)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return cleaned.isEmpty ? nil : cleaned
+        }
+        let sanitized = sanitizedLines.joined(separator: "\n")
         guard !sanitized.isEmpty else { return nil }
 
         let lines = sanitized
@@ -87,8 +109,8 @@ public enum AiReceiptStructurer {
                 parsedDate = date
             }
 
-            if let recipient = firstGroupString(line, recipientLineRegex) {
-                let cleanRecipient = cleanMerchantHeader(recipient)
+            if let groups = firstMatchGroups(line, recipientLineRegex), groups.count >= 3 {
+                let cleanRecipient = cleanMerchantHeader(groups[2])
                 if cleanRecipient.count >= 2 && !isGenericBankHeader(cleanRecipient) {
                     merchant = cleanRecipient
                 }
@@ -150,7 +172,7 @@ public enum AiReceiptStructurer {
             if merchant.isEmpty && items.isEmpty && line.count >= 2 && line.count <= 55 &&
                 line.contains(where: { $0.isLetter }) &&
                 !isGenericBankHeader(line) &&
-                !matchesRegex(line, subtotalIgnoreRegex) {
+                !matchesRegex(line, merchantIgnoreRegex) {
                 merchant = cleanMerchantHeader(line)
             } else if !isTransferScreenshot && line.count >= 2 && line.count <= 60 &&
                         line.contains(where: { $0.isLetter }) &&
@@ -308,7 +330,8 @@ public enum AiReceiptStructurer {
             "halyk", "halyk bank", "homebank", "freedom", "freedom bank",
             "fortebank", "forte", "bereke", "bereke bank", "bcc", "bcc.kz",
             "jusan", "jusan bank", "перевод", "перевод клиенту", "перевод успешно совершен",
-            "чек", "квитанция", "платеж", "платёж", "төлем", "аударым"
+            "входящий перевод", "исходящий перевод", "перевод успешно", "перевод совершен",
+            "перевод совершён", "чек", "квитанция", "платеж", "платёж", "төлем", "аударым"
         ]
         return headers.contains(lower)
     }

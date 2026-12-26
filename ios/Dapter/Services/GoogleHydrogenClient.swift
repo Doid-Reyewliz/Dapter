@@ -137,6 +137,39 @@ public enum CloudAiStreamEvent: Equatable, Sendable {
     case functionCall(CloudAiFunctionCall)
 }
 
+public struct CloudAiEventStream: AsyncSequence, @unchecked Sendable {
+    public typealias Element = CloudAiStreamEvent
+
+    private let base: AsyncThrowingStream<CloudAiStreamEvent, Error>
+
+    public init(_ base: AsyncThrowingStream<CloudAiStreamEvent, Error>) {
+        self.base = base
+    }
+
+    public func makeAsyncIterator() -> AsyncIterator {
+        AsyncIterator(iterator: base.makeAsyncIterator())
+    }
+
+    public struct AsyncIterator: AsyncIteratorProtocol {
+        private var iterator: AsyncThrowingStream<CloudAiStreamEvent, Error>.AsyncIterator
+
+        init(iterator: AsyncThrowingStream<CloudAiStreamEvent, Error>.AsyncIterator) {
+            self.iterator = iterator
+        }
+
+        public mutating func next() async throws -> CloudAiStreamEvent? {
+            if Task.isCancelled {
+                throw CloudAiError.cancelled
+            }
+            let value = try await iterator.next()
+            if Task.isCancelled {
+                throw CloudAiError.cancelled
+            }
+            return value
+        }
+    }
+}
+
 public struct CloudAiGenerateResult: Equatable, Sendable {
     public var text: String
     public var functionCalls: [CloudAiFunctionCall]
@@ -361,12 +394,12 @@ public final class GoogleHydrogenClient: @unchecked Sendable {
         functionDeclarations: [CloudAiFunctionDeclaration] = [],
         language: AppLanguage = .ru,
         modelId: String? = nil
-    ) -> AsyncThrowingStream<CloudAiStreamEvent, Error> {
+    ) -> CloudAiEventStream {
         let selectedModel = CloudGoogleAiModel.fromKey(modelId ?? defaultModelId)
         let effectiveModelId = CloudGoogleAiModel.sanitizedModelId(modelId ?? defaultModelId)
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        return AsyncThrowingStream { continuation in
+        let stream = AsyncThrowingStream<CloudAiStreamEvent, Error> { continuation in
             let task = Task {
                 do {
                     guard !cleanKey.isEmpty else {
@@ -434,6 +467,7 @@ public final class GoogleHydrogenClient: @unchecked Sendable {
                 task.cancel()
             }
         }
+        return CloudAiEventStream(stream)
     }
 
     // MARK: - Non-Streaming Generate & Connection Test
