@@ -22,7 +22,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextStyle
 import app.dapter.finance.core.ai.runtime.BackendMode
-import app.dapter.finance.core.ai.settings.AiCloudSettings
 import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.data.local.UserProfile
 import app.dapter.finance.domain.model.Account
@@ -36,7 +35,6 @@ import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.e2e.expressive.harness.ExpressiveE2ETestHarness
 import app.dapter.finance.presentation.chat.ChatScreenContent
 import app.dapter.finance.presentation.chat.ChatScreenTags
-import app.dapter.finance.presentation.chat.components.CloudProviderSettingsSheet
 import app.dapter.finance.presentation.components.AnimatedKztAmount
 import app.dapter.finance.presentation.components.ExpressiveBottomNav
 import app.dapter.finance.presentation.components.computeStepAutoSizeFontSize
@@ -249,18 +247,12 @@ class Tier2LocalizationAndDataBoundaryE2ETest {
                         onDismiss = {},
                         onConfirmRange = { _, _ -> }
                     )
-                    3 -> EditProfileDialog(
+                    else -> EditProfileDialog(
                         currentProfile = UserProfile(name = "Alikhan"),
                         onDismiss = {},
                         onSaveName = {},
                         onSavePhotoUri = {},
                         onSelectAvatarPreset = {}
-                    )
-                    else -> CloudProviderSettingsSheet(
-                        initialSettings = AiCloudSettings(),
-                        onSaveSettings = {},
-                        onClearApiKey = {},
-                        onDismiss = {}
                     )
                 }
             }
@@ -305,12 +297,6 @@ class Tier2LocalizationAndDataBoundaryE2ETest {
             composeTestRule.onNodeWithText(strings.btnSave).assertIsDisplayed()
             ExpressiveE2ETestHarness.assertNoBoundsClipping(composeTestRule)
             ExpressiveE2ETestHarness.assertNoInteractiveSiblingOverlap(composeTestRule)
-
-            composeTestRule.runOnIdle { step = 4 }
-            composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithText(strings.aiSettingsTitle).assertIsDisplayed()
-            composeTestRule.onNodeWithText(strings.btnSaveSettings).assertIsDisplayed()
-            ExpressiveE2ETestHarness.assertNoBoundsClipping(composeTestRule)
         }
     }
 

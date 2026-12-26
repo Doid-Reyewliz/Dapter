@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.test.core.app.ApplicationProvider
 import app.dapter.finance.MainAppContent
-import app.dapter.finance.core.ai.settings.AiCloudSettings
 import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.data.local.entity.AccountEntity
 import app.dapter.finance.data.local.entity.BudgetEntity
@@ -60,7 +59,6 @@ import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.e2e.expressive.harness.ExpressiveE2ETestHarness
 import app.dapter.finance.presentation.chat.ChatScreenTags
 import app.dapter.finance.presentation.chat.ChatViewModel
-import app.dapter.finance.presentation.chat.components.CloudProviderSettingsSheet
 import app.dapter.finance.presentation.components.ActivityTransactionCard
 import app.dapter.finance.presentation.dialogs.AddRecurringRuleDialog
 import app.dapter.finance.presentation.dialogs.AddToGroupBottomSheet
@@ -948,16 +946,10 @@ class Tier5AdversarialHardeningE2ETest {
                         onDismiss = {},
                         onApply = {}
                     )
-                    5 -> TeachMessageSheet(
+                    else -> TeachMessageSheet(
                         rawMessageText = "Покупка 4500 KZT Magnum",
                         onDismiss = {},
                         onSaveRule = { _, _ -> }
-                    )
-                    else -> CloudProviderSettingsSheet(
-                        initialSettings = AiCloudSettings(),
-                        onSaveSettings = {},
-                        onClearApiKey = {},
-                        onDismiss = {}
                     )
                 }
             }
@@ -969,8 +961,7 @@ class Tier5AdversarialHardeningE2ETest {
             "GroupTransactionsBottomSheet",
             "AddToGroupBottomSheet",
             "BatchEditTransactionsBottomSheet",
-            "TeachMessageSheet",
-            "CloudProviderSettingsSheet"
+            "TeachMessageSheet"
         )
 
         val failures = mutableListOf<String>()
@@ -1434,13 +1425,7 @@ class Tier5AdversarialHardeningE2ETest {
                         onDismiss = {},
                         onApply = {}
                     )
-                    1 -> CloudProviderSettingsSheet(
-                        initialSettings = AiCloudSettings(),
-                        onSaveSettings = {},
-                        onClearApiKey = {},
-                        onDismiss = {}
-                    )
-                    2 -> ActivityTransactionCard(
+                    1 -> ActivityTransactionCard(
                         tx = txs[1],
                         category = categories.firstOrNull { it.id == txs[1].categoryId },
                         account = accounts.firstOrNull { it.id == txs[1].accountId },
@@ -1450,14 +1435,14 @@ class Tier5AdversarialHardeningE2ETest {
                         isSelectionMode = true,
                         isExpanded = true
                     )
-                    3 -> BankIntegrationScreen(
+                    2 -> BankIntegrationScreen(
                         state = MainUiState(accounts = accounts, categories = categories),
                         onSimulatePush = { _, _ -> },
                         onParseStatement = { _, _ -> },
                         onImportParsedTransactions = {},
                         onClearParsedResults = {}
                     )
-                    4 -> ParserRulesScreen(
+                    3 -> ParserRulesScreen(
                         onBack = {},
                         state = MainUiState(accounts = accounts, categories = categories),
                         rules = rules
@@ -1490,32 +1475,22 @@ class Tier5AdversarialHardeningE2ETest {
             assertSheetHasNoSmallOnClickOrInteractiveOverlap(composeTestRule, "BatchEditTransactionsBottomSheet(expanded)")
         }
 
-        // Step 1: Expanded CloudProviderSettingsSheet (OPENAI_COMPATIBLE + non-empty API key)
+        // Step 1: ActivityTransactionCard in selection mode + expanded grouped children
         composeTestRule.runOnIdle { step = 1 }
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag(ChatScreenTags.PROVIDER_OPENAI_CHIP).performClick()
-        composeTestRule.onNodeWithTag(ChatScreenTags.API_KEY_INPUT).performTextInput("sk-test-123")
-        composeTestRule.waitForIdle()
-        recordFailure("CloudProviderSettingsSheet(expanded)") {
-            assertSheetHasNoSmallOnClickOrInteractiveOverlap(composeTestRule, "CloudProviderSettingsSheet(expanded)")
-        }
-
-        // Step 2: ActivityTransactionCard in selection mode + expanded grouped children
-        composeTestRule.runOnIdle { step = 2 }
         composeTestRule.waitForIdle()
         recordFailure("ActivityTransactionCard(selection+expandedGroup)") {
             ExpressiveE2ETestHarness.assertMinimumTouchTargets(composeTestRule, minSizeDp = 48f)
         }
 
-        // Step 3: BankIntegrationScreen
-        composeTestRule.runOnIdle { step = 3 }
+        // Step 2: BankIntegrationScreen
+        composeTestRule.runOnIdle { step = 2 }
         composeTestRule.waitForIdle()
         recordFailure("BankIntegrationScreen") {
             ExpressiveE2ETestHarness.assertMinimumTouchTargets(composeTestRule, minSizeDp = 48f)
         }
 
-        // Step 4: ParserRulesScreen with rule item scrolled into view
-        composeTestRule.runOnIdle { step = 4 }
+        // Step 3: ParserRulesScreen with rule item scrolled into view
+        composeTestRule.runOnIdle { step = 3 }
         composeTestRule.waitForIdle()
         composeTestRule.onAllNodes(hasScrollAction()).onFirst()
             .performScrollToNode(hasTestTag("rule_toggle_switch_1"))
@@ -1524,8 +1499,8 @@ class Tier5AdversarialHardeningE2ETest {
             ExpressiveE2ETestHarness.assertMinimumTouchTargets(composeTestRule, minSizeDp = 48f)
         }
 
-        // Step 5: AddRecurringRuleDialog scrolled to auto-record switch
-        composeTestRule.runOnIdle { step = 5 }
+        // Step 4: AddRecurringRuleDialog scrolled to auto-record switch
+        composeTestRule.runOnIdle { step = 4 }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("recurring_auto_record_switch").performScrollTo()
         composeTestRule.waitForIdle()

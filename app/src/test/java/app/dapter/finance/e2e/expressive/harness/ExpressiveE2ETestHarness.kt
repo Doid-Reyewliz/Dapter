@@ -20,16 +20,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
-import app.dapter.finance.core.ai.cloud.CloudLlmClient
-import app.dapter.finance.core.ai.cloud.CloudLlmException
 import app.dapter.finance.core.ai.context.AiContextRepository
-import app.dapter.finance.core.ai.routing.HybridLlmRouter
-import app.dapter.finance.core.ai.routing.NetworkConnectivityMonitor
 import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
-import app.dapter.finance.core.ai.runtime.LlmTurn
-import app.dapter.finance.core.ai.settings.AiCloudSettings
-import app.dapter.finance.core.ai.settings.BuildConfigAiDefaults
-import app.dapter.finance.core.ai.settings.SharedPreferencesAiSettingsRepository
 import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.data.local.UserProfile
@@ -264,40 +256,13 @@ object ExpressiveE2ETestHarness {
         context: Context,
         mainViewModel: MainViewModel? = null
     ): ChatViewModel {
-        val appContext = context.applicationContext
         val scope = CoroutineScope(UnconfinedTestDispatcher() + SupervisorJob())
-        val settingsRepo = SharedPreferencesAiSettingsRepository(
-            context = appContext,
-            prefsName = "test_ai_settings_${System.nanoTime()}",
-            buildDefaults = BuildConfigAiDefaults()
-        )
         val localService = LiteRtLmServiceImpl(scope = scope)
-        val router = HybridLlmRouter(
-            settingsRepository = settingsRepo,
-            cloudClient = object : CloudLlmClient {
-                override fun streamChat(
-                    settings: AiCloudSettings,
-                    systemPrompt: String,
-                    history: List<LlmTurn>,
-                    userMessage: String
-                ): Flow<String> = flow {
-                    throw CloudLlmException("Offline test ChatViewModel")
-                }
-            },
-            localService = localService,
-            connectivityMonitor = object : NetworkConnectivityMonitor {
-                override val isOnline: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
-                override fun isNetworkAvailable(): Boolean = false
-            },
-            scope = scope
-        )
         return ChatViewModel(
             contextRepository = AiContextRepository(dispatcher = UnconfinedTestDispatcher()),
             llmService = localService,
             uiStateProvider = { mainViewModel?.uiState?.value ?: sampleMainUiState() },
-            coroutineScopeOverride = scope,
-            hybridRouter = router,
-            settingsRepository = settingsRepo
+            coroutineScopeOverride = scope
         )
     }
 

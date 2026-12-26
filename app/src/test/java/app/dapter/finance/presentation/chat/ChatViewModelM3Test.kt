@@ -7,6 +7,7 @@ import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.core.ai.runtime.LlmBackendDelegate
 import app.dapter.finance.core.ai.runtime.LlmTurn
 import app.dapter.finance.core.ai.runtime.LlmTurnRole
+import com.google.ai.edge.litertlm.ToolProvider
 import app.dapter.finance.data.local.UserProfile
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.AccountType
@@ -15,7 +16,6 @@ import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.viewmodel.MainUiState
-import com.google.ai.edge.litertlm.LiteRtLmJniException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +70,8 @@ class ChatViewModelM3Test {
             systemPrompt: String,
             history: List<LlmTurn>,
             userMessage: String,
+            enableThinking: Boolean,
+            tools: List<ToolProvider>,
         ): Flow<String> {
             requests += RecordedLocalRequest(systemPrompt, history, userMessage)
             return onStream(systemPrompt, history, userMessage)
@@ -353,7 +355,7 @@ class ChatViewModelM3Test {
             coroutineScopeOverride = scope,
         )
 
-        viewModel.sendMessageSuspend("Сколько осталось?")
+        viewModel.sendMessageSuspend("Дай развёрнутый совет по моим финансовым привычкам")
 
         assertFalse(viewModel.messages.value.any { it.author == ChatAuthor.ASSISTANT })
         val error = viewModel.lastError.value
@@ -443,8 +445,8 @@ class ChatViewModelM3Test {
         assertTrue(viewModel.confirmPendingReviewSuspend())
         assertEquals(1, viewModel.executedMutationCount.value)
 
-        // Turn 2: question causes LLM to hallucinate a DB write -> MUST still be blocked!
-        viewModel.sendMessageSuspend("Сколько у меня денег?")
+        // Turn 2: open-ended advice question causes LLM to hallucinate a DB write -> MUST still be blocked!
+        viewModel.sendMessageSuspend("Дай развёрнутый совет по моим финансовым привычкам")
         val blockedSystemMessages = viewModel.messages.value.filter {
             it.author == ChatAuthor.SYSTEM && it.blockedViolation == FactViolation.UNAPPROVED_STATE_CHANGE_CLAIM
         }
@@ -643,7 +645,7 @@ class ChatViewModelM3Test {
                     emit("Частичный ")
                     emit("ответ")
                     cancelGate.await()
-                    throw LiteRtLmJniException("CANCELLED: Task cancelled")
+                    throw IllegalStateException("CANCELLED: Task cancelled")
                 }
             },
         )
@@ -656,7 +658,7 @@ class ChatViewModelM3Test {
             coroutineScopeOverride = scope,
         )
 
-        val sendJob = viewModel.sendMessage("Какой баланс?")
+        val sendJob = viewModel.sendMessage("Дай развёрнутый совет по моим финансовым привычкам")
         runCurrent()
         assertEquals("Частичный ответ", viewModel.messages.value.single { it.author == ChatAuthor.ASSISTANT }.text)
 
