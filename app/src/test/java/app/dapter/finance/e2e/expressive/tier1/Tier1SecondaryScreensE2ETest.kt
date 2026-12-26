@@ -20,9 +20,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import app.dapter.finance.core.ai.runtime.BackendMode
-import app.dapter.finance.core.ai.settings.ActiveLlmSource
-import app.dapter.finance.core.ai.settings.AiCloudSettings
-import app.dapter.finance.core.ai.settings.AiRoutingMode
 import app.dapter.finance.data.local.UserProfile
 import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.domain.model.BankBrand
@@ -513,10 +510,9 @@ class Tier1SecondaryScreensE2ETest {
     }
 
     @Test
-    fun t10_chatScreenContent_routingModesSendAndPendingReview() {
+    fun t10_chatScreenContent_sendResetBackAndPendingReview() {
         var sentMessage: String? = null
         var confirmedReview = false
-        var selectedMode: AiRoutingMode? = null
         var resetClicked = false
         var backed = false
 
@@ -545,11 +541,6 @@ class Tier1SecondaryScreensE2ETest {
                     onConfirmPendingReview = { confirmedReview = true },
                     onRejectPendingReview = {},
                     onBack = { backed = true },
-                    activeSource = ActiveLlmSource.LOCAL_GPU,
-                    routingMode = AiRoutingMode.AUTO,
-                    cloudSettings = AiCloudSettings(),
-                    isOnline = true,
-                    onSelectRoutingMode = { selectedMode = it },
                     onResetChat = { resetClicked = true }
                 )
             }
@@ -557,18 +548,13 @@ class Tier1SecondaryScreensE2ETest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(ChatScreenTags.SCREEN).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(ChatScreenTags.BACKEND_BADGE).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(ChatScreenTags.ROUTING_MODE_SELECTOR).assertIsDisplayed()
         composeTestRule.onNodeWithTag(ChatScreenTags.MESSAGE_LIST).assertIsDisplayed()
         composeTestRule.onNodeWithTag(ChatScreenTags.INPUT_FIELD).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(ChatScreenTags.SEND_BUTTON).assertIsDisplayed()
         ExpressiveE2ETestHarness.assertNoBoundsClipping(composeTestRule)
 
-        composeTestRule.onNodeWithTag(ChatScreenTags.ROUTING_MODE_CLOUD).performClick()
-        assertEquals(AiRoutingMode.CLOUD, selectedMode)
-
         composeTestRule.onNodeWithTag(ChatScreenTags.INPUT_FIELD).performTextInput("Check budget")
-        composeTestRule.onNodeWithTag(ChatScreenTags.SEND_BUTTON).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(ChatScreenTags.SEND_BUTTON).assertIsDisplayed().performClick()
         assertEquals("Check budget", sentMessage)
 
         composeTestRule.onNodeWithTag(ChatScreenTags.RESET_CHAT_BUTTON).performClick()

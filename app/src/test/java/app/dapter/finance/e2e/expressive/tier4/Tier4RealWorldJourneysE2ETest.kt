@@ -536,17 +536,7 @@ class Tier4RealWorldJourneysE2ETest {
         composeTestRule.onNodeWithTag(ChatScreenTags.MESSAGE_LIST).assertIsDisplayed()
         composeTestRule.onNodeWithText(prompt).assertIsDisplayed()
 
-        // 2. Open CloudProviderSettingsSheet, switch provider & save
-        composeTestRule.onNodeWithTag(ChatScreenTags.SETTINGS_BUTTON).performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag(ChatScreenTags.CLOUD_SETTINGS_SHEET).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(ChatScreenTags.PROVIDER_OPENAI_CHIP).performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag(ChatScreenTags.SAVE_SETTINGS_BUTTON).performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag(ChatScreenTags.CLOUD_SETTINGS_SHEET).assertDoesNotExist()
-
-        // 3. Navigate back from AI Chat -> switch to Transactions -> exercise FAB Menu & QuickFilterBottomSheet
+        // 2. Navigate back from AI Chat -> switch to Transactions -> exercise FAB Menu & QuickFilterBottomSheet
         composeTestRule.onNodeWithTag(ChatScreenTags.BACK_BUTTON).performClick()
         composeTestRule.waitForIdle()
         assertEquals(NavTab.DASHBOARD, viewModel.uiState.value.currentTab)

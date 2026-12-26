@@ -15,8 +15,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import app.dapter.finance.core.ai.settings.AiCloudSettings
-import app.dapter.finance.core.ai.settings.CloudProviderType
 import app.dapter.finance.data.local.UserProfile
 import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.domain.model.Account
@@ -25,8 +23,6 @@ import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.parser.RuleAction
 import app.dapter.finance.e2e.expressive.harness.ExpressiveE2ETestHarness
-import app.dapter.finance.presentation.chat.ChatScreenTags
-import app.dapter.finance.presentation.chat.components.CloudProviderSettingsSheet
 import app.dapter.finance.presentation.components.ExpressiveAlertDialog
 import app.dapter.finance.presentation.dialogs.AddAccountDialog
 import app.dapter.finance.presentation.dialogs.AddBudgetDialog
@@ -615,41 +611,5 @@ class Tier1DialogsAndSheetsE2ETest {
 
         assertEquals(RuleAction.PARSE_TRANSACTION, savedAction)
         assertTrue(savedRule?.pattern?.contains("{amount}") == true)
-    }
-
-    @Test
-    fun t10_cloudProviderSettingsSheet_switchesProvidersAndSaves() {
-        var savedSettings: AiCloudSettings? = null
-        var clearedKey = false
-        var dismissed = false
-
-        composeTestRule.setContent {
-            ExpressiveE2ETestHarness.DapterTestContainer(language = AppLanguage.ENGLISH) {
-                CloudProviderSettingsSheet(
-                    initialSettings = AiCloudSettings(),
-                    onSaveSettings = { savedSettings = it },
-                    onClearApiKey = { clearedKey = true },
-                    onDismiss = { dismissed = true }
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag(ChatScreenTags.CLOUD_SETTINGS_SHEET).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(ChatScreenTags.PROVIDER_OPENAI_CHIP).performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag(ChatScreenTags.BASE_URL_INPUT).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Groq").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("https://api.groq.com/openai/v1").assertIsDisplayed()
-
-        composeTestRule.onNodeWithTag(ChatScreenTags.PRIVACY_CONTEXT_SWITCH).performScrollTo().performClick()
-        composeTestRule.onNodeWithTag(ChatScreenTags.SAVE_SETTINGS_BUTTON).performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-
-        assertEquals(CloudProviderType.OPENAI_COMPATIBLE, savedSettings?.provider)
-        assertFalse(savedSettings?.sendFinancialContextToCloud ?: true)
-        assertTrue(clearedKey)
-        assertTrue(dismissed)
     }
 }

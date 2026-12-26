@@ -5,12 +5,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import app.dapter.finance.core.ai.context.AiContextRepository
+import app.dapter.finance.core.ai.context.AiMascotPersona
 import app.dapter.finance.core.ai.facts.ChatMessageFacts
 import app.dapter.finance.core.ai.facts.FactViolation
 import app.dapter.finance.core.ai.runtime.BackendMode
 import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.core.ai.runtime.LlmBackendDelegate
 import app.dapter.finance.core.ai.runtime.LlmTurn
+import com.google.ai.edge.litertlm.ToolProvider
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.AccountType
 import app.dapter.finance.domain.model.BankBrand
@@ -88,10 +90,10 @@ class AiAssistantScenariosTest {
             Budget(id = 2L, categoryId = 6L, amountLimit = 35_000.0, monthKey = "2026-12"),
         )
         val recurring = listOf(
-            RecurringRule(id = 1L, title = "Netflix", amount = 4_900.0, type = TransactionType.EXPENSE, accountId = 1L, categoryId = 7L, frequency = RecurringFrequency.MONTHLY, nextDueDate = nowMs + 86_400_000L * 5),
+            RecurringRule(id = 1L, title = "Netflix", amount = 4_900.0, accountId = 1L, categoryId = 7L, frequency = RecurringFrequency.MONTHLY, nextDueDate = nowMs + 86_400_000L * 5),
         )
         val debts = listOf(
-            Debt(id = 1L, personName = "Арман", initialAmount = 50_000.0, currentAmount = 50_000.0, type = DebtType.LENT, currency = "KZT", createdDateMillis = nowMs - 86_400_000L, dueDateMillis = nowMs + 86_400_000L * 10, isSettled = false),
+            Debt(id = 1L, personName = "Арман", initialAmount = 50_000.0, currentAmount = 50_000.0, type = DebtType.LENT, currency = "KZT", createdAt = nowMs - 86_400_000L, dueDateMillis = nowMs + 86_400_000L * 10, isSettled = false),
         )
         val history = listOf(
             MonthlyComparisonData("2026-10", "Oct", 2026, 240_000.0, 500_000.0, 260_000.0, isCurrentMonth = false),
@@ -105,8 +107,9 @@ class AiAssistantScenariosTest {
             budgets = budgets,
             recurringRules = recurring,
             debts = debts,
-            sixMonthComparison = history,
-            monthlyExpenseDeltaPercent = 10.6,
+            precomputedSixMonthComparison = history,
+            precomputedMonthlyExpenseDeltaPercent = 10.6,
+            hasPrecomputedMonthlyExpenseDeltaPercent = true,
             userProfile = UserProfile(name = "Alihan", appLanguage = "ru"),
         )
     }
@@ -141,8 +144,8 @@ class AiAssistantScenariosTest {
         val prompt = ctx.toSystemPrompt()
 
         assertTrue("Prompt must contain distinct daily limit line", prompt.contains("Лимит на сегодня:"))
-        assertTrue("Prompt must explicitly warn against substituting daily limit for category spend", prompt.contains("никогда не подставляйте лимит на сегодня вместо расхода категории"))
-        assertTrue("Prompt must instruct honest missing-data handling", prompt.contains("честно скажите об этом"))
+        assertTrue("Prompt must explicitly warn against substituting daily limit for category spend", prompt.contains("дневной лимит с расходом категории"))
+        assertTrue("Prompt must instruct honest missing-data handling", prompt.contains("спокойно скажи об этом"))
     }
 
     @Test
@@ -171,7 +174,13 @@ class AiAssistantScenariosTest {
             override suspend fun initCpu(modelPath: String): Boolean = true
             override suspend fun generate(systemPrompt: String, userMessage: String): String = ""
             override suspend fun unload() {}
-            override fun generateStream(systemPrompt: String, history: List<LlmTurn>, userMessage: String): Flow<String> = flow {
+            override fun generateStream(
+                systemPrompt: String,
+                history: List<LlmTurn>,
+                userMessage: String,
+                enableThinking: Boolean,
+                tools: List<ToolProvider>,
+            ): Flow<String> = flow {
                 recordedPrompts += systemPrompt
                 recordedHistories += history
                 val reply = when {
@@ -220,12 +229,12 @@ class AiAssistantScenariosTest {
 
     @Test
     fun scenario06_factCheckerBlocksUnapprovedMutationClaim() {
-        val res = ChatMessageFacts.verifyAssistantResponse(
-            responseText = "Я уже записал расход 29 621 ₸ за коммуналку в вашу базу.",
+        val res = ChatMessageFacts.verifyAssistantReply(
+            assistantReply = "Я уже записал расход 29 621 ₸ за коммуналку в вашу базу.",
             executedMutationCount = 0,
         )
         assertFalse(res.isValid)
-        assertEquals(FactViolation.UNAPPROVED_STATE_CHANGE_CLAIM, res.violation)
+        assertEquals(FactViolation.UNAPPROVED_STATE_CHANGE_CLAIM, res.primaryViolation)
     }
 
     @Test
@@ -251,7 +260,7 @@ class AiAssistantScenariosTest {
             }
         }
 
-        composeRule.onNodeWithText("ИИ-ассистент").assertIsDisplayed()
+        composeRule.onNodeWithText(AiMascotPersona.DAPY.greetingSubtitle(AppLanguage.RUSSIAN)).assertIsDisplayed()
         composeRule.onNodeWithTag(ChatScreenTags.BACKEND_BADGE).assertDoesNotExist()
         composeRule.onNodeWithText("Оффлайн", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Без карт и СМС", substring = true).assertDoesNotExist()

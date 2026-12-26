@@ -24,6 +24,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.ToolProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,6 +81,16 @@ class LiteRtLmRuntimeM1Test {
         if (GlobalContext.getOrNull() != null) {
             stopKoin()
         }
+    }
+
+    private fun requireJvm25ForLiteRtLmBytecode() {
+        val major = System.getProperty("java.specification.version")
+            ?.substringBefore('.')
+            ?.toIntOrNull() ?: 0
+        assumeTrue(
+            "litertlm-android:0.20.1 uses Java 25 bytecode (class file 69.0); host JVM is $major",
+            major >= 25,
+        )
     }
 
     private fun isolatedFilesContext(base: Context, tempRoot: File): Context =
@@ -191,7 +203,9 @@ class LiteRtLmRuntimeM1Test {
     // -------------------------------------------------------------------------
 
     @Test
-    fun liteRtLmBackendDelegate_passesCacheDir_thinkingDisabled_andClosesConversationBeforeEngine() = runTest {
+    fun liteRtLmBackendDelegate_passesCacheDir_thinkingDisabled_andClosesConversationBeforeEngine() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m1-lifecycle").toFile()
         try {
@@ -210,7 +224,7 @@ class LiteRtLmRuntimeM1Test {
                         return object : LiteRtLmConversationHandle {
                             private var alive = true
                             override fun isAlive(): Boolean = alive
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 emit(Message.model("Ответ"))
                             }
                             override fun cancelProcess() {}
@@ -254,6 +268,7 @@ class LiteRtLmRuntimeM1Test {
         } finally {
             tempRoot.deleteRecursively()
         }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -261,7 +276,9 @@ class LiteRtLmRuntimeM1Test {
     // -------------------------------------------------------------------------
 
     @Test
-    fun liteRtLmBackendDelegate_reusesConversationWhenPromptAndHistoryMatch_andRecreatesOnChangeOrReset() = runTest {
+    fun liteRtLmBackendDelegate_reusesConversationWhenPromptAndHistoryMatch_andRecreatesOnChangeOrReset() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m1-reuse").toFile()
         try {
@@ -279,7 +296,7 @@ class LiteRtLmRuntimeM1Test {
                         return object : LiteRtLmConversationHandle {
                             private var alive = true
                             override fun isAlive(): Boolean = alive && !forceNextDead
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 emit(Message.model("Reply#$convIndex:$userMessage"))
                             }
                             override fun cancelProcess() {}
@@ -344,6 +361,7 @@ class LiteRtLmRuntimeM1Test {
         } finally {
             tempRoot.deleteRecursively()
         }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -351,7 +369,9 @@ class LiteRtLmRuntimeM1Test {
     // -------------------------------------------------------------------------
 
     @Test
-    fun liteRtLmBackendDelegate_extractsContentText_ignoresThoughtChannel_andCancelsProcessOnFlowCancel() = runTest {
+    fun liteRtLmBackendDelegate_extractsContentText_ignoresThoughtChannel_andCancelsProcessOnFlowCancel() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m1-stream").toFile()
         try {
@@ -364,7 +384,7 @@ class LiteRtLmRuntimeM1Test {
                     override fun createConversation(config: ConversationConfig): LiteRtLmConversationHandle {
                         return object : LiteRtLmConversationHandle {
                             override fun isAlive(): Boolean = true
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 // Thought channel message must be ignored
                                 emit(
                                     Message.model(
@@ -417,6 +437,7 @@ class LiteRtLmRuntimeM1Test {
         } finally {
             tempRoot.deleteRecursively()
         }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -424,7 +445,9 @@ class LiteRtLmRuntimeM1Test {
     // -------------------------------------------------------------------------
 
     @Test
-    fun liteRtLmBackendDelegate_recoversFromContextOverflowByTrimmingHistory() = runTest {
+    fun liteRtLmBackendDelegate_recoversFromContextOverflowByTrimmingHistory() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m1-overflow").toFile()
         try {
@@ -442,7 +465,7 @@ class LiteRtLmRuntimeM1Test {
                         return object : LiteRtLmConversationHandle {
                             private var alive = true
                             override fun isAlive(): Boolean = alive
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 if (initSize > 2) {
                                     throw LiteRtLmJniException("FAILED_PRECONDITION: KV cache context overflow")
                                 }
@@ -482,6 +505,7 @@ class LiteRtLmRuntimeM1Test {
         } finally {
             tempRoot.deleteRecursively()
         }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -489,71 +513,22 @@ class LiteRtLmRuntimeM1Test {
     // -------------------------------------------------------------------------
 
     @Test
-    fun bundledModelAsset_isSingleGemma3_andExtractAssetModelIfNeededIsAtomicAndVerifiesFreshness() {
+    fun bundledModelAsset_isAbsentInOnDemandV2Apk_andMissingAssetRecordsDiagnostic() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val modelFiles = baseContext.assets.list("models")?.toList().orEmpty()
-        assertEquals(
-            "Expected exactly one .litertlm model asset in assets/models/",
-            listOf("gemma3-1b-it-int4.litertlm"),
-            modelFiles,
-        )
-        assertEquals(
-            "models/gemma3-1b-it-int4.litertlm",
-            LiteRtLmBackendDelegate.DEFAULT_MODEL_ASSET_PATH,
+        assertTrue(
+            "v2.0+ APK must not bundle multi-hundred-MB .litertlm model assets; found $modelFiles",
+            modelFiles.none { it.endsWith(".litertlm", ignoreCase = true) },
         )
         assertEquals(
             LiteRtLmBackendDelegate.DEFAULT_MODEL_ASSET_PATH,
             LiteRtLmServiceImpl.DEFAULT_LOCAL_MODEL_PATH,
         )
 
-        val expectedSize = 584_417_280L
-
         val tempRoot = Files.createTempDirectory("dapter-m1-extract").toFile()
         try {
             val context = isolatedFilesContext(baseContext, tempRoot)
-            val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
-            val legacyModel = File(modelsDir, "qwen2.5-1.5b-instruct-q8.litertlm").apply { writeText("stale") }
-            val legacyMeta = File(modelsDir, "qwen2.5-1.5b-instruct-q8.litertlm.meta").apply { writeText("stale") }
-            val stalePart = File(modelsDir, "gemma3-1b-it-int4.litertlm.123.part").apply { writeText("partial") }
-
             val delegate = LiteRtLmBackendDelegate(context = context)
-
-            // 1. Fresh atomic extraction via openFd().createInputStream() without JVM heap OOM
-            val extracted = delegate.extractAssetModelIfNeeded(LiteRtLmBackendDelegate.DEFAULT_MODEL_ASSET_PATH)
-            assertNotNull("Extraction failed: ${delegate.lastDiagnosticError()}", extracted)
-            assertEquals(expectedSize, extracted!!.length())
-            assertFalse("Legacy model should be pruned", legacyModel.exists())
-            assertFalse("Legacy meta should be pruned", legacyMeta.exists())
-            assertFalse("Stale part file should be pruned", stalePart.exists())
-
-            val pkgVersion = PackageInfoCompat.getLongVersionCode(
-                context.packageManager.getPackageInfo(context.packageName, 0),
-            )
-            val metaFile = File(modelsDir, "gemma3-1b-it-int4.litertlm.meta")
-            assertTrue(metaFile.isFile)
-            assertEquals(
-                "${LiteRtLmBackendDelegate.DEFAULT_MODEL_ASSET_PATH}|$expectedSize|$pkgVersion",
-                metaFile.readText().trim(),
-            )
-
-            // 2. Cache hit preserves file timestamp when size & version stamp match
-            val firstModified = extracted.lastModified()
-            val cached = delegate.extractAssetModelIfNeeded(LiteRtLmBackendDelegate.DEFAULT_MODEL_ASSET_PATH)
-            assertNotNull(cached)
-            assertEquals(firstModified, cached!!.lastModified())
-
-            // 3. Version mismatch in .meta triggers re-extraction
-            metaFile.writeText("${LiteRtLmBackendDelegate.DEFAULT_MODEL_ASSET_PATH}|$expectedSize|99999")
-            extracted.writeText("corrupted-short")
-            val reextracted = delegate.extractAssetModelIfNeeded(LiteRtLmBackendDelegate.DEFAULT_MODEL_ASSET_PATH)
-            assertNotNull(reextracted)
-            assertEquals(expectedSize, reextracted!!.length())
-            assertEquals(
-                "${LiteRtLmBackendDelegate.DEFAULT_MODEL_ASSET_PATH}|$expectedSize|$pkgVersion",
-                metaFile.readText().trim(),
-            )
-
-            // 4. Missing asset records real diagnostic error
             val missing = delegate.extractAssetModelIfNeeded("models/does-not-exist.litertlm")
             assertNull(missing)
             assertNotNull(delegate.lastDiagnosticError())
@@ -581,6 +556,8 @@ class LiteRtLmRuntimeM1Test {
                 systemPrompt: String,
                 history: List<LlmTurn>,
                 userMessage: String,
+                enableThinking: Boolean,
+                tools: List<ToolProvider>,
             ): Flow<String> = flow {
                 capturedHistories += history
                 emit("Part1 ")
@@ -652,7 +629,9 @@ class LiteRtLmRuntimeM1Test {
     // -------------------------------------------------------------------------
 
     @Test
-    fun liteRtLmBackendDelegate_createConversationJniOverflow_retriesTrimmedHistory_andSurfacesUnrecoverableDiagnostic() = runTest {
+    fun liteRtLmBackendDelegate_createConversationJniOverflow_retriesTrimmedHistory_andSurfacesUnrecoverableDiagnostic() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m1-b5").toFile()
         try {
@@ -673,7 +652,7 @@ class LiteRtLmRuntimeM1Test {
                         return object : LiteRtLmConversationHandle {
                             private var alive = true
                             override fun isAlive(): Boolean = alive
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 emit(Message.model("Recovered after createConversation overflow"))
                             }
                             override fun cancelProcess() {}
@@ -738,6 +717,7 @@ class LiteRtLmRuntimeM1Test {
         } finally {
             tempRoot.deleteRecursively()
         }
+        }
     }
 
     @Test
@@ -768,7 +748,9 @@ class LiteRtLmRuntimeM1Test {
     }
 
     @Test
-    fun liteRtLmBackendDelegate_reusesConversationWhenCallerPassesUntrimmedStreamedHistory() = runTest {
+    fun liteRtLmBackendDelegate_reusesConversationWhenCallerPassesUntrimmedStreamedHistory() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m1-b1").toFile()
         try {
@@ -783,7 +765,7 @@ class LiteRtLmRuntimeM1Test {
                         return object : LiteRtLmConversationHandle {
                             private var alive = true
                             override fun isAlive(): Boolean = alive
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 when (userMessage) {
                                     "Hi" -> emit(Message.model("Reply#1   \n"))
                                     else -> emit(Message.model("Reply#2"))
@@ -821,6 +803,7 @@ class LiteRtLmRuntimeM1Test {
         } finally {
             tempRoot.deleteRecursively()
         }
+        }
     }
 
     @Test
@@ -856,7 +839,9 @@ class LiteRtLmRuntimeM1Test {
     // -------------------------------------------------------------------------
 
     @Test
-    fun liteRtLmBackendDelegate_gpuGuardSkipsUnsupportedEnv_andFallsBackStraightToTunedCpu() = runTest {
+    fun liteRtLmBackendDelegate_gpuGuardSkipsUnsupportedEnv_andFallsBackStraightToTunedCpu() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m2-gpuguard").toFile()
         try {
@@ -870,7 +855,7 @@ class LiteRtLmRuntimeM1Test {
                     override fun createConversation(config: ConversationConfig): LiteRtLmConversationHandle =
                         object : LiteRtLmConversationHandle {
                             override fun isAlive(): Boolean = true
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 emit(Message.model("CPU response"))
                             }
                             override fun cancelProcess() {}
@@ -906,10 +891,13 @@ class LiteRtLmRuntimeM1Test {
         } finally {
             tempRoot.deleteRecursively()
         }
+        }
     }
 
     @Test
-    fun liteRtLmServiceImpl_preFirstTokenGpuStreamFailure_fallsBackToCpuPreservingFullHistory() = runTest {
+    fun liteRtLmServiceImpl_preFirstTokenGpuStreamFailure_fallsBackToCpuPreservingFullHistory() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val capturedCpuHistories = mutableListOf<List<LlmTurn>>()
         var activeMode = BackendMode.UNLOADED
 
@@ -930,6 +918,8 @@ class LiteRtLmRuntimeM1Test {
                 systemPrompt: String,
                 history: List<LlmTurn>,
                 userMessage: String,
+                enableThinking: Boolean,
+                tools: List<ToolProvider>,
             ): Flow<String> = flow {
                 if (activeMode == BackendMode.GPU) {
                     throw LiteRtLmJniException("Status Code: 2. Message: UNKNOWN: Can not find OpenCL library on this device")
@@ -968,10 +958,13 @@ class LiteRtLmRuntimeM1Test {
         assertEquals(listOf(fullHistory), capturedCpuHistories)
 
         service.close()
+        }
     }
 
     @Test
-    fun liteRtLmBackendDelegate_isContextOverflowOrPoisonedError_excludesOpenClAndHardwareErrors() = runTest {
+    fun liteRtLmBackendDelegate_isContextOverflowOrPoisonedError_excludesOpenClAndHardwareErrors() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m2-opencl-err").toFile()
         try {
@@ -985,7 +978,7 @@ class LiteRtLmRuntimeM1Test {
                         capturedHistorySizes += config.initialMessages.size
                         return object : LiteRtLmConversationHandle {
                             override fun isAlive(): Boolean = true
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 throw LiteRtLmJniException("Status Code: 2. Message: UNKNOWN: Can not find OpenCL library on this device")
                             }
                             override fun cancelProcess() {}
@@ -1032,6 +1025,7 @@ class LiteRtLmRuntimeM1Test {
         } finally {
             tempRoot.deleteRecursively()
         }
+        }
     }
 
     @Test
@@ -1047,6 +1041,8 @@ class LiteRtLmRuntimeM1Test {
                 systemPrompt: String,
                 history: List<LlmTurn>,
                 userMessage: String,
+                enableThinking: Boolean,
+                tools: List<ToolProvider>,
             ): Flow<String> = flow {
                 emit("Partial ")
                 streamGate.await()
@@ -1127,7 +1123,9 @@ class LiteRtLmRuntimeM1Test {
     }
 
     @Test
-    fun liteRtLmBackendDelegate_reusesConversationWhenAssistantOutputSanitizedOrHasBlankLines() = runTest {
+    fun liteRtLmBackendDelegate_reusesConversationWhenAssistantOutputSanitizedOrHasBlankLines() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m2-kv-sync").toFile()
         try {
@@ -1142,7 +1140,7 @@ class LiteRtLmRuntimeM1Test {
                         return object : LiteRtLmConversationHandle {
                             private var alive = true
                             override fun isAlive(): Boolean = alive
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 when (userMessage) {
                                     "Balance?" -> emit(Message.model("Line 1   \n\n  Line 2  \n"))
                                     else -> emit(Message.model("Follow-up ok"))
@@ -1181,10 +1179,13 @@ class LiteRtLmRuntimeM1Test {
         } finally {
             tempRoot.deleteRecursively()
         }
+        }
     }
 
     @Test
-    fun liteRtLmBackendDelegate_cancelGeneration_skipsCancelProcessWhenConversationIsNotAlive() = runTest {
+    fun liteRtLmBackendDelegate_cancelGeneration_skipsCancelProcessWhenConversationIsNotAlive() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m2-cancel-alive").toFile()
         try {
@@ -1198,7 +1199,7 @@ class LiteRtLmRuntimeM1Test {
                     override fun createConversation(config: ConversationConfig): LiteRtLmConversationHandle =
                         object : LiteRtLmConversationHandle {
                             override fun isAlive(): Boolean = alive
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 emit(Message.model("Done"))
                             }
                             override fun cancelProcess() {
@@ -1234,6 +1235,7 @@ class LiteRtLmRuntimeM1Test {
             assertTrue("Must not log Conversation is not alive warning when !isAlive(), logs=$warnLogs", warnLogs.isEmpty())
         } finally {
             tempRoot.deleteRecursively()
+        }
         }
     }
 
@@ -1299,7 +1301,9 @@ class LiteRtLmRuntimeM1Test {
     }
 
     @Test
-    fun liteRtLmBackendDelegate_reusesConversationWhenAssistantOutputContainsTotalBalance() = runTest {
+    fun liteRtLmBackendDelegate_reusesConversationWhenAssistantOutputContainsTotalBalance() {
+        requireJvm25ForLiteRtLmBytecode()
+        runTest {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val tempRoot = Files.createTempDirectory("dapter-m2-kv-balance").toFile()
         try {
@@ -1314,7 +1318,7 @@ class LiteRtLmRuntimeM1Test {
                         return object : LiteRtLmConversationHandle {
                             private var alive = true
                             override fun isAlive(): Boolean = alive
-                            override fun sendMessageAsync(userMessage: String): Flow<Message> = flow {
+                            override fun sendMessageAsync(userMessage: String, repetitionPenalty: Float): Flow<Message> = flow {
                                 when (userMessage) {
                                     "Какой баланс?" -> emit(Message.model("Общий баланс: 774 650 KZT\n* Kaspi Gold: 402 650 KZT"))
                                     else -> emit(Message.model("Самая крупная трата: 14 500 KZT"))
@@ -1352,6 +1356,7 @@ class LiteRtLmRuntimeM1Test {
             assertEquals("KV cache conversation must be reused for assistant balance reply", 1, createCount)
         } finally {
             tempRoot.deleteRecursively()
+        }
         }
     }
 }
