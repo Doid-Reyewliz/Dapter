@@ -76,8 +76,9 @@ public final class AiChatCoordinator {
         activeTask?.cancel()
         let turnId = UUID()
         activeTurnId = turnId
-        let task = Task { [weak self] in
-            await self?.processUserMessage(rawText, store: store, overrideLanguage: overrideLanguage, turnId: turnId)
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.processUserMessage(rawText, store: store, overrideLanguage: overrideLanguage, turnId: turnId)
         }
         activeTask = task
         return task
