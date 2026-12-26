@@ -738,11 +738,12 @@ final class AiEngineAndGroundingTests: XCTestCase {
         let cleaned = AiMerchantCategorizer.cleanPosMerchant("TOO MAGNUM CASH CARRY KZ 123456 ALMATY")
         XCTAssertEqual(cleaned, "MAGNUM CASH CARRY")
 
-        // 2. Latin -> Cyrillic transliteration (matches Android AiMerchantCategorizer.kt: 'y' -> 'й')
+        // 2. Latin -> Cyrillic transliteration (matches Android AiMerchantCategorizer.kt: 'y' -> 'й', 'ch' -> 'ч')
         let cyr = AiMerchantCategorizer.transliterateLatinToCyrillic("magnum shymkent")
         XCTAssertTrue(cyr.contains("магнум"))
         XCTAssertTrue(cyr.contains("шймкент"))
-        XCTAssertEqual(AiMerchantCategorizer.transliterateLatinToCyrillic("technodom"), "технодом")
+        XCTAssertEqual(AiMerchantCategorizer.transliterateLatinToCyrillic("technodom"), "течнодом")
+        XCTAssertEqual(AiMerchantCategorizer.transliterateLatinToCyrillic("sulpak"), "сулпак")
 
         // 3. Batch suggestions without mutating input transactions
         let accId = UUID()
