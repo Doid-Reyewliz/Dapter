@@ -134,6 +134,24 @@ public struct TransactionsView: View {
         } message: {
             Text(loc.confirmDeleteMessage)
         }
+        .onAppear {
+            consumePendingTransactionFilter()
+        }
+        .onChange(of: appState.pendingTransactionFilter) { _, _ in
+            consumePendingTransactionFilter()
+        }
+    }
+
+    private func consumePendingTransactionFilter() {
+        guard let pending = appState.pendingTransactionFilter?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !pending.isEmpty else {
+            return
+        }
+        searchText = pending
+        selectedTypeFilter = nil
+        selectedBankFilter = nil
+        selectedDateRange = .allTime
+        appState.pendingTransactionFilter = nil
     }
 
     // MARK: - 1. Screen Header

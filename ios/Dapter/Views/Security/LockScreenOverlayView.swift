@@ -29,101 +29,125 @@ public struct LockScreenOverlayView: View {
     }
 
     public var body: some View {
-        ZStack {
-            LiquidMeshBackground()
-                .ignoresSafeArea()
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let remainingLockout = security.remainingLockoutSeconds(at: context.date)
+            let isLockedOut = remainingLockout > 0
 
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .ignoresSafeArea()
+            ZStack {
+                LiquidMeshBackground()
+                    .ignoresSafeArea()
 
-            VStack(spacing: 28) {
-                Spacer()
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .ignoresSafeArea()
 
-                // Lock Icon & Title
-                VStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(LiquidGlassTheme.Gradients.brandPrimary)
-                            .frame(width: 72, height: 72)
-                            .shadow(color: LiquidGlassTheme.Colors.cyan.opacity(0.45), radius: 16, x: 0, y: 6)
+                VStack(spacing: 28) {
+                    Spacer()
 
-                        Image(systemName: "lock.shield.fill")
-                            .font(.system(size: 32, weight: .semibold))
-                            .foregroundStyle(Color.white)
+                    // Lock Icon & Title
+                    VStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(isLockedOut ? LiquidGlassTheme.Gradients.warningGradient : LiquidGlassTheme.Gradients.brandPrimary)
+                                .frame(width: 72, height: 72)
+                                .shadow(color: (isLockedOut ? LiquidGlassTheme.Colors.crimson : LiquidGlassTheme.Colors.cyan).opacity(0.45), radius: 16, x: 0, y: 6)
+
+                            Image(systemName: isLockedOut ? "clock.badge.exclamationmark.fill" : "lock.shield.fill")
+                                .font(.system(size: 32, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                        }
+
+                        Text(loc.lockScreenTitle)
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+
+                        if isLockedOut {
+                            Text("\(loc.lockoutCountdownLabel) \(formatCountdown(remainingLockout))")
+                                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(LiquidGlassTheme.Colors.crimson)
+                                .multilineTextAlignment(.center)
+                        } else {
+                            Text(errorMessage ?? loc.enterPin)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(errorMessage != nil ? LiquidGlassTheme.Colors.crimson : LiquidGlassTheme.Colors.textSecondary)
+                                .multilineTextAlignment(.center)
+                        }
                     }
 
-                    Text(loc.lockScreenTitle)
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
-
-                    Text(errorMessage ?? loc.enterPin)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(errorMessage != nil ? LiquidGlassTheme.Colors.crimson : LiquidGlassTheme.Colors.textSecondary)
-                        .multilineTextAlignment(.center)
-                }
-
-                // 4-Digit PIN Dots
-                HStack(spacing: 18) {
-                    ForEach(0..<pinLength, id: \.self) { index in
-                        let filled = index < enteredPin.count
-                        Circle()
-                            .fill(filled ? LiquidGlassTheme.Colors.cyan : LiquidGlassTheme.Colors.glassFillSubtle)
-                            .frame(width: 16, height: 16)
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(
-                                        filled ? LiquidGlassTheme.Colors.cyan : LiquidGlassTheme.Colors.specularHighlightSecondary,
-                                        lineWidth: 1.5
-                                    )
-                            )
-                            .scaleEffect(filled ? 1.15 : 1.0)
-                            .animation(LiquidGlassTheme.Motion.springSnappy, value: enteredPin.count)
+                    // 4-Digit PIN Dots
+                    HStack(spacing: 18) {
+                        ForEach(0..<pinLength, id: \.self) { index in
+                            let filled = index < enteredPin.count
+                            Circle()
+                                .fill(filled ? LiquidGlassTheme.Colors.cyan : LiquidGlassTheme.Colors.glassFillSubtle)
+                                .frame(width: 16, height: 16)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(
+                                            filled ? LiquidGlassTheme.Colors.cyan : LiquidGlassTheme.Colors.specularHighlightSecondary,
+                                            lineWidth: 1.5
+                                        )
+                                )
+                                .scaleEffect(filled ? 1.15 : 1.0)
+                                .animation(LiquidGlassTheme.Motion.springSnappy, value: enteredPin.count)
+                        }
                     }
-                }
-                .offset(x: isErrorShake ? -10 : 0)
+                    .offset(x: isErrorShake ? -10 : 0)
+                    .opacity(isLockedOut ? 0.45 : 1.0)
 
-                // Numeric Keypad
-                VStack(spacing: 14) {
-                    ForEach(keypadRows, id: \.self) { row in
-                        HStack(spacing: 20) {
-                            ForEach(row, id: \.self) { key in
-                                keypadButton(for: key)
+                    // Numeric Keypad
+                    VStack(spacing: 14) {
+                        ForEach(keypadRows, id: \.self) { row in
+                            HStack(spacing: 20) {
+                                ForEach(row, id: \.self) { key in
+                                    keypadButton(for: key, isLockedOut: isLockedOut)
+                                }
                             }
                         }
                     }
-                }
-                .padding(.top, 8)
+                    .padding(.top, 8)
+                    .opacity(isLockedOut ? 0.5 : 1.0)
 
-                // Biometric Unlock Action
-                if security.isBiometricEnabled && security.isBiometricAvailable {
-                    Button {
-                        triggerBiometrics()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "faceid")
-                                .font(.system(size: 18, weight: .semibold))
-                            Text(loc.unlockWithBiometrics)
-                                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    // Biometric Unlock Action
+                    if security.isBiometricEnabled && security.isBiometricAvailable {
+                        Button {
+                            triggerBiometrics()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "faceid")
+                                    .font(.system(size: 18, weight: .semibold))
+                                Text(loc.unlockWithBiometrics)
+                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            }
+                            .foregroundStyle(LiquidGlassTheme.Colors.cyan)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .liquidGlassPill(strokeColor: LiquidGlassTheme.Colors.cyan.opacity(0.35), isInteractive: true)
                         }
-                        .foregroundStyle(LiquidGlassTheme.Colors.cyan)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
-                        .liquidGlassPill(strokeColor: LiquidGlassTheme.Colors.cyan.opacity(0.35), isInteractive: true)
+                        .buttonStyle(GlassInteractiveButtonStyle())
+                        .disabled(isAuthenticatingBiometric)
                     }
-                    .buttonStyle(GlassInteractiveButtonStyle())
-                    .disabled(isAuthenticatingBiometric)
-                }
 
-                Spacer()
+                    Spacer()
+                }
+                .padding(.horizontal, 24)
             }
-            .padding(.horizontal, 24)
         }
         .onAppear {
             if security.isBiometricEnabled && security.isBiometricAvailable {
                 triggerBiometrics()
             }
         }
+    }
+
+    private func formatCountdown(_ seconds: Int) -> String {
+        let mins = seconds / 60
+        let secs = seconds % 60
+        if mins > 0 {
+            return String(format: "%d:%02d", mins, secs)
+        }
+        return "\(secs)\(loc.lockoutSecondsUnit)"
     }
 
     private var keypadRows: [[String]] {
@@ -136,7 +160,7 @@ public struct LockScreenOverlayView: View {
     }
 
     @ViewBuilder
-    private func keypadButton(for key: String) -> some View {
+    private func keypadButton(for key: String, isLockedOut: Bool) -> some View {
         if key == "bio" {
             if security.isBiometricEnabled && security.isBiometricAvailable {
                 Button {
@@ -169,9 +193,12 @@ public struct LockScreenOverlayView: View {
                     .clipShape(Circle())
             }
             .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
+            .disabled(isLockedOut)
         } else {
             Button {
-                appendDigit(key)
+                if !isLockedOut {
+                    appendDigit(key)
+                }
             } label: {
                 Text(key)
                     .font(.system(size: 26, weight: .semibold, design: .rounded))
@@ -184,6 +211,7 @@ public struct LockScreenOverlayView: View {
                     .overlay(Circle().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8))
             }
             .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
+            .disabled(isLockedOut)
         }
     }
 

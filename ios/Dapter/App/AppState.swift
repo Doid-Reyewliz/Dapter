@@ -63,6 +63,7 @@ public enum AppTab: Int, CaseIterable, Identifiable, Sendable {
 
 // MARK: - Hierarchical Subscreen Routes
 public enum AppRoute: Identifiable, Hashable, Sendable {
+    case aiChat
     case settings
     case debts
     case categories
@@ -77,6 +78,7 @@ public enum AppRoute: Identifiable, Hashable, Sendable {
 
     public var id: String {
         switch self {
+        case .aiChat: return "aiChat"
         case .settings: return "settings"
         case .debts: return "debts"
         case .categories: return "categories"
@@ -94,6 +96,7 @@ public enum AppRoute: Identifiable, Hashable, Sendable {
 
 // MARK: - App Intents Bridge
 public enum PendingAppIntentAction: Equatable, Sendable {
+    case openAiChat
     case quickAdd(amount: Double?, title: String?)
     case captureMessage(text: String, bankHint: String?)
 }
@@ -145,6 +148,7 @@ public final class AppState {
     public var isPrivacyModeEnabled: Bool = false
     public var isShowingSpotlightTutorial: Bool = false
     public var pendingIntentAction: PendingAppIntentAction? = nil
+    public var pendingTransactionFilter: String? = nil
 
     public init() {}
 
@@ -164,6 +168,13 @@ public final class AppState {
     }
 
     public func closeRoute() {
+        activeRoute = nil
+    }
+
+    public func openTransactions(filter: String? = nil) {
+        let cleaned = filter?.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingTransactionFilter = (cleaned?.isEmpty == false) ? cleaned : nil
+        selectedTab = .transactions
         activeRoute = nil
     }
 }

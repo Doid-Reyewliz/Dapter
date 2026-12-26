@@ -206,6 +206,16 @@ public struct UserProfile: Identifiable, Codable, Hashable, Sendable {
     public var autoLockTimeoutSeconds: Int
     public var isPrivacyModeEnabled: Bool
 
+    // v2.0.1 AI Assistant & Mascot fields (never store API keys here!)
+    public var aiMascotRaw: String
+    public var aiEngineModeRaw: String
+    public var cloudAiModelRaw: String
+    public var aiThinkingLevelRaw: String
+    public var aiEnableThinking: Bool
+    public var localEndpointUrl: String
+    public var localEndpointModel: String
+    public var selectedLocalModelId: String
+
     public init(
         id: UUID = UUID(),
         name: String = "Диас Сейдахмет",
@@ -228,7 +238,15 @@ public struct UserProfile: Identifiable, Codable, Hashable, Sendable {
         totalImpulseSaved: Double = 0.0,
         showNavLabels: Bool = true,
         autoLockTimeoutSeconds: Int = 60,
-        isPrivacyModeEnabled: Bool = false
+        isPrivacyModeEnabled: Bool = false,
+        aiMascotRaw: String = "dapy",
+        aiEngineModeRaw: String = "LOCAL",
+        cloudAiModelRaw: String = "gemini-4-hydrogen",
+        aiThinkingLevelRaw: String = "medium",
+        aiEnableThinking: Bool = false,
+        localEndpointUrl: String = "",
+        localEndpointModel: String = "",
+        selectedLocalModelId: String = "gemma4_e2b"
     ) {
         self.id = id
         self.name = name
@@ -252,6 +270,14 @@ public struct UserProfile: Identifiable, Codable, Hashable, Sendable {
         self.showNavLabels = showNavLabels
         self.autoLockTimeoutSeconds = autoLockTimeoutSeconds
         self.isPrivacyModeEnabled = isPrivacyModeEnabled
+        self.aiMascotRaw = aiMascotRaw
+        self.aiEngineModeRaw = aiEngineModeRaw
+        self.cloudAiModelRaw = cloudAiModelRaw
+        self.aiThinkingLevelRaw = aiThinkingLevelRaw
+        self.aiEnableThinking = aiEnableThinking
+        self.localEndpointUrl = localEndpointUrl
+        self.localEndpointModel = localEndpointModel
+        self.selectedLocalModelId = selectedLocalModelId
     }
 
     enum CodingKeys: String, CodingKey {
@@ -259,6 +285,8 @@ public struct UserProfile: Identifiable, Codable, Hashable, Sendable {
         case avatarPreset, avatarPhotoFileName, themeMode, appLanguage, hourlyRate, workingHoursPerWeek
         case enableTimeCostLens, enableSmartRoundUp, roundUpStep, roundUpTargetGoalId
         case virtualRoundUpSaved, totalImpulseSaved, showNavLabels, autoLockTimeoutSeconds, isPrivacyModeEnabled
+        case aiMascotRaw, aiEngineModeRaw, cloudAiModelRaw, aiThinkingLevelRaw
+        case aiEnableThinking, localEndpointUrl, localEndpointModel, selectedLocalModelId
     }
 
     public init(from decoder: Decoder) throws {
@@ -286,5 +314,14 @@ public struct UserProfile: Identifiable, Codable, Hashable, Sendable {
         self.showNavLabels = try container.decodeIfPresent(Bool.self, forKey: .showNavLabels) ?? true
         self.autoLockTimeoutSeconds = try container.decodeIfPresent(Int.self, forKey: .autoLockTimeoutSeconds) ?? 60
         self.isPrivacyModeEnabled = try container.decodeIfPresent(Bool.self, forKey: .isPrivacyModeEnabled) ?? false
+
+        self.aiMascotRaw = try container.decodeIfPresent(String.self, forKey: .aiMascotRaw) ?? "dapy"
+        self.aiEngineModeRaw = try container.decodeIfPresent(String.self, forKey: .aiEngineModeRaw) ?? "LOCAL"
+        self.cloudAiModelRaw = try container.decodeIfPresent(String.self, forKey: .cloudAiModelRaw) ?? "gemini-4-hydrogen"
+        self.aiThinkingLevelRaw = try container.decodeIfPresent(String.self, forKey: .aiThinkingLevelRaw) ?? "medium"
+        self.aiEnableThinking = try container.decodeIfPresent(Bool.self, forKey: .aiEnableThinking) ?? false
+        self.localEndpointUrl = try container.decodeIfPresent(String.self, forKey: .localEndpointUrl) ?? ""
+        self.localEndpointModel = try container.decodeIfPresent(String.self, forKey: .localEndpointModel) ?? ""
+        self.selectedLocalModelId = try container.decodeIfPresent(String.self, forKey: .selectedLocalModelId) ?? "gemma4_e2b"
     }
 }

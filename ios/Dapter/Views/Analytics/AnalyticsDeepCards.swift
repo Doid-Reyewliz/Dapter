@@ -447,6 +447,7 @@ public struct TimeCostAndForecastAnalyticsCard: View {
             primaryCurrency: primaryCurrency,
             language: appState.selectedLanguage
         )
+        let hasPeriodActivity = forecast.dailyBurnRate > 0.0 || forecast.dailyIncomeRate > 0.0
         let hourly = TimeCostConverter.effectiveHourlyRate(profile: store.userProfile)
         let lifeHours = TimeCostConverter.formatLifeHours(amount: store.monthlyExpense, profile: store.userProfile, language: appState.selectedLanguage)
 
@@ -479,10 +480,22 @@ public struct TimeCostAndForecastAnalyticsCard: View {
 
                 Divider().opacity(0.2)
 
-                Text(forecast.adviceMessage)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !hasPeriodActivity {
+                    HStack(spacing: 10) {
+                        Text("—")
+                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                        Text(forecast.adviceMessage)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    Text(forecast.adviceMessage)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }

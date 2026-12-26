@@ -9,6 +9,9 @@
 //
 
 import Foundation
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 public extension FinanceStore {
 
@@ -875,7 +878,7 @@ public extension FinanceStore {
 
     func syncWidgetSnapshot(language: AppLanguage? = nil) {
         let lang = language ?? userProfile.appLanguage
-        _ = SafeToSpendCalculator.syncSnapshot(
+        let safeToSpend = SafeToSpendCalculator.syncSnapshot(
             accounts: accounts,
             transactions: transactions,
             budgets: budgets,
@@ -883,6 +886,71 @@ public extension FinanceStore {
             primaryCurrency: userProfile.primaryCurrency,
             language: lang
         )
+        let persona = AiMascotPersona.fromKey(userProfile.aiMascotRaw)
+        let mood: DapyWidgetMood = safeToSpend.isOverBudget ? .speaking : .happy
+        let amountFormatted = userProfile.isPrivacyModeEnabled ? "••••" : safeToSpend.compactAmountFormatted
+        let headline = persona.greetingHeadline(for: lang, userName: userProfile.name)
+        let tip = persona.widgetTip(
+            for: lang,
+            isOverBudget: safeToSpend.isOverBudget,
+            isWarningPace: safeToSpend.isWarningPace
+        )
+        let mascotSnapshot = DapyMascotSnapshot(
+            mascotRaw: persona.rawValue,
+            moodRaw: mood.rawValue,
+            safeToSpendFormatted: amountFormatted,
+            headline: headline,
+            tip: tip,
+            languageCode: lang.code,
+            privacyModeEnabled: userProfile.isPrivacyModeEnabled,
+            updatedAt: safeToSpend.updatedAt
+        )
+        DapyMascotSnapshotStore.save(mascotSnapshot)
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
+    }
+
+    // MARK: - AI Chat History & Storage Maintenance
+
+    func appendChatMessage(_ message: PersistedChatMessage) {
+        chatMessages.append(message)
+        chatMessages = FinanceStore.pruneChatMessages(chatMessages)
+        saveChanges()
+    }
+
+    func updateChatMessage(_ message: PersistedChatMessage) {
+        if let idx = chatMessages.firstIndex(where: { $0.id == message.id }) {
+            chatMessages[idx] = message
+            chatMessages = FinanceStore.pruneChatMessages(chatMessages)
+            saveChanges()
+        } else {
+            appendChatMessage(message)
+        }
+    }
+
+    func clearChatHistory() {
+        chatMessages = []
+        saveChanges()
+    }
+
+    @discardableResult
+    func pruneOldRawTexts(olderThanDays: Int = 90, now: Date = Date()) -> Int {
+        let safeDays = max(1, olderThanDays)
+        let cutoff = now.addingTimeInterval(-Double(safeDays) * 86_400.0)
+        var prunedCount = 0
+        for idx in transactions.indices {
+            if transactions[idx].date < cutoff,
+               let raw = transactions[idx].rawNotificationText,
+               !raw.isEmpty {
+                transactions[idx].rawNotificationText = nil
+                prunedCount += 1
+            }
+        }
+        if prunedCount > 0 {
+            saveChanges()
+        }
+        return prunedCount
     }
 
     // MARK: - Private Account Resolution

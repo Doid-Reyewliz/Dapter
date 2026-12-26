@@ -10,5 +10,6 @@ import SwiftUI
 struct DapterWidgetBundle: WidgetBundle {
     var body: some Widget {
         SafeToSpendWidget()
+        DapyMascotWidget()
     }
 }

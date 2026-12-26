@@ -41,7 +41,8 @@ public struct BudgetGlassRow: View {
     }
 
     private var progressRatio: CGFloat {
-        CGFloat(min(max(budget.progressRatio, 0.0), 1.0))
+        guard budget.spentAmount > 0, budget.effectiveLimit > 0 else { return 0.0 }
+        return CGFloat(min(max(budget.progressRatio, 0.0), 1.0))
     }
 
     private var isWarning: Bool {

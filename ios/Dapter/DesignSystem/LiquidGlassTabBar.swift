@@ -144,6 +144,7 @@ public struct DapterHeaderUtilityButtons: View {
     }
 
     public var body: some View {
+        let activePersona = AiMascotPersona.fromKey(store.userProfile.aiMascotRaw)
         HStack(spacing: 8) {
             // Privacy Mode Toggle
             Button {
@@ -178,6 +179,30 @@ public struct DapterHeaderUtilityButtons: View {
             }
             .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
             .accessibilityLabel(Text(loc.navSettings))
+
+            // AI Chat Header Button (next to Profile Avatar, no second floating FAB)
+            Button {
+                HapticFeedback.light()
+                appState.openRoute(.aiChat)
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(activePersona.accentColor.opacity(0.16))
+                        .frame(width: 36, height: 36)
+                        .overlay(Circle().strokeBorder(activePersona.accentColor.opacity(0.42), lineWidth: 0.9))
+
+                    DapyAiMascotView(
+                        persona: activePersona,
+                        mood: .calm,
+                        size: 26,
+                        isAnimated: false,
+                        showShadow: false
+                    )
+                }
+            }
+            .buttonStyle(GlassInteractiveButtonStyle(scale: 0.92))
+            .accessibilityLabel(Text(loc.aiChatTitle))
+            .accessibilityIdentifier("ai_chat_entry_button")
 
             // Profile Avatar Button -> EditProfileSheet
             Button {

@@ -2,17 +2,17 @@
   <img src="ic_dapter_logo.png" width="128" alt="Dapter Logo" />
 </p>
 
-<h1 align="center">Dapter — Android (v2.0.1) &amp; iOS (SwiftUI Liquid Glass)</h1>
+<h1 align="center">Dapter — Android (v2.0.1) &amp; iOS (v2.0.1 Liquid Glass)</h1>
 
 <p align="center">
   <b>100% автономное, приватное приложение для учёта личных финансов и бюджетирования на Android и iOS</b><br/>
-  <i>Локальный мультимодальный AI-ассистент (Gemma 4 / Qwen3), перехват уведомлений банков Казахстана, офлайн-парсинг PDF/CSV выписок, сканер ОФД-чеков, аналитика Material 3 Expressive и нативный iOS 17+ клиент на SwiftUI (Liquid Glass)</i>
+  <i>Локальный мультимодальный AI-ассистент (Gemma 4 / Qwen3 + Google Hydrogen), перехват уведомлений банков Казахстана, офлайн-парсинг PDF/CSV выписок, сканер ОФД-чеков, аналитика Material 3 Expressive и нативный iOS 17+ клиент на SwiftUI (Liquid Glass)</i>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android_7%2B_%7C_iOS_17%2B-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Platform: Android & iOS 17+" />
   <img src="https://img.shields.io/badge/Android-2.0.1-10B981?style=for-the-badge&logo=android&logoColor=white" alt="Android Version 2.0.1" />
-  <img src="https://img.shields.io/badge/iOS-1.2.0_(Liquid_Glass)-6366F1?style=for-the-badge&logo=swift&logoColor=white" alt="iOS Liquid Glass" />
+  <img src="https://img.shields.io/badge/iOS-2.0.1_(Liquid_Glass)-6366F1?style=for-the-badge&logo=swift&logoColor=white" alt="iOS Liquid Glass" />
   <img src="https://img.shields.io/badge/On--Device_AI-Gemma_4_%2F_Qwen3-7C3AED?style=for-the-badge&logo=google&logoColor=white" alt="On-Device AI" />
   <img src="https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack_Compose-Material_3_Expressive-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Compose & M3" />
@@ -97,25 +97,26 @@ Android-интерфейс построен на **Material 3 Expressive** (`Hor
 
 ---
 
-## 📱 Возможности нативного iOS-клиента (`ios/`, v1.2.0)
+## 📱 Возможности нативного iOS-клиента (`ios/`, v2.0.1)
 
-### 💎 1. Дизайн-система Liquid Glass и навигация
-- **Адаптивные темы**: полноценная поддержка **Светлой / Тёмной / Системной** темы (динамические стеклянные поверхности, спекулярные границы, адаптивные контрастные токены).
-- **Навигация**: 4 основные вкладки в плавающем стеклянном доке (**Главная**, **Операции**, **Аналитика**, **Бюджеты**), профиль и настройки в шапке, иерархические subscreens для Долгов, Категорий, Банков, Правил парсинга, Сканера чеков, Ежемесячного рекапа и Inbox Zero.
-- **Трёхъязычная локализация**: 🇰🇿 **Қазақша**, 🇷🇺 **Русский**, 🇬🇧 **English** на всех экранах, виджете и экспортируемых отчётах.
+### 💎 1. Дизайн-система Liquid Glass, AI-ассистент и Маскоты
+- **ИИ-ассистент и маскоты (`Dapy` / `Octo` / `Capy`)**: 5 настроений на процедурном `Canvas`, диалог в стиле Gemini Intelligence, 6 read-only инструментов `DapterFinanceToolSet`, проверка фактов `ChatMessageFacts` v2 с кликабельными чипами источников, коучи доступности покупок (`AffordabilityCoachEngine`) и накоплений (`SavingsPlanCoachEngine`), голосовой ввод 16 кГц WAV (`AVAudioEngine` + `SFSpeechRecognizer`), лист вложений (камера, галерея, PDF) и интерактивные карточки подтверждения `AddReviewCard` (включая все 7 операций).
+- **Гибкие движки ИИ**: локальный офлайн-контур, опциональный локальный OpenAI-совместимый сервер (MLX / Ollama / llama.cpp) + каталог моделей по ОЗУ (`DeviceRamAdvisor`: Gemma 4 E4B/E2B, Qwen3 1.7B/0.6B), а также облачный **Google Hydrogen / Neon / Helium** (ключ в Apple Keychain).
+- **Адаптивные темы и навигация**: полноценная поддержка **Светлой / Тёмной / Системной** темы, 4 основные вкладки в плавающем стеклянном доке (**Главная**, **Операции**, **Аналитика**, **Бюджеты**), кнопка чата в шапке, сворачиваемая карусель счетов и инсайты дня (`AiFinancialInsightEngine`).
+- **Трёхъязычная локализация**: 🇰🇿 **Қазақша**, 🇷🇺 **Русский**, 🇬🇧 **English** на всех экранах, виджетах и экспортируемых отчётах.
 
 ### ⚡ 2. Банки Казахстана, импорт выписок и Apple Shortcuts
 - **Реальный офлайн-импорт PDF / CSV**: нативный `fileImporter` + `PDFKit` без отправки файлов на сервер (`BankCodeRegistry`, `BankStatementParser`).
 - **Apple Shortcuts & Siri (`AppIntents`)**: автоматический захват банковских SMS/Push-уведомлений через личные автоматизации «Команд» (`CaptureBankMessageIntent`) и мгновенное добавление расхода (`QuickAddExpenseIntent`).
 - **Конструктор правил парсинга и обучение**: `CustomRuleEngine`, `MessageTemplate`, `TeachMessageSheet`, `ParserRulesView`, дедупликация (`TransactionDeduplicator`), `LearnCategoryEngine` и `P2PRule`.
 
-### 🧾 3. Сканер чеков, ОФД QR, аналитика и безопасность (`MoneyMath`)
-- **Vision OCR & QR**: сканирование чеков (`Vision` + `PhotosUI`), ОФД QR (`FiscalQrParser`) и пропорциональное разделение (`ReceiptSplitter`) на `Foundation.Decimal` (`HALF_UP`).
-- **Умные инструменты и Recap**: Долги, Inbox Zero, Календарь подписок, Анти-импульс, `InternalTransferMatcher`, `SplitRefundMatcher`, `LeakHunterEngine`, Health Score, 26-недельная тепловая карта и экспорт Monthly Recap в **PNG** и **A4 PDF**.
-- **Face ID / Touch ID + PIN + AES-256-GCM**: экран блокировки (`LockScreenOverlayView`), Privacy Mode, шифрованные бэкапы (`CryptoKit` + PBKDF2-HMAC-SHA256) и виджет **Safe-to-Spend (`DapterWidgetExtension`)** с App Group `group.app.dapter.finance`.
+### 🧾 3. Сканер чеков, ОФД QR, аналитика, хранилище и безопасность (`MoneyMath`)
+- **Vision OCR & QR**: сканирование чеков (`Vision` + `PhotosUI` + `AiReceiptStructurer`), ОФД QR (`FiscalQrParser`) и пропорциональное разделение (`ReceiptSplitter`) на `Foundation.Decimal` (`HALF_UP`).
+- **Умные инструменты и Recap**: Долги, Inbox Zero, Календарь подписок, Анти-импульс, `InternalTransferMatcher`, `SplitRefundMatcher`, `LeakHunterEngine`, Health Score, 26-недельная тепловая карта и экспорт **Monthly / Yearly Recap** («Итоги года») в **PNG** и **A4 PDF**.
+- **Хранилище, защита и виджеты**: `AppStorageManager` (размер БД/моделей/кэша/бэкапов и очистка старых SMS за 90 дней), Face ID / Touch ID + PIN с экспоненциальной блокировкой (`LockScreenOverlayView`), Privacy Mode, шифрованные бэкапы AES-256-GCM (включая импорт сжатых gzip-бэкапов Android v2) и два виджета **Safe-to-Spend** и **Dapy Assistant (`DapterWidgetExtension`)** с App Group `group.app.dapter.finance`.
 
 ### 📦 Сборка iOS `.ipa` и Xcode-проекта
-- **GitHub Actions (без Mac)**: workflow **[iOS Build IPA & Xcode Project](../../actions/workflows/ios-build-ipa.yml)** собирает **`Dapter-1.2.0-unsigned.ipa`** и **`Dapter-xcodeproj.zip`**, а **[iOS CI & Tests](../../actions/workflows/ios-tests.yml)** запускает `swift test` на `macos-15-intel`.
+- **GitHub Actions (без Mac)**: workflow **[iOS Build IPA & Xcode Project](../../actions/workflows/ios-build-ipa.yml)** собирает **`Dapter-2.0.1-unsigned.ipa`** и **`Dapter-xcodeproj.zip`**, а **[iOS CI & Tests](../../actions/workflows/ios-tests.yml)** запускает `swift test` на `macos-15-intel`.
 - **Локально на macOS (Xcode 16+ / Swift 5.9+)**:
 ```bash
 cd ios
@@ -136,8 +137,8 @@ ios/
 │   ├── Localization/                  # AppLocalization (EN / RU / KK)
 │   ├── Models/                        # Account, Transaction, Category, Subcategory, Budget, Goal, Debt и др.
 │   ├── Services/                      # FinanceStore, MoneyMath (Decimal), BackupExportService (AES-256-GCM) и др.
-│   └── Views/                         # Dashboard, Transactions, Analytics, Budgets, Settings, Security, Subscreens
-├── DapterWidget/                      # WidgetKit Extension (SafeToSpendWidget, DapterWidgetBundle)
+│   └── Views/                         # Dashboard, Transactions, Analytics, Budgets, Chat, Settings, Security, Subscreens
+├── DapterWidget/                      # WidgetKit Extension (SafeToSpendWidget, DapyMascotWidget, DapterWidgetBundle)
 └── DapterTests/                       # XCTest unit-тесты
 ```
 
@@ -192,7 +193,7 @@ app/src/main/java/app/dapter/finance/
 
 ## 🌐 English Summary
 
-**Dapter** (`app.dapter.finance`) is a 100% offline, privacy-first personal finance & budgeting app for **Android** (`Kotlin`, `Jetpack Compose Material 3 Expressive`, `Room v11`, `Koin`, `Jetpack Glance`, `LiteRT-LM`, v2.0.1) and **iOS** (`SwiftUI Liquid Glass`, `iOS 17+`, `WidgetKit`, `AppIntents`, `CryptoKit`, v1.2.0 in `ios/`).
+**Dapter** (`app.dapter.finance`) is a 100% offline, privacy-first personal finance & budgeting app for **Android** (`Kotlin`, `Jetpack Compose Material 3 Expressive`, `Room v11`, `Koin`, `Jetpack Glance`, `LiteRT-LM`, v2.0.1) and **iOS** (`SwiftUI Liquid Glass`, `iOS 17+`, `WidgetKit`, `AppIntents`, `CryptoKit`, v2.0.1 in `ios/`).
 
 - **On-Device Multimodal AI (Android v2.0.0+)**: 4-model local catalog (`Gemma 4 E4B/E2B`, `Qwen3 1.7B/0.6B`) with `DeviceRamAdvisor`, `SpeculativeDecodingMode.ON` (+72% throughput), read-only `@Tool` function calling (`DapterFinanceToolSet`), Anti-Hallucination Verifier v2 with clickable source chips, Gemma 4 Vision receipt/screenshot parsing, and offline 16 kHz WAV voice input via Gemma 4 Audio.
 - **Zero Cloud & Zero Telemetry**: All data stays locally on-device with KeyStore/Keychain hardening, biometric/PIN lock, Privacy Mode, and AES-256-GCM encrypted backups.

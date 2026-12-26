@@ -280,6 +280,101 @@ public struct LocalizedStrings: Sendable {
     public let spotlightDone: String
     public let spotlightSkip: String
 
+    // AI Chat, Mascots, Attachments & Coaches (v2.0.1)
+    public let aiChatTitle: String
+    public let aiChatSubtitle: String
+    public let aiDisclaimer: String
+    public let aiInputPlaceholder: String
+    public let aiThinking: String
+    public let aiDeepAnalysis: String
+    public let aiThinkingLevelLabel: String
+    public let aiEngineModeLabel: String
+    public let aiEngineLocal: String
+    public let aiEngineCloud: String
+    public let aiEngineEndpoint: String
+    public let aiClearChat: String
+    public let aiStopGeneration: String
+    public let aiConfirmSave: String
+    public let aiConfirmAll: String
+    public let aiEditDraft: String
+    public let aiDismiss: String
+    public let aiConfirmedBadge: String
+    public let aiDismissedBadge: String
+    public let aiAttachPhoto: String
+    public let aiTakePhoto: String
+    public let aiChooseFile: String
+    public let aiAttachmentSheetTitle: String
+    public let aiAttachmentSheetSubtitle: String
+    public let aiListening: String
+    public let aiTapToSpeak: String
+    public let aiModelCatalog: String
+    public let aiTestConnection: String
+    public let aiTestingConnection: String
+    public let aiFactsOk: String
+    public let aiHallucinationRisk: String
+    public let aiSourcesLabel: String
+    public let aiCreateGoal: String
+    public let aiStartCooldown48h: String
+    public let aiOpenTransactions: String
+    public let aiApiKeyLabel: String
+    public let aiApiKeyPlaceholder: String
+    public let aiCloudModelLabel: String
+    public let aiServerUrlLabel: String
+    public let aiServerModelLabel: String
+    public let aiServerTokenLabel: String
+    public let aiDetectedRamLabel: String
+    public let aiImportModelFile: String
+    public let aiRemoveModel: String
+    public let aiRecommendedBadge: String
+    public let aiActiveBadge: String
+    public let aiHeavyModelWarning: String
+    public let aiMascotSectionTitle: String
+    public let aiMascotSelectorLabel: String
+    public let aiAssistantSectionTitle: String
+    public let aiEmptyPrompt1: String
+    public let aiEmptyPrompt2: String
+    public let aiEmptyPrompt3: String
+    public let aiEmptyPrompt4: String
+
+    // Storage, Lockout, Yearly Recap & Insights (v2.0.1)
+    public let storageSectionTitle: String
+    public let storageFootprintTitle: String
+    public let storageDatabaseLabel: String
+    public let storageAiModelsLabel: String
+    public let storageCacheLabel: String
+    public let storageBackupsLabel: String
+    public let storageNotInstalled: String
+    public let storageOptimizeDb: String
+    public let storageClearCache: String
+    public let storageManageModels: String
+    public let lockoutCountdownLabel: String
+    public let recapMonthlyTab: String
+    public let recapYearlyTab: String
+    public let recapYearlyTitle: String
+    public let aiInsightTitle: String
+    public let collapseLabel: String
+    public let expandLabel: String
+
+    // Localization Repair Keys (M1/M3 Gate 2)
+    public let aiPdfRenderError: String
+    public let lockoutSecondsUnit: String
+    public let storageUnitGb: String
+    public let ramLabel: String
+    public let aiBalanceChipLabel: String
+    public let aiUnverifiedFiguresWarning: String
+    public let aiDefaultOperationTitle: String
+    public let aiDefaultContactTitle: String
+    public let aiDefaultGoalTitle: String
+    public let aiDefaultPurchaseTitle: String
+    public let aiToolWarnNotMutation: String
+    public let aiToolWarnAmountMissingPrefix: String
+    public let aiToolWarnCategoryMissing: String
+    public let aiToolWarnTargetMissing: String
+
+    public static func forLanguage(_ language: AppLanguage) -> LocalizedStrings {
+        AppLocalization.strings(for: language)
+    }
+
     // MARK: - Dynamic Localization Helpers
 
     public func formatLifeHours(_ hours: Double) -> String {
@@ -727,7 +822,7 @@ public enum AppLocalization {
         clearAllData: "Сбросить все данные",
         privacyPledgeTitle: "Приватность данных",
         privacyPledgeDesc: "Ваши счета, операции и правила разбора хранятся локально на устройстве и не отправляются на сторонние серверы.",
-        appVersion: "Dapter v1.2.0",
+        appVersion: "Dapter v2.0.1",
         lockScreenTitle: "Dapter защищён",
         enterPin: "Введите PIN-код",
         setPin: "Установить PIN-код",
@@ -754,7 +849,95 @@ public enum AppLocalization {
         runAutoBackupNow: "Создать резервную копию сейчас",
         spotlightNext: "Далее",
         spotlightDone: "Понятно",
-        spotlightSkip: "Пропустить"
+        spotlightSkip: "Пропустить",
+
+        aiChatTitle: "Финансовый ассистент",
+        aiChatSubtitle: "Умный анализ ваших счетов и трат",
+        aiDisclaimer: "ИИ может ошибаться. Проверяйте важные суммы.",
+        aiInputPlaceholder: "Спросите о тратах, лимитах или покупке...",
+        aiThinking: "Размышляю…",
+        aiDeepAnalysis: "Глубокий анализ",
+        aiThinkingLevelLabel: "Глубина анализа",
+        aiEngineModeLabel: "Движок ИИ",
+        aiEngineLocal: "Локальный ИИ",
+        aiEngineCloud: "Google Hydrogen",
+        aiEngineEndpoint: "Свой сервер",
+        aiClearChat: "Очистить чат",
+        aiStopGeneration: "Остановить",
+        aiConfirmSave: "Подтвердить и сохранить",
+        aiConfirmAll: "Подтвердить все",
+        aiEditDraft: "Изменить",
+        aiDismiss: "Отклонить",
+        aiConfirmedBadge: "Сохранено",
+        aiDismissedBadge: "Отклонено",
+        aiAttachPhoto: "Выбрать из галереи",
+        aiTakePhoto: "Снять на камеру",
+        aiChooseFile: "Выбрать PDF или фото",
+        aiAttachmentSheetTitle: "Добавить чек или выписку",
+        aiAttachmentSheetSubtitle: "Распознаю сумму и заполню черновик операции",
+        aiListening: "Слушаю… нажмите стоп",
+        aiTapToSpeak: "Голосовой ввод",
+        aiModelCatalog: "Локальные модели",
+        aiTestConnection: "Проверить подключение",
+        aiTestingConnection: "Проверка…",
+        aiFactsOk: "Данные подтверждены",
+        aiHallucinationRisk: "Требует проверки",
+        aiSourcesLabel: "Источники",
+        aiCreateGoal: "Создать цель",
+        aiStartCooldown48h: "Пауза 48 ч",
+        aiOpenTransactions: "Открыть операции",
+        aiApiKeyLabel: "API-ключ Google AI Studio",
+        aiApiKeyPlaceholder: "Вставьте ключ (хранится в Keychain)",
+        aiCloudModelLabel: "Облачная модель",
+        aiServerUrlLabel: "URL сервера (MLX / Ollama)",
+        aiServerModelLabel: "Модель сервера",
+        aiServerTokenLabel: "Bearer-токен (необязательно)",
+        aiDetectedRamLabel: "Обнаружено ОЗУ устройства",
+        aiImportModelFile: "Импортировать файл модели",
+        aiRemoveModel: "Удалить модель",
+        aiRecommendedBadge: "Рекомендуется",
+        aiActiveBadge: "Выбрано",
+        aiHeavyModelWarning: "Может работать медленно на текущем ОЗУ",
+        aiMascotSectionTitle: "Персонаж-помощник",
+        aiMascotSelectorLabel: "Маскот",
+        aiAssistantSectionTitle: "ИИ-ассистент",
+        aiEmptyPrompt1: "Сколько я потратил в этом месяце?",
+        aiEmptyPrompt2: "Смогу ли позволить покупку за 85 000 ₸?",
+        aiEmptyPrompt3: "Как накопить 300 000 ₸ за 3 месяца?",
+        aiEmptyPrompt4: "Какой статус моих бюджетов?",
+
+        storageSectionTitle: "Хранилище и модели",
+        storageFootprintTitle: "Занятое место",
+        storageDatabaseLabel: "База операций и чата",
+        storageAiModelsLabel: "Локальные ИИ-модели",
+        storageCacheLabel: "Кэш и временные файлы",
+        storageBackupsLabel: "Резервные копии",
+        storageNotInstalled: "Не добавлены",
+        storageOptimizeDb: "Оптимизировать (90 дн.)",
+        storageClearCache: "Очистить кэш",
+        storageManageModels: "Управление моделями",
+        lockoutCountdownLabel: "Слишком много попыток. Повторите через",
+        recapMonthlyTab: "За месяц",
+        recapYearlyTab: "За год",
+        recapYearlyTitle: "Итоги года",
+        aiInsightTitle: "Инсайт помощника",
+        collapseLabel: "Свернуть",
+        expandLabel: "Показать",
+
+        aiPdfRenderError: "Не удалось обработать страницу PDF.",
+        lockoutSecondsUnit: "с",
+        storageUnitGb: "ГБ",
+        ramLabel: "ОЗУ",
+        aiBalanceChipLabel: "Баланс",
+        aiUnverifiedFiguresWarning: "Обнаружены неподтверждённые суммы или банки",
+        aiDefaultOperationTitle: "Операция",
+        aiDefaultContactTitle: "Контакт",
+        aiDefaultGoalTitle: "Цель",
+        aiDefaultPurchaseTitle: "Покупка",
+        aiToolWarnNotMutation: "Сообщение не является запросом на изменение данных",
+        aiToolWarnAmountMissingPrefix: "Сумма не подтверждена в исходном сообщении",
+        aiToolWarnCategoryMissing: "Категория не указана",
+        aiToolWarnTargetMissing: "Не указано название или цель"
     )
 
     // MARK: - Kazakh
@@ -986,7 +1169,7 @@ public enum AppLocalization {
         clearAllData: "Барлық деректерді өшіру",
         privacyPledgeTitle: "Деректер құпиялылығы",
         privacyPledgeDesc: "Шоттарыңыз, операцияларыңыз және ережелеріңіз тек құрылғыңызда сақталады және сыртқы серверлерге жіберілмейді.",
-        appVersion: "Dapter v1.2.0",
+        appVersion: "Dapter v2.0.1",
         lockScreenTitle: "Dapter қорғалған",
         enterPin: "PIN-кодты енгізіңіз",
         setPin: "PIN-код орнату",
@@ -1013,7 +1196,95 @@ public enum AppLocalization {
         runAutoBackupNow: "Қазір сақтық көшірме жасау",
         spotlightNext: "Келесі",
         spotlightDone: "Түсінікті",
-        spotlightSkip: "Өткізіп жіберу"
+        spotlightSkip: "Өткізіп жіберу",
+
+        aiChatTitle: "Қаржы көмекшісі",
+        aiChatSubtitle: "Шоттар мен шығындарды ақылды талдау",
+        aiDisclaimer: "ЖИ қателесуі мүмкін. Маңызды сомаларды тексеріңіз.",
+        aiInputPlaceholder: "Шығын, лимит немесе сатып алу туралы сұраңыз...",
+        aiThinking: "Ойлануда…",
+        aiDeepAnalysis: "Терең талдау",
+        aiThinkingLevelLabel: "Талдау деңгейі",
+        aiEngineModeLabel: "ЖИ қозғалтқышы",
+        aiEngineLocal: "Жергілікті ЖИ",
+        aiEngineCloud: "Google Hydrogen",
+        aiEngineEndpoint: "Өз сервері",
+        aiClearChat: "Чатты тазалау",
+        aiStopGeneration: "Тоқтату",
+        aiConfirmSave: "Растау және сақтау",
+        aiConfirmAll: "Барлығын растау",
+        aiEditDraft: "Өңдеу",
+        aiDismiss: "Бас тарту",
+        aiConfirmedBadge: "Сақталды",
+        aiDismissedBadge: "Бас тартылды",
+        aiAttachPhoto: "Галереядан таңдау",
+        aiTakePhoto: "Камерамен түсіру",
+        aiChooseFile: "PDF немесе фото таңдау",
+        aiAttachmentSheetTitle: "Чек немесе көшірме қосу",
+        aiAttachmentSheetSubtitle: "Соманы танып, операция жобасын дайындаймын",
+        aiListening: "Тыңдап тұрмын… тоқтату үшін басыңыз",
+        aiTapToSpeak: "Дауыспен енгізу",
+        aiModelCatalog: "Жергілікті модельдер",
+        aiTestConnection: "Қосылымды тексеру",
+        aiTestingConnection: "Тексерілуде…",
+        aiFactsOk: "Деректер расталды",
+        aiHallucinationRisk: "Тексеру қажет",
+        aiSourcesLabel: "Дереккөздер",
+        aiCreateGoal: "Мақсат құру",
+        aiStartCooldown48h: "48 сағ үзіліс",
+        aiOpenTransactions: "Операцияларды ашу",
+        aiApiKeyLabel: "Google AI Studio API кілті",
+        aiApiKeyPlaceholder: "Кілтті енгізіңіз (Keychain ішінде сақталады)",
+        aiCloudModelLabel: "Бұлтты модель",
+        aiServerUrlLabel: "Сервер URL (MLX / Ollama)",
+        aiServerModelLabel: "Сервер моделі",
+        aiServerTokenLabel: "Bearer-токен (міндетті емес)",
+        aiDetectedRamLabel: "Құрылғының жедел жады",
+        aiImportModelFile: "Модель файлын импорттау",
+        aiRemoveModel: "Модельді өшіру",
+        aiRecommendedBadge: "Ұсынылады",
+        aiActiveBadge: "Таңдалды",
+        aiHeavyModelWarning: "Осы ЖЖҚ көлемінде баяу жұмыс істеуі мүмкін",
+        aiMascotSectionTitle: "Көмекші кейіпкер",
+        aiMascotSelectorLabel: "Маскот",
+        aiAssistantSectionTitle: "ЖИ-көмекші",
+        aiEmptyPrompt1: "Осы айда қанша жұмсадым?",
+        aiEmptyPrompt2: "85 000 ₸ сатып алуды көтере аламын ба?",
+        aiEmptyPrompt3: "3 айда 300 000 ₸ қалай жинауға болады?",
+        aiEmptyPrompt4: "Бюджеттерімнің жағдайы қандай?",
+
+        storageSectionTitle: "Жады және модельдер",
+        storageFootprintTitle: "Қолданылған орын",
+        storageDatabaseLabel: "Операциялар мен чат қоры",
+        storageAiModelsLabel: "Жергілікті ЖИ модельдері",
+        storageCacheLabel: "Кэш және уақытша файлдар",
+        storageBackupsLabel: "Сақтық көшірмелер",
+        storageNotInstalled: "Қосылмаған",
+        storageOptimizeDb: "Оңтайландыру (90 күн)",
+        storageClearCache: "Кэшті тазарту",
+        storageManageModels: "Модельдерді басқару",
+        lockoutCountdownLabel: "Тым көп қате әрекет. Қайталап көріңіз:",
+        recapMonthlyTab: "Айлық",
+        recapYearlyTab: "Жылдық",
+        recapYearlyTitle: "Жыл қорытындысы",
+        aiInsightTitle: "Көмекші ойы",
+        collapseLabel: "Жасыру",
+        expandLabel: "Көрсету",
+
+        aiPdfRenderError: "PDF бетін өңдеу мүмкін болмады.",
+        lockoutSecondsUnit: "с",
+        storageUnitGb: "ГБ",
+        ramLabel: "ЖЖҚ",
+        aiBalanceChipLabel: "Теңгерім",
+        aiUnverifiedFiguresWarning: "Расталмаған сомалар немесе банктер анықталды",
+        aiDefaultOperationTitle: "Операция",
+        aiDefaultContactTitle: "Байланыс",
+        aiDefaultGoalTitle: "Мақсат",
+        aiDefaultPurchaseTitle: "Сатып алу",
+        aiToolWarnNotMutation: "Хабарлама деректерді өзгерту сұрауы емес",
+        aiToolWarnAmountMissingPrefix: "Сома бастапқы хабарламада расталмады",
+        aiToolWarnCategoryMissing: "Санат көрсетілмеген",
+        aiToolWarnTargetMissing: "Атауы немесе мақсаты көрсетілмеген"
     )
 
     // MARK: - English
@@ -1245,7 +1516,7 @@ public enum AppLocalization {
         clearAllData: "Reset All Data",
         privacyPledgeTitle: "Data Privacy",
         privacyPledgeDesc: "Your accounts, transactions, and rules stay locally on your device and are never uploaded to external servers.",
-        appVersion: "Dapter v1.2.0",
+        appVersion: "Dapter v2.0.1",
         lockScreenTitle: "Dapter Locked",
         enterPin: "Enter PIN",
         setPin: "Set PIN",
@@ -1272,6 +1543,94 @@ public enum AppLocalization {
         runAutoBackupNow: "Run Auto-Backup Now",
         spotlightNext: "Next",
         spotlightDone: "Got It",
-        spotlightSkip: "Skip"
+        spotlightSkip: "Skip",
+
+        aiChatTitle: "Financial Assistant",
+        aiChatSubtitle: "Smart analysis of your accounts & spend",
+        aiDisclaimer: "AI can make mistakes. Verify important amounts.",
+        aiInputPlaceholder: "Ask about spending, budgets, or purchases...",
+        aiThinking: "Thinking…",
+        aiDeepAnalysis: "Deep Analysis",
+        aiThinkingLevelLabel: "Thinking Depth",
+        aiEngineModeLabel: "AI Engine",
+        aiEngineLocal: "Local AI",
+        aiEngineCloud: "Google Hydrogen",
+        aiEngineEndpoint: "Local Server",
+        aiClearChat: "Clear Chat",
+        aiStopGeneration: "Stop",
+        aiConfirmSave: "Confirm & Save",
+        aiConfirmAll: "Confirm All",
+        aiEditDraft: "Edit",
+        aiDismiss: "Dismiss",
+        aiConfirmedBadge: "Saved",
+        aiDismissedBadge: "Dismissed",
+        aiAttachPhoto: "Choose from Library",
+        aiTakePhoto: "Take Photo",
+        aiChooseFile: "Choose PDF or Image",
+        aiAttachmentSheetTitle: "Attach Receipt or Statement",
+        aiAttachmentSheetSubtitle: "I'll extract the total and prepare a review draft",
+        aiListening: "Listening… tap stop",
+        aiTapToSpeak: "Voice input",
+        aiModelCatalog: "Local Models",
+        aiTestConnection: "Test Connection",
+        aiTestingConnection: "Testing…",
+        aiFactsOk: "Facts Verified",
+        aiHallucinationRisk: "Needs Review",
+        aiSourcesLabel: "Sources",
+        aiCreateGoal: "Create Goal",
+        aiStartCooldown48h: "48h Cooldown",
+        aiOpenTransactions: "Open Transactions",
+        aiApiKeyLabel: "Google AI Studio API Key",
+        aiApiKeyPlaceholder: "Paste key (stored in Keychain)",
+        aiCloudModelLabel: "Cloud Model",
+        aiServerUrlLabel: "Server URL (MLX / Ollama)",
+        aiServerModelLabel: "Server Model",
+        aiServerTokenLabel: "Bearer Token (optional)",
+        aiDetectedRamLabel: "Detected Device RAM",
+        aiImportModelFile: "Import Model File",
+        aiRemoveModel: "Remove Model",
+        aiRecommendedBadge: "Recommended",
+        aiActiveBadge: "Selected",
+        aiHeavyModelWarning: "May run slowly on current RAM",
+        aiMascotSectionTitle: "Assistant Companion",
+        aiMascotSelectorLabel: "Mascot",
+        aiAssistantSectionTitle: "AI Assistant",
+        aiEmptyPrompt1: "How much did I spend this month?",
+        aiEmptyPrompt2: "Can I afford an 85,000 ₸ purchase?",
+        aiEmptyPrompt3: "How can I save 300,000 ₸ in 3 months?",
+        aiEmptyPrompt4: "What is my budget status?",
+
+        storageSectionTitle: "Storage & Models",
+        storageFootprintTitle: "App Storage Footprint",
+        storageDatabaseLabel: "Transactions & Chat Data",
+        storageAiModelsLabel: "Local AI Models",
+        storageCacheLabel: "Cache & Temp Files",
+        storageBackupsLabel: "Backups",
+        storageNotInstalled: "None installed",
+        storageOptimizeDb: "Optimize (90d)",
+        storageClearCache: "Clear Cache",
+        storageManageModels: "Manage Models",
+        lockoutCountdownLabel: "Too many attempts. Try again in",
+        recapMonthlyTab: "Monthly",
+        recapYearlyTab: "Yearly",
+        recapYearlyTitle: "Year in Review",
+        aiInsightTitle: "Assistant Insight",
+        collapseLabel: "Hide",
+        expandLabel: "Show",
+
+        aiPdfRenderError: "Could not render PDF page.",
+        lockoutSecondsUnit: "s",
+        storageUnitGb: "GB",
+        ramLabel: "RAM",
+        aiBalanceChipLabel: "Balance",
+        aiUnverifiedFiguresWarning: "Unverified figures or bank references detected",
+        aiDefaultOperationTitle: "Transaction",
+        aiDefaultContactTitle: "Contact",
+        aiDefaultGoalTitle: "Goal",
+        aiDefaultPurchaseTitle: "Purchase",
+        aiToolWarnNotMutation: "Message is not a data modification request",
+        aiToolWarnAmountMissingPrefix: "Amount not confirmed in source message",
+        aiToolWarnCategoryMissing: "Category not specified",
+        aiToolWarnTargetMissing: "Name or target not specified"
     )
 }

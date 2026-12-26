@@ -48,6 +48,12 @@ public final class SecurityService: @unchecked Sendable {
     public static let keyLengthBytes: Int = 32
     public static let saltLengthBytes: Int = 16
     public static let defaultAutoLockTimeoutSeconds: Int = 60
+    public static let maxFailedPinAttempts: Int = 5
+    public static let baseLockoutDurationSeconds: TimeInterval = 30.0
+    public static let maxLockoutDurationSeconds: TimeInterval = 300.0
+
+    public static let aiGoogleApiKeyAccount = "google_hydrogen_api_key"
+    public static let aiLocalEndpointTokenAccount = "local_endpoint_api_key"
 
     private static let keychainService = "app.dapter.finance.security"
     private static let accountPinHash = "pin_hash"
@@ -56,9 +62,12 @@ public final class SecurityService: @unchecked Sendable {
 
     private static let defaultsBiometricKey = "dapter_security_biometric_enabled"
     private static let defaultsTimeoutKey = "dapter_security_autolock_seconds"
+    private static let defaultsFailedAttemptsKey = "dapter_security_failed_pin_attempts"
+    private static let defaultsLockoutUntilKey = "dapter_security_lockout_until_ts"
     private static let fallbackPinHashKey = "dapter_fallback_pin_hash"
     private static let fallbackPinSaltKey = "dapter_fallback_pin_salt"
     private static let fallbackAutoBackupKey = "dapter_fallback_autobackup_secret"
+    private static let fallbackAiSecretPrefix = "dapter_fallback_ai_secret_"
 
     private let lockObj = NSLock()
     private var memorySecrets: [String: String] = [:]
@@ -70,6 +79,8 @@ public final class SecurityService: @unchecked Sendable {
     #endif
 
     public private(set) var isLocked: Bool = false
+    public private(set) var failedPinAttempts: Int = 0
+    public private(set) var lockoutUntil: Date? = nil
     public var isBiometricEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isBiometricEnabled, forKey: Self.defaultsBiometricKey)
@@ -90,13 +101,80 @@ public final class SecurityService: @unchecked Sendable {
     public init() {
         let storedBiometric = UserDefaults.standard.bool(forKey: Self.defaultsBiometricKey)
         let storedTimeout = UserDefaults.standard.integer(forKey: Self.defaultsTimeoutKey)
+        let storedAttempts = UserDefaults.standard.integer(forKey: Self.defaultsFailedAttemptsKey)
+        let storedLockoutTs = UserDefaults.standard.double(forKey: Self.defaultsLockoutUntilKey)
         self.isBiometricEnabled = storedBiometric
         self.storedAutoLockTimeoutSeconds = storedTimeout > 0 ? max(10, storedTimeout) : Self.defaultAutoLockTimeoutSeconds
+        self.failedPinAttempts = max(0, storedAttempts)
+        if storedLockoutTs > 0 {
+            let restoredDate = Date(timeIntervalSince1970: storedLockoutTs)
+            if restoredDate > Date() {
+                self.lockoutUntil = restoredDate
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.defaultsLockoutUntilKey)
+                self.lockoutUntil = nil
+            }
+        }
         self.isLocked = isPinSet()
     }
 
     public var isSecurityEnabled: Bool {
         isPinSet()
+    }
+
+    // MARK: - PIN Lockout State
+
+    public var remainingLockoutSeconds: Int {
+        remainingLockoutSeconds(at: Date())
+    }
+
+    public func remainingLockoutSeconds(at now: Date) -> Int {
+        lockObj.lock()
+        let until = lockoutUntil
+        lockObj.unlock()
+        guard let until else { return 0 }
+        let remaining = until.timeIntervalSince(now)
+        if remaining <= 0 {
+            return 0
+        }
+        return Int(ceil(remaining))
+    }
+
+    public var isLockedOut: Bool {
+        isLockedOut(at: Date())
+    }
+
+    public func isLockedOut(at now: Date) -> Bool {
+        remainingLockoutSeconds(at: now) > 0
+    }
+
+    private func recordFailedPinAttempt(at now: Date) {
+        lockObj.lock()
+        let nextAttempts = min(failedPinAttempts + 1, 100)
+        failedPinAttempts = nextAttempts
+        var nextLockout: Date? = lockoutUntil
+        if nextAttempts >= Self.maxFailedPinAttempts {
+            let exponent = min(nextAttempts - Self.maxFailedPinAttempts, 4)
+            let duration = min(Self.baseLockoutDurationSeconds * pow(2.0, Double(exponent)), Self.maxLockoutDurationSeconds)
+            nextLockout = now.addingTimeInterval(duration)
+            lockoutUntil = nextLockout
+        }
+        lockObj.unlock()
+
+        UserDefaults.standard.set(nextAttempts, forKey: Self.defaultsFailedAttemptsKey)
+        if let nextLockout {
+            UserDefaults.standard.set(nextLockout.timeIntervalSince1970, forKey: Self.defaultsLockoutUntilKey)
+        }
+    }
+
+    private func clearPinFailureState() {
+        lockObj.lock()
+        failedPinAttempts = 0
+        lockoutUntil = nil
+        lockObj.unlock()
+
+        UserDefaults.standard.removeObject(forKey: Self.defaultsFailedAttemptsKey)
+        UserDefaults.standard.removeObject(forKey: Self.defaultsLockoutUntilKey)
     }
 
     // MARK: - PIN Management
@@ -118,16 +196,25 @@ public final class SecurityService: @unchecked Sendable {
         writeSecret(hashHex, account: Self.accountPinHash, fallbackKey: Self.fallbackPinHashKey)
         writeSecret(saltHex, account: Self.accountPinSalt, fallbackKey: Self.fallbackPinSaltKey)
 
+        clearPinFailureState()
         isLocked = false
         recordUserActivity()
     }
 
-    public func verifyPin(_ pin: String) -> Bool {
+    public func verifyPinOnly(_ pin: String) -> Bool {
+        verifyPinOnly(pin, at: Date())
+    }
+
+    public func verifyPinOnly(_ pin: String, at now: Date) -> Bool {
+        if isLockedOut(at: now) {
+            return false
+        }
         let trimmed = pin.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let storedHash = readSecret(account: Self.accountPinHash, fallbackKey: Self.fallbackPinHashKey),
               let storedSaltHex = readSecret(account: Self.accountPinSalt, fallbackKey: Self.fallbackPinSaltKey),
               let saltData = Self.fromHex(storedSaltHex) else {
+            recordFailedPinAttempt(at: now)
             return false
         }
 
@@ -137,7 +224,21 @@ public final class SecurityService: @unchecked Sendable {
             Data(storedHash.utf8)
         )
         if isValid {
-            unlock()
+            clearPinFailureState()
+        } else {
+            recordFailedPinAttempt(at: now)
+        }
+        return isValid
+    }
+
+    public func verifyPin(_ pin: String) -> Bool {
+        verifyPin(pin, at: Date())
+    }
+
+    public func verifyPin(_ pin: String, at now: Date) -> Bool {
+        let isValid = verifyPinOnly(pin, at: now)
+        if isValid {
+            unlock(at: now)
         }
         return isValid
     }
@@ -145,6 +246,7 @@ public final class SecurityService: @unchecked Sendable {
     public func clearPin() {
         deleteSecret(account: Self.accountPinHash, fallbackKey: Self.fallbackPinHashKey)
         deleteSecret(account: Self.accountPinSalt, fallbackKey: Self.fallbackPinSaltKey)
+        clearPinFailureState()
         isBiometricEnabled = false
         isLocked = false
     }
@@ -158,8 +260,13 @@ public final class SecurityService: @unchecked Sendable {
     }
 
     public func unlock() {
+        unlock(at: Date())
+    }
+
+    public func unlock(at now: Date) {
         isLocked = false
-        recordUserActivity()
+        clearPinFailureState()
+        recordUserActivity(at: now)
     }
 
     public func recordUserActivity(at date: Date = Date()) {
@@ -238,6 +345,36 @@ public final class SecurityService: @unchecked Sendable {
         let secret = Self.toHex(Self.generateRandomBytes(count: 32))
         writeSecret(secret, account: Self.accountAutoBackupSecret, fallbackKey: Self.fallbackAutoBackupKey)
         return secret
+    }
+
+    // MARK: - AI Secrets (Keychain + Headless CI Fallback)
+
+    public func saveAiSecret(_ value: String, account: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackKey = "\(Self.fallbackAiSecretPrefix)\(account)"
+        if trimmed.isEmpty {
+            deleteSecret(account: account, fallbackKey: fallbackKey)
+        } else {
+            writeSecret(trimmed, account: account, fallbackKey: fallbackKey)
+        }
+    }
+
+    public func readAiSecret(account: String) -> String? {
+        let fallbackKey = "\(Self.fallbackAiSecretPrefix)\(account)"
+        guard let raw = readSecret(account: account, fallbackKey: fallbackKey) else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    public func deleteAiSecret(account: String) {
+        let fallbackKey = "\(Self.fallbackAiSecretPrefix)\(account)"
+        deleteSecret(account: account, fallbackKey: fallbackKey)
+    }
+
+    public func hasAiSecret(account: String) -> Bool {
+        readAiSecret(account: account) != nil
     }
 
     // MARK: - Shake-to-Privacy Accelerometer Listener

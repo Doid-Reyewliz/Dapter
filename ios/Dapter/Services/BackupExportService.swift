@@ -10,6 +10,7 @@
 import Foundation
 import CryptoKit
 import CommonCrypto
+import Compression
 
 // MARK: - Backup Envelope (v2)
 public struct DapterBackupEnvelope: Codable, Sendable {
@@ -32,11 +33,12 @@ public struct DapterBackupEnvelope: Codable, Sendable {
     public var p2pRules: [P2PRule]
     public var customParserRules: [CustomParserRule]
     public var deletedTransactionHashes: [String]
+    public var chatMessages: [PersistedChatMessage]
 
     public init(
         version: Int = 2,
         exportDate: Date = Date(),
-        appVersion: String = "1.2.0 (Liquid Glass)",
+        appVersion: String = "2.0.1 (Liquid Glass)",
         accounts: [Account],
         transactions: [Transaction],
         categories: [FinancialCategory],
@@ -50,7 +52,8 @@ public struct DapterBackupEnvelope: Codable, Sendable {
         impulseCooldowns: [ImpulseCooldown] = [],
         p2pRules: [P2PRule] = [],
         customParserRules: [CustomParserRule] = [],
-        deletedTransactionHashes: [String] = []
+        deletedTransactionHashes: [String] = [],
+        chatMessages: [PersistedChatMessage] = []
     ) {
         self.version = version
         self.exportDate = exportDate
@@ -69,13 +72,14 @@ public struct DapterBackupEnvelope: Codable, Sendable {
         self.p2pRules = p2pRules
         self.customParserRules = customParserRules
         self.deletedTransactionHashes = deletedTransactionHashes
+        self.chatMessages = chatMessages
     }
 
     enum CodingKeys: String, CodingKey {
         case version, exportDate, appVersion, accounts, transactions, categories
         case goals, budgets, leaks, userProfile
         case subcategories, debts, recurringRules, impulseCooldowns
-        case p2pRules, customParserRules, deletedTransactionHashes
+        case p2pRules, customParserRules, deletedTransactionHashes, chatMessages
     }
 
     public init(from decoder: Decoder) throws {
@@ -98,6 +102,7 @@ public struct DapterBackupEnvelope: Codable, Sendable {
         self.p2pRules = try container.decodeIfPresent([P2PRule].self, forKey: .p2pRules) ?? []
         self.customParserRules = try container.decodeIfPresent([CustomParserRule].self, forKey: .customParserRules) ?? []
         self.deletedTransactionHashes = try container.decodeIfPresent([String].self, forKey: .deletedTransactionHashes) ?? []
+        self.chatMessages = try container.decodeIfPresent([PersistedChatMessage].self, forKey: .chatMessages) ?? []
     }
 }
 
@@ -105,6 +110,7 @@ public struct DapterBackupEnvelope: Codable, Sendable {
 public struct EncryptedBackupPayload: Codable, Sendable {
     public let version: Int
     public let encrypted: Bool
+    public let compression: String?
     public let salt: String
     public let iv: String
     public let ciphertext: String
@@ -112,12 +118,14 @@ public struct EncryptedBackupPayload: Codable, Sendable {
     public init(
         version: Int = 2,
         encrypted: Bool = true,
+        compression: String? = nil,
         salt: String,
         iv: String,
         ciphertext: String
     ) {
         self.version = version
         self.encrypted = encrypted
+        self.compression = compression
         self.salt = salt
         self.iv = iv
         self.ciphertext = ciphertext
@@ -244,7 +252,8 @@ public final class BackupExportService: Sendable {
         impulseCooldowns: [ImpulseCooldown] = [],
         p2pRules: [P2PRule] = [],
         customParserRules: [CustomParserRule] = [],
-        deletedTransactionHashes: [String] = []
+        deletedTransactionHashes: [String] = [],
+        chatMessages: [PersistedChatMessage] = []
     ) -> DapterBackupEnvelope {
         DapterBackupEnvelope(
             version: 2,
@@ -261,7 +270,8 @@ public final class BackupExportService: Sendable {
             impulseCooldowns: impulseCooldowns,
             p2pRules: p2pRules,
             customParserRules: customParserRules,
-            deletedTransactionHashes: deletedTransactionHashes
+            deletedTransactionHashes: deletedTransactionHashes,
+            chatMessages: chatMessages
         )
     }
 
@@ -373,12 +383,135 @@ public final class BackupExportService: Sendable {
               let ciphertextAndTag = Data(base64Encoded: payload.ciphertext, options: .ignoreUnknownCharacters) else {
             throw BackupExportError.invalidBackupFormat
         }
-        return try decryptAesGcm(
+        let decryptedBytes = try decryptAesGcm(
             combinedCiphertextAndTag: ciphertextAndTag,
             password: password,
             salt: salt,
             iv: iv
         )
+        let wantsGzip = payload.compression?.trimmingCharacters(in: .whitespacesAndNewlines)
+            .caseInsensitiveCompare("gzip") == .orderedSame
+        if wantsGzip || Self.isGzipBytes(decryptedBytes) {
+            return try decompressGzip(decryptedBytes)
+        }
+        return decryptedBytes
+    }
+
+    public static func isGzipBytes(_ data: Data) -> Bool {
+        guard data.count >= 2 else { return false }
+        let idx0 = data.startIndex
+        let idx1 = data.index(after: idx0)
+        return data[idx0] == 0x1F && data[idx1] == 0x8B
+    }
+
+    /// Decompresses RFC 1952 gzip bytes by stripping the gzip header/trailer and streaming raw deflate via `Compression`.
+    public func decompressGzip(_ data: Data) throws -> Data {
+        let data = Data(data)
+        guard data.count >= 18 else {
+            throw BackupExportError.invalidBackupFormat
+        }
+        let base = data.startIndex
+        guard data[base] == 0x1F,
+              data[base + 1] == 0x8B,
+              data[base + 2] == 0x08 else {
+            throw BackupExportError.invalidBackupFormat
+        }
+
+        let flags = data[base + 3]
+        var offset = 10
+
+        // FEXTRA (bit 2)
+        if (flags & 0x04) != 0 {
+            guard offset + 2 <= data.count else { throw BackupExportError.invalidBackupFormat }
+            let xlen = Int(data[base + offset]) | (Int(data[base + offset + 1]) << 8)
+            offset += 2 + xlen
+        }
+        // FNAME (bit 3)
+        if (flags & 0x08) != 0 {
+            while offset < data.count && data[base + offset] != 0 {
+                offset += 1
+            }
+            offset += 1
+        }
+        // FCOMMENT (bit 4)
+        if (flags & 0x10) != 0 {
+            while offset < data.count && data[base + offset] != 0 {
+                offset += 1
+            }
+            offset += 1
+        }
+        // FHCRC (bit 1)
+        if (flags & 0x02) != 0 {
+            offset += 2
+        }
+
+        guard offset <= data.count - 8 else {
+            throw BackupExportError.invalidBackupFormat
+        }
+
+        let deflateData = data.subdata(in: offset..<(data.count - 8))
+        if deflateData.isEmpty {
+            return Data()
+        }
+
+        return try deflateData.withUnsafeBytes { rawBuffer -> Data in
+            guard let srcBase = rawBuffer.bindMemory(to: UInt8.self).baseAddress else {
+                return Data()
+            }
+
+            let dummyDst = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+            let dummySrc = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+            defer {
+                dummyDst.deallocate()
+                dummySrc.deallocate()
+            }
+
+            var stream = compression_stream(
+                dst_ptr: dummyDst,
+                dst_size: 0,
+                src_ptr: dummySrc,
+                src_size: 0,
+                state: nil
+            )
+            let initStatus = compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB)
+            guard initStatus != COMPRESSION_STATUS_ERROR else {
+                throw BackupExportError.invalidPasswordOrCorruptedData
+            }
+            defer { compression_stream_destroy(&stream) }
+
+            stream.src_ptr = srcBase
+            stream.src_size = deflateData.count
+
+            let chunkSize = 65_536
+            var chunkBuffer = [UInt8](repeating: 0, count: chunkSize)
+            var output = Data()
+
+            while true {
+                let prevSrcSize = stream.src_size
+                let status: compression_status = chunkBuffer.withUnsafeMutableBufferPointer { dstBuf in
+                    stream.dst_ptr = dstBuf.baseAddress!
+                    stream.dst_size = chunkSize
+                    return compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                }
+
+                let produced = chunkSize - stream.dst_size
+                if produced > 0 {
+                    output.append(chunkBuffer, count: produced)
+                }
+
+                switch status {
+                case COMPRESSION_STATUS_OK:
+                    if produced == 0 && stream.src_size == prevSrcSize {
+                        throw BackupExportError.invalidPasswordOrCorruptedData
+                    }
+                    continue
+                case COMPRESSION_STATUS_END:
+                    return output
+                default:
+                    throw BackupExportError.invalidPasswordOrCorruptedData
+                }
+            }
+        }
     }
 
     // MARK: - 5-Copy Auto-Backup Rotation
@@ -459,7 +592,8 @@ public final class BackupExportService: Sendable {
         password: String? = nil,
         documentsDirectory: URL? = nil
     ) throws -> BackupParseResult {
-        let rawJsonObj = try JSONSerialization.jsonObject(with: data)
+        let normalizedData = Self.isGzipBytes(data) ? try decompressGzip(data) : data
+        let rawJsonObj = try JSONSerialization.jsonObject(with: normalizedData)
         guard let rootDict = rawJsonObj as? [String: Any] else {
             throw BackupExportError.invalidBackupFormat
         }
@@ -469,7 +603,7 @@ public final class BackupExportService: Sendable {
             guard let password = password, !password.isEmpty else {
                 throw BackupExportError.passwordRequired
             }
-            let decryptedData = try decryptPayloadData(data, password: password)
+            let decryptedData = try decryptPayloadData(normalizedData, password: password)
             return try parseBackupResult(
                 data: decryptedData,
                 password: nil,
@@ -506,7 +640,7 @@ public final class BackupExportService: Sendable {
                 debugDescription: "Invalid ISO-8601 date string: \(dateStr)"
             )
         }
-        var envelope = try decoder.decode(DapterBackupEnvelope.self, from: data)
+        var envelope = try decoder.decode(DapterBackupEnvelope.self, from: normalizedData)
 
         // v1 -> v2 automatic non-destructive migration
         let wasMigratedFromV1 = envelope.version < 2

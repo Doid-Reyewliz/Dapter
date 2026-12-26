@@ -15,6 +15,7 @@ public struct DashboardView: View {
     @Environment(AppState.self) private var appState
 
     @State private var selectedDate: Date = Date()
+    @State private var isAccountsExpanded: Bool = true
 
     public init() {}
 
@@ -88,6 +89,13 @@ public struct DashboardView: View {
         )
     }
 
+    private var dashboardInsight: CachedAiInsight? {
+        AiFinancialInsightEngine.shared.getDashboardInsight(
+            store: store,
+            language: appState.selectedLanguage
+        )
+    }
+
     public var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 20) {
@@ -106,6 +114,12 @@ public struct DashboardView: View {
 
                 // 4. Quick Entry Feature Chips (Debts, Recap, Categories, Parser Rules, Calendar, Spotlight)
                 quickEntryChipsRow
+
+                // 4b. AI Financial Insight Banner (shown only when non-nil)
+                if let insight = dashboardInsight {
+                    aiFinancialInsightBanner(insight)
+                        .padding(.horizontal, 20)
+                }
 
                 // 5. Safe-to-Spend + BudgetPace / SpendOutlook Card
                 safeToSpendAndPaceCard
@@ -424,6 +438,47 @@ public struct DashboardView: View {
         }
     }
 
+    // MARK: - 4b. AI Financial Insight Banner
+    private func aiFinancialInsightBanner(_ insight: CachedAiInsight) -> some View {
+        let accent = insight.persona.accentColor
+        return Button {
+            HapticFeedback.light()
+            appState.openRoute(.aiChat)
+        } label: {
+            HStack(spacing: 12) {
+                DapyAiMascotView(
+                    persona: insight.persona,
+                    mood: .happy,
+                    size: 42,
+                    isAnimated: false,
+                    showShadow: false
+                )
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(insight.headline)
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(accent)
+                        .lineLimit(1)
+
+                    Text(insight.body)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(LiquidGlassTheme.Colors.textTertiary)
+            }
+            .padding(14)
+            .liquidGlass(cornerRadius: 20, strokeColor: accent.opacity(0.32), isInteractive: true)
+        }
+        .buttonStyle(GlassInteractiveButtonStyle(scale: 0.98))
+    }
+
     // MARK: - 5. Safe-to-Spend + BudgetPace / SpendOutlook Card
     private var safeToSpendAndPaceCard: some View {
         let sts = safeToSpend
@@ -635,33 +690,53 @@ public struct DashboardView: View {
         }
     }
 
-    // MARK: - 10. Bank Accounts Carousel
+    // MARK: - 10. Bank Accounts Carousel (Collapsible)
     private var accountsCarouselSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(loc.accountsAndCards)
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+            Button {
+                HapticFeedback.selection()
+                withAnimation(LiquidGlassTheme.Motion.springDefault) {
+                    isAccountsExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(loc.accountsAndCards)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
 
-                Spacer()
+                    Text("\(store.accounts.filter { !$0.isArchived }.count)")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(LiquidGlassTheme.Colors.cyan)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(LiquidGlassTheme.Colors.cyan.opacity(0.12))
+                        .clipShape(Capsule())
 
-                Text("\(store.accounts.filter { !$0.isArchived }.count)")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(LiquidGlassTheme.Colors.cyan)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(LiquidGlassTheme.Colors.cyan.opacity(0.12))
-                    .clipShape(Capsule())
-            }
-            .padding(.horizontal, 20)
+                    Spacer()
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
-                    ForEach(store.accounts.filter { !$0.isArchived }) { account in
-                        AccountGlassCard(account: account, isHidden: isHidden)
+                    HStack(spacing: 4) {
+                        Text(isAccountsExpanded ? loc.collapseLabel : loc.expandLabel)
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        Image(systemName: isAccountsExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 11, weight: .bold))
                     }
+                    .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
                 }
                 .padding(.horizontal, 20)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
+
+            if isAccountsExpanded {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(store.accounts.filter { !$0.isArchived }) { account in
+                            AccountGlassCard(account: account, isHidden: isHidden)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }

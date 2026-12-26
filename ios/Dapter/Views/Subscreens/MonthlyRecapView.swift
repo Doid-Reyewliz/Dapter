@@ -24,6 +24,7 @@ public struct MonthlyRecapView: View {
 
     @State private var selectedYear: Int = Calendar.current.component(.year, from: Date())
     @State private var selectedMonth: Int = Calendar.current.component(.month, from: Date())
+    @State private var isYearlyMode: Bool = false
     @State private var currentCardIndex: Int = 0
     @State private var isPrivateMode: Bool = false
     @State private var exportedFileURL: URL? = nil
@@ -36,13 +37,31 @@ public struct MonthlyRecapView: View {
     }
 
     private var recap: MonthlyRecapData {
-        MonthlyRecapEngine.computeMonthlyRecap(
+        if isYearlyMode {
+            return MonthlyRecapEngine.computeYearlyRecap(
+                year: selectedYear,
+                transactions: store.transactions,
+                categories: store.categories,
+                accounts: store.accounts,
+                displayCurrency: store.userProfile.primaryCurrency,
+                language: appState.selectedLanguage
+            )
+        }
+        return MonthlyRecapEngine.computeMonthlyRecap(
             transactions: store.transactions,
             categories: store.categories,
             year: selectedYear,
             month: selectedMonth,
             primaryCurrency: store.userProfile.primaryCurrency,
             language: appState.selectedLanguage
+        )
+    }
+
+    private var recapInsight: CachedAiInsight? {
+        AiFinancialInsightEngine.shared.getRecapInsight(
+            recap: recap,
+            language: appState.selectedLanguage,
+            mascotKey: store.userProfile.aiMascotRaw
         )
     }
 
@@ -64,6 +83,9 @@ public struct MonthlyRecapView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
 
+                recapModePicker
+                    .padding(.horizontal, 20)
+
                 monthSwitcherBar
                     .padding(.horizontal, 20)
 
@@ -72,6 +94,11 @@ public struct MonthlyRecapView: View {
                         .padding(.horizontal, 20)
                     Spacer()
                 } else {
+                    if let insight = recapInsight {
+                        recapInsightCard(insight)
+                            .padding(.horizontal, 20)
+                    }
+
                     storyProgressIndicators
                         .padding(.horizontal, 20)
 
@@ -110,7 +137,7 @@ public struct MonthlyRecapView: View {
     private var headerBar: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(loc.monthlyRecapTitle)
+                Text(isYearlyMode ? loc.recapYearlyTitle : loc.monthlyRecapTitle)
                     .font(.system(size: 24, weight: .bold, design: .rounded))
                     .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
 
@@ -146,13 +173,82 @@ public struct MonthlyRecapView: View {
         }
     }
 
-    // MARK: - Month Switcher
+    // MARK: - Mode Switcher (Monthly / Yearly)
+
+    private var recapModePicker: some View {
+        HStack(spacing: 6) {
+            modePillButton(title: loc.recapMonthlyTab, selected: !isYearlyMode) {
+                isYearlyMode = false
+            }
+            modePillButton(title: loc.recapYearlyTab, selected: isYearlyMode) {
+                isYearlyMode = true
+            }
+        }
+        .padding(4)
+        .background(LiquidGlassTheme.Colors.glassFillSubtle)
+        .clipShape(Capsule())
+        .overlay(Capsule().strokeBorder(LiquidGlassTheme.Colors.specularHighlightSecondary, lineWidth: 0.8))
+    }
+
+    private func modePillButton(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            HapticFeedback.selection()
+            withAnimation(LiquidGlassTheme.Motion.springSnappy) {
+                action()
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 13, weight: selected ? .bold : .medium, design: .rounded))
+                .foregroundStyle(selected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 34)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(LiquidGlassTheme.Gradients.brandPrimary)
+                    }
+                }
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    // MARK: - AI Recap Insight Card
+
+    private func recapInsightCard(_ insight: CachedAiInsight) -> some View {
+        let accent = insight.persona.accentColor
+        return HStack(spacing: 12) {
+            DapyAiMascotView(
+                persona: insight.persona,
+                mood: .happy,
+                size: 38,
+                isAnimated: false,
+                showShadow: false
+            )
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(insight.headline)
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(accent)
+                    .lineLimit(1)
+                Text(insight.body)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .liquidGlass(cornerRadius: 18, strokeColor: accent.opacity(0.32))
+    }
+
+    // MARK: - Month / Year Switcher
 
     private var monthSwitcherBar: some View {
         HStack {
             Button {
                 HapticFeedback.selection()
-                shiftMonth(by: -1)
+                shiftPeriod(by: -1)
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 14, weight: .bold))
@@ -173,7 +269,7 @@ public struct MonthlyRecapView: View {
 
             Button {
                 HapticFeedback.selection()
-                shiftMonth(by: 1)
+                shiftPeriod(by: 1)
             } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .bold))
@@ -189,7 +285,11 @@ public struct MonthlyRecapView: View {
         .liquidGlass(cornerRadius: 20)
     }
 
-    private func shiftMonth(by delta: Int) {
+    private func shiftPeriod(by delta: Int) {
+        if isYearlyMode {
+            selectedYear = max(2000, selectedYear + delta)
+            return
+        }
         var comps = DateComponents()
         comps.year = selectedYear
         comps.month = selectedMonth

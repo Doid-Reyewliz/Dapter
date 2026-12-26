@@ -62,10 +62,14 @@ public final class FinanceStore: ObservableObject {
     public var p2pRules: [P2PRule] = []
     public var customParserRules: [CustomParserRule] = []
     public var deletedTransactionHashes: Set<String> = []
+    public var chatMessages: [PersistedChatMessage] = []
     public var lastLearnedMove: LearnedCategoryMove? = nil
     public var userProfile: UserProfile = UserProfile()
 
-    private let persistenceFileName = "dapter_finance_data.json"
+    public static let persistenceFileName = "dapter_finance_data.json"
+    public static let maxPersistedChatMessages = 100
+    public static let maxPersistedChatAgeDays = 30
+    private let persistenceFileName = FinanceStore.persistenceFileName
 
     public init() {
         if !loadPersistedData() {
@@ -569,6 +573,20 @@ public final class FinanceStore: ObservableObject {
 
     // MARK: - Backup and Persistence
 
+    public static func pruneChatMessages(
+        _ messages: [PersistedChatMessage],
+        now: Date = Date()
+    ) -> [PersistedChatMessage] {
+        let cutoff = now.addingTimeInterval(-Double(maxPersistedChatAgeDays) * 86_400.0)
+        let recent = messages
+            .filter { $0.timestamp >= cutoff }
+            .sorted { $0.timestamp < $1.timestamp }
+        if recent.count <= maxPersistedChatMessages {
+            return recent
+        }
+        return Array(recent.suffix(maxPersistedChatMessages))
+    }
+
     public func exportBackupEnvelope() -> DapterBackupEnvelope {
         BackupExportService.shared.createBackupEnvelope(
             accounts: accounts,
@@ -584,7 +602,8 @@ public final class FinanceStore: ObservableObject {
             impulseCooldowns: impulseCooldowns,
             p2pRules: p2pRules,
             customParserRules: customParserRules,
-            deletedTransactionHashes: Array(deletedTransactionHashes)
+            deletedTransactionHashes: Array(deletedTransactionHashes),
+            chatMessages: Self.pruneChatMessages(chatMessages)
         )
     }
 
@@ -608,6 +627,7 @@ public final class FinanceStore: ObservableObject {
         self.p2pRules = envelope.p2pRules
         self.customParserRules = envelope.customParserRules
         self.deletedTransactionHashes = Set(envelope.deletedTransactionHashes)
+        self.chatMessages = Self.pruneChatMessages(envelope.chatMessages)
         self.userProfile = envelope.userProfile
 
         recalculateBudgets()
@@ -695,9 +715,10 @@ public final class FinanceStore: ObservableObject {
         self.p2pRules = envelope.p2pRules
         self.customParserRules = envelope.customParserRules
         self.deletedTransactionHashes = Set(envelope.deletedTransactionHashes)
+        self.chatMessages = Self.pruneChatMessages(envelope.chatMessages)
         self.userProfile = envelope.userProfile
 
-        if result.wasMigratedFromV1 {
+        if result.wasMigratedFromV1 || self.chatMessages.count != envelope.chatMessages.count {
             persistData()
         }
         return true
@@ -715,6 +736,7 @@ public final class FinanceStore: ObservableObject {
         self.p2pRules = []
         self.customParserRules = []
         self.deletedTransactionHashes = []
+        self.chatMessages = []
         self.lastLearnedMove = nil
 
         // 1. Kazakhstan Accounts

@@ -31,6 +31,7 @@ public struct ReceiptAnalysisResult: Equatable, Sendable {
     public let qrPayload: String?
     public let fiscalQr: ParsedFiscalQr?
     public let detectedTotalAmount: Double?
+    public let structuredReceipt: StructuredReceiptDraft?
     public let isFallback: Bool
 
     public init(
@@ -38,12 +39,14 @@ public struct ReceiptAnalysisResult: Equatable, Sendable {
         qrPayload: String? = nil,
         fiscalQr: ParsedFiscalQr? = nil,
         detectedTotalAmount: Double? = nil,
+        structuredReceipt: StructuredReceiptDraft? = nil,
         isFallback: Bool = false
     ) {
         self.rawText = rawText
         self.qrPayload = qrPayload
         self.fiscalQr = fiscalQr
-        self.detectedTotalAmount = detectedTotalAmount ?? fiscalQr?.totalAmount
+        self.structuredReceipt = structuredReceipt
+        self.detectedTotalAmount = detectedTotalAmount ?? fiscalQr?.totalAmount ?? structuredReceipt?.total
         self.isFallback = isFallback
     }
 }
@@ -54,15 +57,17 @@ public final class ReceiptImageAnalyzer: Sendable {
     public init() {}
 
     /// Analyzes raw text or a pasted OFD QR URL without requiring an image.
-    public func analyzeRawText(_ rawText: String) -> ReceiptAnalysisResult {
+    public func analyzeRawText(_ rawText: String, language: AppLanguage = .ru) -> ReceiptAnalysisResult {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         let fiscal = FiscalQrParser.parse(trimmed)
-        let extractedTotal = fiscal?.totalAmount ?? Self.extractReceiptTotal(from: trimmed)
+        let structured = fiscal == nil ? AiReceiptStructurer.parseOcrText(trimmed, language: language) : nil
+        let extractedTotal = fiscal?.totalAmount ?? structured?.total ?? Self.extractReceiptTotal(from: trimmed)
         return ReceiptAnalysisResult(
             rawText: trimmed,
             qrPayload: fiscal != nil ? trimmed : nil,
             fiscalQr: fiscal,
             detectedTotalAmount: extractedTotal,
+            structuredReceipt: structured,
             isFallback: false
         )
     }
@@ -70,75 +75,89 @@ public final class ReceiptImageAnalyzer: Sendable {
     /// Analyzes encoded image data (JPEG/PNG/HEIC) via CoreGraphics + Vision QR & OCR.
     public func analyzeImageData(
         _ data: Data,
-        source: ImageCaptureSource = .gallery
+        source: ImageCaptureSource = .gallery,
+        language: AppLanguage = .ru
     ) async -> ReceiptAnalysisResult {
         guard !data.isEmpty,
               let cgImage = Self.decodeCGImage(from: data),
               cgImage.width > 1,
               cgImage.height > 1 else {
-            return createFallbackResult(source: source)
+            return createFallbackResult(source: source, language: language)
         }
-        return await analyzeCGImage(cgImage, source: source)
+        return await analyzeCGImage(cgImage, source: source, language: language)
     }
 
     #if canImport(UIKit)
-    public func analyzeImage(_ image: UIImage, source: ImageCaptureSource = .camera) async -> ReceiptAnalysisResult {
+    public func analyzeImage(
+        _ image: UIImage,
+        source: ImageCaptureSource = .camera,
+        language: AppLanguage = .ru
+    ) async -> ReceiptAnalysisResult {
         if let cg = image.cgImage, cg.width > 1, cg.height > 1 {
-            return await analyzeCGImage(cg, source: source)
+            return await analyzeCGImage(cg, source: source, language: language)
         }
         if let data = image.jpegData(compressionQuality: 0.92) {
-            return await analyzeImageData(data, source: source)
+            return await analyzeImageData(data, source: source, language: language)
         }
-        return createFallbackResult(source: source)
+        return createFallbackResult(source: source, language: language)
     }
     #endif
 
     #if canImport(AppKit)
-    public func analyzeImage(_ image: NSImage, source: ImageCaptureSource = .gallery) async -> ReceiptAnalysisResult {
+    public func analyzeImage(
+        _ image: NSImage,
+        source: ImageCaptureSource = .gallery,
+        language: AppLanguage = .ru
+    ) async -> ReceiptAnalysisResult {
         var rect = CGRect(origin: .zero, size: image.size)
         if let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
            cg.width > 1,
            cg.height > 1 {
-            return await analyzeCGImage(cg, source: source)
+            return await analyzeCGImage(cg, source: source, language: language)
         }
-        return createFallbackResult(source: source)
+        return createFallbackResult(source: source, language: language)
     }
     #endif
 
     public func analyzeCGImage(
         _ cgImage: CGImage,
-        source: ImageCaptureSource = .gallery
+        source: ImageCaptureSource = .gallery,
+        language: AppLanguage = .ru
     ) async -> ReceiptAnalysisResult {
         guard cgImage.width > 1 && cgImage.height > 1 else {
-            return createFallbackResult(source: source)
+            return createFallbackResult(source: source, language: language)
         }
 
         #if canImport(Vision)
         if let qrPayload = detectQrCode(in: cgImage) {
             let fiscal = FiscalQrParser.parse(qrPayload)
+            let structured = fiscal == nil ? AiReceiptStructurer.parseOcrText(qrPayload, language: language) : nil
             return ReceiptAnalysisResult(
                 rawText: qrPayload,
                 qrPayload: qrPayload,
                 fiscalQr: fiscal,
-                detectedTotalAmount: fiscal?.totalAmount,
+                detectedTotalAmount: fiscal?.totalAmount ?? structured?.total,
+                structuredReceipt: structured,
                 isFallback: false
             )
         }
 
         if let ocrText = recognizeText(in: cgImage), !ocrText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let fiscal = FiscalQrParser.parse(ocrText)
-            let total = fiscal?.totalAmount ?? Self.extractReceiptTotal(from: ocrText)
+            let structured = AiReceiptStructurer.parseOcrText(ocrText, language: language)
+            let total = fiscal?.totalAmount ?? structured?.total ?? Self.extractReceiptTotal(from: ocrText)
             return ReceiptAnalysisResult(
                 rawText: ocrText,
                 qrPayload: fiscal != nil ? ocrText : nil,
                 fiscalQr: fiscal,
                 detectedTotalAmount: total,
+                structuredReceipt: structured,
                 isFallback: false
             )
         }
         #endif
 
-        return createFallbackResult(source: source)
+        return createFallbackResult(source: source, language: language)
     }
 
     // MARK: - Vision Pipelines
@@ -204,15 +223,17 @@ public final class ReceiptImageAnalyzer: Sendable {
         return nil
     }
 
-    private func createFallbackResult(source: ImageCaptureSource) -> ReceiptAnalysisResult {
+    private func createFallbackResult(source: ImageCaptureSource, language: AppLanguage = .ru) -> ReceiptAnalysisResult {
         switch source {
         case .camera:
             let cameraText = "ТОО «Magnum Cash&Carry»\nМолоко 3.2% 580.00\nХлеб нарезной 240.00\nШоколад Казахстан 750.00\nИТОГО: 1570.00"
+            let structured = AiReceiptStructurer.parseOcrText(cameraText, language: language)
             return ReceiptAnalysisResult(
                 rawText: cameraText,
                 qrPayload: nil,
                 fiscalQr: nil,
                 detectedTotalAmount: 1570.0,
+                structuredReceipt: structured,
                 isFallback: true
             )
         case .gallery:
@@ -223,6 +244,7 @@ public final class ReceiptImageAnalyzer: Sendable {
                 qrPayload: ofdUrl,
                 fiscalQr: fiscalQr,
                 detectedTotalAmount: fiscalQr?.totalAmount,
+                structuredReceipt: nil,
                 isFallback: true
             )
         }

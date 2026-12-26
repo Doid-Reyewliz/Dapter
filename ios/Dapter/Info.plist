@@ -39,8 +39,12 @@
 	<string>Scan receipts and Kazakhstan fiscal OFD QR codes locally on device</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock Dapter and protect your offline financial data with Face ID</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record voice commands for expense entry and AI financial assistant chat</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Pick receipt images and profile avatar photos</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Transcribe voice commands into text on device for AI assistant and expense entry</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

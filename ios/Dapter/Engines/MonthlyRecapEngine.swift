@@ -213,6 +213,144 @@ public enum MonthlyRecapEngine {
         )
     }
 
+    /// Computes full-year financial recap statistics ("Итоги года" / "Жыл қорытындысы" / "Year in Review")
+    /// for [year] across Jan 1..Dec 31.
+    public static func computeYearlyRecap(
+        year: Int,
+        transactions: [Transaction],
+        categories: [FinancialCategory],
+        accounts: [Account] = [],
+        displayCurrency: String = "KZT",
+        groupedChildrenMap: [UUID: [Transaction]]? = nil,
+        language: AppLanguage = .ru,
+        calendar: Calendar = .current,
+        now: Date = Date()
+    ) -> MonthlyRecapData {
+        _ = accounts
+        var startComps = DateComponents()
+        startComps.year = year
+        startComps.month = 1
+        startComps.day = 1
+        startComps.hour = 0
+        startComps.minute = 0
+        startComps.second = 0
+
+        let startDate = calendar.date(from: startComps) ?? now
+        let daysInYear = max(365, calendar.range(of: .day, in: .year, for: startDate)?.count ?? 365)
+
+        var endComps = DateComponents()
+        endComps.year = year
+        endComps.month = 12
+        endComps.day = 31
+        endComps.hour = 23
+        endComps.minute = 59
+        endComps.second = 59
+        let endDate = calendar.date(from: endComps)?.addingTimeInterval(0.999) ?? startDate
+
+        let currentYear = calendar.component(.year, from: now)
+        let elapsedDays: Int
+        if currentYear == year {
+            let dayOfYear = calendar.ordinality(of: .day, in: .year, for: now) ?? daysInYear
+            elapsedDays = min(max(dayOfYear, 1), daysInYear)
+        } else {
+            elapsedDays = daysInYear
+        }
+
+        let childrenMap = groupedChildrenMap ?? TransactionGroup.groupedChildrenMap(from: transactions)
+        let yearlyTxs = transactions.filter { tx in
+            tx.splitParentId == nil &&
+            !tx.isExcludedFromAnalytics &&
+            tx.date >= startDate &&
+            tx.date <= endDate &&
+            tx.type != .transfer
+        }
+
+        var totalIncome = 0.0
+        var totalExpenses = 0.0
+        var categoryExpenses: [UUID: Double] = [:]
+        var largestExpense: Transaction? = nil
+        var maxExpensePrimary = -1.0
+
+        for tx in yearlyTxs {
+            let children = childrenMap[tx.id] ?? []
+            let netAmt = children.isEmpty ? tx.amount : TransactionGroup.calculateNetAmount(parent: tx, children: children)
+            let effectiveAmount = CurrencyService.shared.convert(
+                amount: max(0.0, netAmt),
+                from: tx.currency,
+                to: displayCurrency
+            )
+            switch tx.type {
+            case .income:
+                totalIncome = MoneyMath.add(totalIncome, effectiveAmount)
+            case .expense:
+                if effectiveAmount > 0.0 {
+                    totalExpenses = MoneyMath.add(totalExpenses, effectiveAmount)
+                    categoryExpenses[tx.categoryId] = MoneyMath.add(categoryExpenses[tx.categoryId] ?? 0.0, effectiveAmount)
+                    if effectiveAmount > maxExpensePrimary {
+                        maxExpensePrimary = effectiveAmount
+                        largestExpense = tx
+                    }
+                }
+            case .transfer:
+                break
+            }
+        }
+
+        let netBalance = MoneyMath.subtract(totalIncome, totalExpenses)
+        let savingsRate: Double
+        if totalIncome > 0.0 {
+            let rawRate = (netBalance / totalIncome) * 100.0
+            savingsRate = min(max(rawRate, -100.0), 100.0)
+        } else {
+            savingsRate = 0.0
+        }
+
+        let loc = AppLocalization.strings(for: language)
+        let categoryMap = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+        let topCategories: [TopCategoryRecapItem] = categoryExpenses
+            .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key.uuidString < $1.key.uuidString }
+            .prefix(5)
+            .map { catId, amount in
+                let category = categoryMap[catId]
+                let rawName = category?.name ?? loc.localizeCategory("Прочее")
+                let localizedName = loc.localizeCategory(rawName)
+                let icon = category?.icon ?? "tag.fill"
+                let colorHex = category?.colorHex ?? "#94A3B8"
+                let pct = totalExpenses > 0.0 ? (amount / totalExpenses) * 100.0 : 0.0
+                return TopCategoryRecapItem(
+                    categoryId: catId,
+                    categoryName: localizedName,
+                    iconName: icon,
+                    colorHex: colorHex,
+                    amount: amount,
+                    percentageOfTotal: pct
+                )
+            }
+
+        let displayLabel: String
+        switch language {
+        case .kk: displayLabel = "\(year) жыл"
+        case .ru: displayLabel = "\(year) год"
+        case .en: displayLabel = "\(year)"
+        }
+
+        let dailyAvg = elapsedDays > 0 ? MoneyMath.divide(totalExpenses, Double(elapsedDays)) : 0.0
+
+        return MonthlyRecapData(
+            monthKey: String(year),
+            monthDisplayName: displayLabel,
+            totalIncome: totalIncome,
+            totalExpenses: totalExpenses,
+            netBalance: netBalance,
+            savingsRate: savingsRate,
+            topCategories: topCategories,
+            totalTransactionCount: yearlyTxs.count,
+            dailyAverageSpending: dailyAvg,
+            largestExpense: largestExpense,
+            primaryCurrency: displayCurrency
+        )
+    }
+
     public static func parseYearMonth(_ monthKey: String?, calendar: Calendar = .current) -> (year: Int, month: Int) {
         if let raw = monthKey?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
             let parts = raw.split(separator: "-")

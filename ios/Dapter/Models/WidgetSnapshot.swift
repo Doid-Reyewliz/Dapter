@@ -154,3 +154,141 @@ public enum SafeToSpendSnapshotStore {
         return nil
     }
 }
+
+// MARK: - Dapy Mascot Widget Snapshot
+public struct DapyMascotSnapshot: Codable, Hashable, Sendable {
+    public var mascotRaw: String
+    public var moodRaw: String
+    public var safeToSpendFormatted: String
+    public var headline: String
+    public var tip: String
+    public var languageCode: String
+    public var privacyModeEnabled: Bool
+    public var updatedAt: Date
+
+    public init(
+        mascotRaw: String = "dapy",
+        moodRaw: String = "happy",
+        safeToSpendFormatted: String = "12 500 ₸",
+        headline: String = "Dapy",
+        tip: String = "Всё под контролем!",
+        languageCode: String = "ru",
+        privacyModeEnabled: Bool = false,
+        updatedAt: Date = Date()
+    ) {
+        self.mascotRaw = mascotRaw
+        self.moodRaw = moodRaw
+        self.safeToSpendFormatted = safeToSpendFormatted
+        self.headline = headline
+        self.tip = tip
+        self.languageCode = languageCode
+        self.privacyModeEnabled = privacyModeEnabled
+        self.updatedAt = updatedAt
+    }
+
+    public static func placeholder(languageCode: String = "ru") -> DapyMascotSnapshot {
+        let lower = languageCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasPrefix("kk") || lower.hasPrefix("kz") {
+            return DapyMascotSnapshot(
+                mascotRaw: "dapy",
+                moodRaw: "happy",
+                safeToSpendFormatted: "12 500 ₸",
+                headline: "Сәлем!",
+                tip: "Бәрі бақылауда! Сұрақ болса сұра",
+                languageCode: "kk",
+                privacyModeEnabled: false
+            )
+        } else if lower.hasPrefix("en") {
+            return DapyMascotSnapshot(
+                mascotRaw: "dapy",
+                moodRaw: "happy",
+                safeToSpendFormatted: "12 500 ₸",
+                headline: "Hello!",
+                tip: "All on track! Tap to ask anything",
+                languageCode: "en",
+                privacyModeEnabled: false
+            )
+        }
+        return DapyMascotSnapshot(
+            mascotRaw: "dapy",
+            moodRaw: "happy",
+            safeToSpendFormatted: "12 500 ₸",
+            headline: "Привет!",
+            tip: "Всё под контролем! Нажми, чтобы спросить",
+            languageCode: "ru",
+            privacyModeEnabled: false
+        )
+    }
+
+    public static let placeholder = placeholder(languageCode: "ru")
+}
+
+public enum DapyMascotSnapshotStore {
+    public static let appGroupIdentifier = "group.app.dapter.finance"
+    public static let snapshotFileName = "dapter_mascot_snapshot.json"
+    private static let defaultsKey = "dapter_mascot_snapshot_v1"
+
+    public static func save(_ snapshot: DapyMascotSnapshot, fileURL customFileURL: URL? = nil) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(snapshot) else { return }
+
+        if let customFileURL {
+            try? FileManager.default.createDirectory(
+                at: customFileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? data.write(to: customFileURL, options: .atomic)
+            return
+        }
+
+        if let containerURL = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: appGroupIdentifier
+        ) {
+            let fileURL = containerURL.appendingPathComponent(snapshotFileName)
+            try? data.write(to: fileURL, options: .atomic)
+        }
+
+        if let suiteDefaults = UserDefaults(suiteName: appGroupIdentifier) {
+            suiteDefaults.set(data, forKey: defaultsKey)
+        } else {
+            UserDefaults.standard.set(data, forKey: defaultsKey)
+        }
+    }
+
+    public static func load(fileURL customFileURL: URL? = nil) -> DapyMascotSnapshot? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        if let customFileURL {
+            if let data = try? Data(contentsOf: customFileURL),
+               let decoded = try? decoder.decode(DapyMascotSnapshot.self, from: data) {
+                return decoded
+            }
+            return nil
+        }
+
+        if let containerURL = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: appGroupIdentifier
+        ) {
+            let fileURL = containerURL.appendingPathComponent(snapshotFileName)
+            if let data = try? Data(contentsOf: fileURL),
+               let decoded = try? decoder.decode(DapyMascotSnapshot.self, from: data) {
+                return decoded
+            }
+        }
+
+        if let suiteDefaults = UserDefaults(suiteName: appGroupIdentifier),
+           let data = suiteDefaults.data(forKey: defaultsKey),
+           let decoded = try? decoder.decode(DapyMascotSnapshot.self, from: data) {
+            return decoded
+        }
+
+        if let data = UserDefaults.standard.data(forKey: defaultsKey),
+           let decoded = try? decoder.decode(DapyMascotSnapshot.self, from: data) {
+            return decoded
+        }
+
+        return nil
+    }
+}

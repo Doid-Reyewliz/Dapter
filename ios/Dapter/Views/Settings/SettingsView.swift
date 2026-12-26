@@ -27,11 +27,17 @@ public struct SettingsView: View {
     @State private var isShowingEditProfile: Bool = false
     @State private var isShowingCurrencyModal: Bool = false
     @State private var isShowingBackupModal: Bool = false
+    @State private var isShowingModelCatalog: Bool = false
     @State private var pinModalMode: PinSetupMode? = nil
 
     @State private var hourlyRateText: String = ""
     @State private var workingHoursText: String = ""
     @State private var isPinConfigured: Bool = SecurityService.shared.isPinSet()
+
+    @State private var googleApiKeyText: String = ""
+    @State private var isTestingCloudConnection: Bool = false
+    @State private var cloudTestMessage: String? = nil
+    @State private var cloudTestIsError: Bool = false
 
     public init() {}
 
@@ -59,6 +65,14 @@ public struct SettingsView: View {
                     appearanceAndLanguageCard
                         .padding(.horizontal, 20)
 
+                    aiAssistantSettingsCard
+                        .padding(.horizontal, 20)
+
+                    StorageSettingsSection {
+                        isShowingModelCatalog = true
+                    }
+                    .padding(.horizontal, 20)
+
                     securityCard
                         .padding(.horizontal, 20)
 
@@ -82,6 +96,13 @@ public struct SettingsView: View {
             isPinConfigured = SecurityService.shared.isPinSet()
             hourlyRateText = store.userProfile.hourlyRate > 0 ? String(format: "%.0f", store.userProfile.hourlyRate) : ""
             workingHoursText = "\(store.userProfile.workingHoursPerWeek)"
+            googleApiKeyText = SecurityService.shared.readAiSecret(account: SecurityService.aiGoogleApiKeyAccount) ?? ""
+        }
+        .sheet(isPresented: $isShowingModelCatalog) {
+            LocalAiModelCatalogSheet()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.clear)
         }
         .sheet(isPresented: $isShowingEditProfile) {
             EditProfileSheet()
@@ -413,6 +434,229 @@ public struct SettingsView: View {
                         .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
                 }
                 .tint(LiquidGlassTheme.Colors.cyan)
+            }
+        }
+    }
+
+    // MARK: - 4b. AI Assistant & Mascots
+
+    private var aiAssistantSettingsCard: some View {
+        let activePersona = AiMascotPersona.fromKey(store.userProfile.aiMascotRaw)
+        let activeEngine = AiEngineMode.fromRaw(store.userProfile.aiEngineModeRaw)
+        let activeCloudModel = CloudGoogleAiModel.fromKey(store.userProfile.cloudAiModelRaw)
+        let activeThinkingLevel = AiThinkingLevel.fromRaw(store.userProfile.aiThinkingLevelRaw)
+
+        return LiquidGlassCard(
+            title: loc.aiAssistantSectionTitle,
+            subtitle: activePersona.tagline(for: appState.selectedLanguage),
+            icon: "sparkles",
+            iconColor: activePersona.accentColor
+        ) {
+            VStack(spacing: 14) {
+                // Mascot Picker (Dapy / Octo / Capy)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(loc.aiMascotSectionTitle)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+
+                    HStack(spacing: 8) {
+                        ForEach(AiMascotPersona.allCases) { persona in
+                            let selected = activePersona == persona
+                            Button {
+                                HapticFeedback.selection()
+                                var updated = store.userProfile
+                                updated.aiMascotRaw = persona.rawValue
+                                store.updateUserProfile(updated)
+                            } label: {
+                                VStack(spacing: 4) {
+                                    DapyAiMascotView(
+                                        persona: persona,
+                                        mood: selected ? .happy : .calm,
+                                        size: 38,
+                                        isAnimated: false,
+                                        showShadow: false
+                                    )
+                                    Text(persona.displayName(for: appState.selectedLanguage))
+                                        .font(.system(size: 11, weight: selected ? .bold : .medium, design: .rounded))
+                                        .foregroundStyle(selected ? LiquidGlassTheme.Colors.textPrimary : LiquidGlassTheme.Colors.textSecondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(selected ? persona.accentColor.opacity(0.18) : LiquidGlassTheme.Colors.glassFillSubtle)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(selected ? persona.accentColor.opacity(0.6) : Color.clear, lineWidth: 1.0)
+                                )
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                    }
+                }
+
+                // Engine Mode Picker
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(loc.aiEngineModeLabel)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+
+                    HStack(spacing: 6) {
+                        ForEach(AiEngineMode.allCases) { mode in
+                            let selected = activeEngine == mode
+                            Button {
+                                HapticFeedback.selection()
+                                var updated = store.userProfile
+                                updated.aiEngineModeRaw = mode.rawValue
+                                store.updateUserProfile(updated)
+                            } label: {
+                                Text(mode.localizedTitle(for: appState.selectedLanguage))
+                                    .font(.system(size: 11, weight: selected ? .bold : .medium, design: .rounded))
+                                    .foregroundStyle(selected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 4)
+                                    .background(selected ? AnyShapeStyle(LiquidGlassTheme.Gradients.brandPrimary) : AnyShapeStyle(LiquidGlassTheme.Colors.glassFillSubtle))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                    }
+                }
+
+                if activeEngine == .cloudHydrogen {
+                    // Google Hydrogen API Key (stored strictly in SecurityService Keychain)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(loc.aiApiKeyLabel)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+
+                        SecureField(loc.aiApiKeyPlaceholder, text: $googleApiKeyText)
+                            .padding(10)
+                            .background(LiquidGlassTheme.Colors.glassFillSubtle)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                            .onChange(of: googleApiKeyText) { _, newValue in
+                                SecurityService.shared.saveAiSecret(
+                                    newValue,
+                                    account: SecurityService.aiGoogleApiKeyAccount
+                                )
+                            }
+                    }
+
+                    // Cloud Model Selector (Hydrogen / Neon / Helium)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(loc.aiCloudModelLabel)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textSecondary)
+
+                        HStack(spacing: 6) {
+                            ForEach(CloudGoogleAiModel.allCases) { model in
+                                let selected = activeCloudModel == model
+                                Button {
+                                    HapticFeedback.selection()
+                                    var updated = store.userProfile
+                                    updated.cloudAiModelRaw = model.modelId
+                                    store.updateUserProfile(updated)
+                                } label: {
+                                    Text(model.displayName)
+                                        .font(.system(size: 12, weight: selected ? .bold : .medium, design: .rounded))
+                                        .foregroundStyle(selected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 7)
+                                        .background(selected ? AnyShapeStyle(LiquidGlassTheme.Gradients.brandPrimary) : AnyShapeStyle(LiquidGlassTheme.Colors.glassFillSubtle))
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+                        }
+                    }
+
+                    // Thinking Toggle + Level
+                    Toggle(isOn: Binding(
+                        get: { store.userProfile.aiEnableThinking },
+                        set: { newValue in
+                            var updated = store.userProfile
+                            updated.aiEnableThinking = newValue
+                            store.updateUserProfile(updated)
+                        }
+                    )) {
+                        Text(loc.aiDeepAnalysis)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(LiquidGlassTheme.Colors.textPrimary)
+                    }
+                    .tint(LiquidGlassTheme.Colors.indigo)
+
+                    if store.userProfile.aiEnableThinking {
+                        HStack(spacing: 6) {
+                            ForEach(AiThinkingLevel.allCases) { level in
+                                let selected = activeThinkingLevel == level
+                                Button {
+                                    HapticFeedback.selection()
+                                    var updated = store.userProfile
+                                    updated.aiThinkingLevelRaw = level.rawValue
+                                    store.updateUserProfile(updated)
+                                } label: {
+                                    Text(level.localizedTitle(for: appState.selectedLanguage))
+                                        .font(.system(size: 11, weight: selected ? .bold : .medium, design: .rounded))
+                                        .foregroundStyle(selected ? Color.white : LiquidGlassTheme.Colors.textSecondary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 6)
+                                        .background(selected ? LiquidGlassTheme.Colors.indigo : LiquidGlassTheme.Colors.glassFillSubtle)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+                        }
+                    }
+
+                    LiquidGlassButton(
+                        title: isTestingCloudConnection ? loc.aiTestingConnection : loc.aiTestConnection,
+                        icon: "bolt.horizontal.fill",
+                        isLoading: isTestingCloudConnection
+                    ) {
+                        testCloudConnection(modelId: activeCloudModel.modelId)
+                    }
+                    .disabled(googleApiKeyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if let cloudTestMessage {
+                        Text(cloudTestMessage)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(cloudTestIsError ? LiquidGlassTheme.Colors.crimson : LiquidGlassTheme.Colors.emerald)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
+                // Local Model Catalog & Local Server Sheet button
+                LiquidGlassButton(title: loc.aiModelCatalog, icon: "cpu", style: .secondary) {
+                    isShowingModelCatalog = true
+                }
+            }
+        }
+    }
+
+    private func testCloudConnection(modelId: String) {
+        isTestingCloudConnection = true
+        cloudTestMessage = nil
+        let key = googleApiKeyText
+        let lang = appState.selectedLanguage
+        let client = GoogleHydrogenClient()
+
+        Task {
+            let result = await client.testConnection(apiKey: key, language: lang, modelId: modelId)
+            await MainActor.run {
+                isTestingCloudConnection = false
+                switch result {
+                case .success(let msg):
+                    cloudTestIsError = false
+                    cloudTestMessage = msg
+                    HapticFeedback.success()
+                case .failure(let err):
+                    cloudTestIsError = true
+                    cloudTestMessage = err.localizedDescription
+                    HapticFeedback.error()
+                }
             }
         }
     }

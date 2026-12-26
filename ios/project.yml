@@ -11,8 +11,8 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-    MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "2.0.1"
+    CURRENT_PROJECT_VERSION: "2"
 
 targets:
   Dapter:
@@ -47,6 +47,8 @@ targets:
           - Info.plist
           - DapterWidget.entitlements
       - path: Dapter/Models/WidgetSnapshot.swift
+      - path: Dapter/Models/DapyMascotTypes.swift
+      - path: Dapter/Views/Components/DapyAiMascotView.swift
       - path: Dapter/Services/MoneyMath.swift
       - path: Dapter/Services/CurrencyService.swift
     info:

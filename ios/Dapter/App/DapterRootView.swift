@@ -171,6 +171,8 @@ public struct DapterRootView: View {
     @ViewBuilder
     private func routeDestinationView(for route: AppRoute) -> some View {
         switch route {
+        case .aiChat:
+            ChatView()
         case .settings:
             RouteSheetContainer { SettingsView() }
         case .debts:
@@ -251,6 +253,9 @@ public struct DapterRootView: View {
     private func processPendingIntentAction() {
         guard let action = appState.pendingIntentAction else { return }
         switch action {
+        case .openAiChat:
+            appState.pendingIntentAction = nil
+            appState.openRoute(.aiChat)
         case .quickAdd:
             // RapidTransactionSheet consumes pendingIntentAction for prefilling amount/title
             appState.isShowingRapidAddSheet = true
@@ -280,6 +285,8 @@ public struct DapterRootView: View {
         let target = host.isEmpty ? path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) : host
 
         switch target {
+        case "ai-chat", "chat", "ai":
+            appState.openRoute(.aiChat)
         case "quick-add", "add", "add-transaction":
             if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let items = comps.queryItems {
