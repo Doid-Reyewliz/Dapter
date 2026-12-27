@@ -15,4 +15,5 @@ data class ChatMessageEntity(
     val timestampMillis: Long,
     val isConfirmation: Boolean = false,
     val backendMode: String? = null,
+    val metadataJson: String? = null,
 )

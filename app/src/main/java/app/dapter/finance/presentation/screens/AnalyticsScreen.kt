@@ -52,6 +52,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,9 +72,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -303,19 +308,8 @@ fun AnalyticsScreen(
         }
     }
 
-    val subcategoryDistributionItems = remember(
-        selectedAccountId,
-        state.precomputedSubcategoryDistributionItems,
-        monthExpenseTxs,
-        state.categories,
-        state.subcategories,
-        state.exchangeRates,
-        state.groupedChildrenMap,
-        totalMonthSpent
-    ) {
-        if (selectedAccountId == null && state.precomputedSubcategoryDistributionItems != null) {
-            state.precomputedSubcategoryDistributionItems
-        } else if (totalMonthSpent <= 0.0) {
+    val computeSubcategoryDistribution: () -> List<SubcategoryDistributionItem> = {
+        if (totalMonthSpent <= 0.0) {
             emptyList()
         } else {
             val subcategoryMap = state.subcategories.associateBy { it.id }
@@ -365,6 +359,45 @@ fun AnalyticsScreen(
                     )
                 }
                 .sortedByDescending { it.amount }
+        }
+    }
+
+    // Offload heavy account-filtered CategoryClassifier passes to Dispatchers.Default while keeping
+    // precomputed / small datasets instant on first frame.
+    val initialSubcategoryItems = remember(
+        selectedAccountId,
+        state.precomputedSubcategoryDistributionItems,
+        monthExpenseTxs,
+        state.categories,
+        state.subcategories,
+        state.exchangeRates,
+        state.groupedChildrenMap,
+        totalMonthSpent
+    ) {
+        when {
+            selectedAccountId == null && state.precomputedSubcategoryDistributionItems != null ->
+                state.precomputedSubcategoryDistributionItems
+            monthExpenseTxs.size <= 30 -> computeSubcategoryDistribution()
+            else -> emptyList()
+        }
+    }
+
+    val subcategoryDistributionItems by produceState(
+        initialValue = initialSubcategoryItems,
+        selectedAccountId,
+        state.precomputedSubcategoryDistributionItems,
+        monthExpenseTxs,
+        state.categories,
+        state.subcategories,
+        state.exchangeRates,
+        state.groupedChildrenMap,
+        totalMonthSpent
+    ) {
+        value = when {
+            selectedAccountId == null && state.precomputedSubcategoryDistributionItems != null ->
+                state.precomputedSubcategoryDistributionItems
+            monthExpenseTxs.size <= 30 -> initialSubcategoryItems
+            else -> withContext(Dispatchers.Default) { computeSubcategoryDistribution() }
         }
     }
 
@@ -2107,17 +2140,21 @@ private fun HabitStatBox(
 // ============================================================================
 private data class SubcategoryAccordionItemUiModel(
     val id: String,
+    val subKey: String,
     val title: String,
     val amount: Double,
     val shareOfCategoryPct: Float,
     val shareOfTotalPct: Float,
     val transactionCount: Int,
-    val testTag: String
+    val isChecked: Boolean = true,
+    val testTag: String,
+    val checkboxTestTag: String
 )
 
 private data class DistributionRowUiModel(
     val id: String,
     val categoryId: Long? = null,
+    val subKey: String? = null,
     val title: String,
     val subtitle: String? = null,
     val iconName: String = "category",
@@ -2125,10 +2162,13 @@ private data class DistributionRowUiModel(
     val amount: Double,
     val percentage: Float,
     val isSelected: Boolean,
+    val isChecked: Boolean = true,
     val isExpanded: Boolean = false,
     val subcategories: List<SubcategoryAccordionItemUiModel> = emptyList(),
     val onClick: () -> Unit,
-    val testTag: String
+    val onToggleChecked: (() -> Unit)? = null,
+    val testTag: String,
+    val checkboxTestTag: String? = null
 )
 
 @Composable
@@ -2151,7 +2191,41 @@ private fun EnhancedDistributionCard(
         mutableStateOf(DistributionMode.CATEGORIES)
     }
     var selectedSubcategoryKey by remember { mutableStateOf<String?>(null) }
+    // Stores keys ("sub_<catId>_<subId|-1>") of subcategories UNCHECKED by the user.
+    // Empty means all subcategories are checked (100% compatible default).
+    var uncheckedSubcategoryKeys by remember { mutableStateOf(setOf<String>()) }
     val expandedCategoryIds = remember { mutableStateMapOf<Long, Boolean>() }
+
+    val allSubcategoryKeys = remember(subcategoryItems) {
+        subcategoryItems.map { "sub_${it.categoryId}_${it.subcategoryId ?: -1}" }.toSet()
+    }
+    val effectiveUncheckedKeys = remember(uncheckedSubcategoryKeys, allSubcategoryKeys) {
+        uncheckedSubcategoryKeys.intersect(allSubcategoryKeys)
+    }
+    val hasSubcategoryFilter = effectiveUncheckedKeys.isNotEmpty()
+    val checkedSubcategoryItems = remember(subcategoryItems, effectiveUncheckedKeys) {
+        subcategoryItems.filter { "sub_${it.categoryId}_${it.subcategoryId ?: -1}" !in effectiveUncheckedKeys }
+    }
+    val checkedSubcategoryTotal = remember(checkedSubcategoryItems) {
+        checkedSubcategoryItems.sumOf { it.amount }
+    }
+    val checkedSubcategoryTxCount = remember(checkedSubcategoryItems) {
+        checkedSubcategoryItems.sumOf { it.transactionCount }
+    }
+    val checkedShareOfMonthPct = remember(checkedSubcategoryTotal, totalExpense) {
+        if (totalExpense > 0.0) ((checkedSubcategoryTotal / totalExpense) * 100.0).toFloat() else 0f
+    }
+    val checkedAverageTicket = remember(checkedSubcategoryTotal, checkedSubcategoryTxCount) {
+        if (checkedSubcategoryTxCount > 0) checkedSubcategoryTotal / checkedSubcategoryTxCount else 0.0
+    }
+    val toggleSubcategoryChecked: (String) -> Unit = { key ->
+        tactile.onToggle()
+        uncheckedSubcategoryKeys = if (key in uncheckedSubcategoryKeys) {
+            uncheckedSubcategoryKeys - key
+        } else {
+            uncheckedSubcategoryKeys + key
+        }
+    }
 
     LaunchedEffect(selectedCategoryId) {
         if (selectedCategoryId != null) {
@@ -2175,55 +2249,85 @@ private fun EnhancedDistributionCard(
         subsByCategoryMap,
         distributionMode,
         selectedSubcategoryKey,
+        effectiveUncheckedKeys,
+        checkedSubcategoryTotal,
+        hasSubcategoryFilter,
         strings
     ) {
         derivedStateOf {
             if (distributionMode == DistributionMode.SUBCATEGORIES) {
-                subcategoryItems.take(12).map { sub ->
+                val baseTotal = if (hasSubcategoryFilter) checkedSubcategoryTotal else totalExpense
+                subcategoryItems.take(16).map { sub ->
                     val itemColor = CategoryVisualRegistry.getColor(sub.colorHex)
                     val itemKey = "sub_${sub.categoryId}_${sub.subcategoryId ?: -1}"
+                    val isChecked = itemKey !in effectiveUncheckedKeys
                     val isSelected = selectedSubcategoryKey == itemKey
                     val rawName = if (sub.subcategoryId == null) strings.noSubcategoryWord else sub.subcategoryName
                     val localizedSubName = strings.localizeSubcategory(rawName)
+                    val dynamicPct = if (isChecked && baseTotal > 0.0) {
+                        ((sub.amount / baseTotal) * 100.0).toFloat()
+                    } else if (!isChecked) {
+                        0f
+                    } else {
+                        sub.percentage
+                    }
                     DistributionRowUiModel(
                         id = itemKey,
                         categoryId = sub.categoryId,
+                        subKey = itemKey,
                         title = localizedSubName,
                         subtitle = strings.localizeCategory(sub.categoryName),
                         iconName = sub.iconName,
                         color = itemColor,
                         amount = sub.amount,
-                        percentage = sub.percentage,
+                        percentage = dynamicPct,
                         isSelected = isSelected,
+                        isChecked = isChecked,
                         isExpanded = false,
                         subcategories = emptyList(),
                         onClick = {
                             tactile.onToggle()
                             selectedSubcategoryKey = if (isSelected) null else itemKey
                         },
-                        testTag = "distribution_item_sub_${sub.subcategoryId ?: -1}"
+                        onToggleChecked = { toggleSubcategoryChecked(itemKey) },
+                        testTag = "distribution_item_sub_${sub.subcategoryId ?: -1}",
+                        checkboxTestTag = "subcategory_checkbox_${sub.categoryId}_${sub.subcategoryId ?: -1}"
                     )
                 }
             } else {
+                val baseTotal = if (hasSubcategoryFilter) checkedSubcategoryTotal else totalExpense
                 items.take(10).map { item ->
                     val itemColor = CategoryVisualRegistry.getColor(item.colorHex)
-                    val catTotal = item.amount
-                    val catSubs = subsByCategoryMap[item.categoryId]
-                        .orEmpty()
-                        .sortedByDescending { it.amount }
-                        .map { sub ->
-                            val shareOfCat = if (catTotal > 0.0) ((sub.amount / catTotal) * 100.0).toFloat() else 0f
-                            val rawName = if (sub.subcategoryId == null) strings.noSubcategoryWord else sub.subcategoryName
-                            SubcategoryAccordionItemUiModel(
-                                id = "cat_${item.categoryId}_sub_${sub.subcategoryId ?: -1}",
-                                title = strings.localizeSubcategory(rawName),
-                                amount = sub.amount,
-                                shareOfCategoryPct = shareOfCat,
-                                shareOfTotalPct = sub.percentage,
-                                transactionCount = sub.transactionCount,
-                                testTag = "distribution_dropdown_sub_${item.categoryId}_${sub.subcategoryId ?: -1}"
-                            )
-                        }
+                    val rawCatSubs = subsByCategoryMap[item.categoryId].orEmpty().sortedByDescending { it.amount }
+                    val effectiveCatAmount = if (hasSubcategoryFilter && rawCatSubs.isNotEmpty()) {
+                        rawCatSubs
+                            .filter { "sub_${it.categoryId}_${it.subcategoryId ?: -1}" !in effectiveUncheckedKeys }
+                            .sumOf { it.amount }
+                    } else {
+                        item.amount
+                    }
+                    val effectiveCatPct = if (baseTotal > 0.0) {
+                        ((effectiveCatAmount / baseTotal) * 100.0).toFloat()
+                    } else 0f
+                    val catSubs = rawCatSubs.map { sub ->
+                        val subKey = "sub_${item.categoryId}_${sub.subcategoryId ?: -1}"
+                        val isSubChecked = subKey !in effectiveUncheckedKeys
+                        val denom = if (effectiveCatAmount > 0.0) effectiveCatAmount else item.amount
+                        val shareOfCat = if (isSubChecked && denom > 0.0) ((sub.amount / denom) * 100.0).toFloat() else 0f
+                        val rawName = if (sub.subcategoryId == null) strings.noSubcategoryWord else sub.subcategoryName
+                        SubcategoryAccordionItemUiModel(
+                            id = "cat_${item.categoryId}_sub_${sub.subcategoryId ?: -1}",
+                            subKey = subKey,
+                            title = strings.localizeSubcategory(rawName),
+                            amount = sub.amount,
+                            shareOfCategoryPct = shareOfCat,
+                            shareOfTotalPct = sub.percentage,
+                            transactionCount = sub.transactionCount,
+                            isChecked = isSubChecked,
+                            testTag = "distribution_dropdown_sub_${item.categoryId}_${sub.subcategoryId ?: -1}",
+                            checkboxTestTag = "accordion_subcategory_checkbox_${item.categoryId}_${sub.subcategoryId ?: -1}"
+                        )
+                    }
                     val isCatExpanded = expandedCategoryIds[item.categoryId] == true
                     DistributionRowUiModel(
                         id = "cat_${item.categoryId}",
@@ -2232,9 +2336,10 @@ private fun EnhancedDistributionCard(
                         subtitle = null,
                         iconName = item.iconName,
                         color = itemColor,
-                        amount = item.amount,
-                        percentage = item.percentage,
+                        amount = effectiveCatAmount,
+                        percentage = effectiveCatPct,
                         isSelected = isCatExpanded,
+                        isChecked = effectiveCatAmount > 0.0 || !hasSubcategoryFilter,
                         isExpanded = isCatExpanded,
                         subcategories = catSubs,
                         onClick = {
@@ -2263,11 +2368,27 @@ private fun EnhancedDistributionCard(
             centerTopLabel = selectedSubRow.title.uppercase()
             centerAmountText = "${numberFmt.format(selectedSubRow.amount.roundToInt())} ₸"
             centerSubtext = "${selectedSubRow.percentage.roundToInt()}% • ${selectedSubRow.subtitle.orEmpty()}"
+        } else if (hasSubcategoryFilter) {
+            centerTopLabel = when (strings.language) {
+                AppLanguage.KAZAKH -> "ТАҢДАЛҒАН"
+                AppLanguage.RUSSIAN -> "ВЫБРАНО"
+                AppLanguage.ENGLISH -> "SELECTED"
+            }
+            centerAmountText = "${numberFmt.format(checkedSubcategoryTotal.roundToInt())} ₸"
+            centerSubtext = "${checkedShareOfMonthPct.roundToInt()}% • ${checkedSubcategoryItems.size}/${subcategoryItems.size}"
         } else {
             centerTopLabel = "TOTAL SPENT"
             centerAmountText = "${numberFmt.format(totalExpense.roundToInt())} ₸"
             centerSubtext = monthShortName
         }
+    } else if (hasSubcategoryFilter) {
+        centerTopLabel = when (strings.language) {
+            AppLanguage.KAZAKH -> "ТАҢДАЛҒАН"
+            AppLanguage.RUSSIAN -> "ВЫБРАНО"
+            AppLanguage.ENGLISH -> "SELECTED"
+        }
+        centerAmountText = "${numberFmt.format(checkedSubcategoryTotal.roundToInt())} ₸"
+        centerSubtext = "${checkedShareOfMonthPct.roundToInt()}% • ${checkedSubcategoryItems.size}/${subcategoryItems.size}"
     } else {
         centerTopLabel = "TOTAL SPENT"
         centerAmountText = "${numberFmt.format(totalExpense.roundToInt())} ₸"
@@ -2400,8 +2521,9 @@ private fun EnhancedDistributionCard(
                             val diameter = size.minDimension - strokeWidth
                             val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
                             val arcSize = Size(diameter, diameter)
+                            val activeSlices = rowUiModels.filter { it.isChecked && it.percentage > 0f }
 
-                            if (rowUiModels.isEmpty()) {
+                            if (activeSlices.isEmpty()) {
                                 drawArc(
                                     color = emptyRingColor,
                                     startAngle = 0f,
@@ -2413,7 +2535,7 @@ private fun EnhancedDistributionCard(
                                 )
                             } else {
                                 var startAngle = -90f
-                                rowUiModels.forEach { item ->
+                                activeSlices.forEach { item ->
                                     val isSelected = distributionMode == DistributionMode.SUBCATEGORIES && item.isSelected
                                     val sweepAngle = (item.percentage / 100f) * 360f
                                     val alpha = if (anySelected && !isSelected) 0.35f else 1f
@@ -2466,7 +2588,131 @@ private fun EnhancedDistributionCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Interactive Subcategory Checkbox Summary Banner (visible in Subcategories mode or when filtered)
+                    if (subcategoryItems.isNotEmpty() && (distributionMode == DistributionMode.SUBCATEGORIES || hasSubcategoryFilter)) {
+                        Surface(
+                            shape = CardShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("subcategory_checkbox_stats_banner")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        val headerText = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Таңдалған ішкі санаттар (${checkedSubcategoryItems.size}/${subcategoryItems.size})"
+                                            AppLanguage.RUSSIAN -> "Выбрано подкатегорий (${checkedSubcategoryItems.size}/${subcategoryItems.size})"
+                                            AppLanguage.ENGLISH -> "Selected subcategories (${checkedSubcategoryItems.size}/${subcategoryItems.size})"
+                                        }
+                                        Text(
+                                            text = headerText,
+                                            style = MaterialTheme.typography.labelSmallEmphasized,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${numberFmt.format(checkedSubcategoryTotal.roundToInt())} ₸",
+                                            style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.testTag("subcategory_checkbox_total_amount")
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (hasSubcategoryFilter) {
+                                            Surface(
+                                                onClick = {
+                                                    tactile.onToggle()
+                                                    uncheckedSubcategoryKeys = emptySet()
+                                                },
+                                                shape = PillShape,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier
+                                                    .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
+                                                    .testTag("subcategory_select_all_btn")
+                                            ) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = when (strings.language) {
+                                                            AppLanguage.KAZAKH -> "Барлығы"
+                                                            AppLanguage.RUSSIAN -> "Все"
+                                                            AppLanguage.ENGLISH -> "All"
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (checkedSubcategoryItems.isNotEmpty()) {
+                                            Surface(
+                                                onClick = {
+                                                    tactile.onToggle()
+                                                    uncheckedSubcategoryKeys = allSubcategoryKeys
+                                                },
+                                                shape = PillShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier
+                                                    .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
+                                                    .testTag("subcategory_clear_all_btn")
+                                            ) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = when (strings.language) {
+                                                            AppLanguage.KAZAKH -> "Тазарту"
+                                                            AppLanguage.RUSSIAN -> "Сбросить"
+                                                            AppLanguage.ENGLISH -> "Clear"
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                val detailsLine = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "${checkedShareOfMonthPct.roundToInt()}% шығыннан • $checkedSubcategoryTxCount опер. • орташа ${numberFmt.format(checkedAverageTicket.roundToInt())} ₸"
+                                    AppLanguage.RUSSIAN -> "${checkedShareOfMonthPct.roundToInt()}% от трат • $checkedSubcategoryTxCount опер. • ср. чек ${numberFmt.format(checkedAverageTicket.roundToInt())} ₸"
+                                    AppLanguage.ENGLISH -> "${checkedShareOfMonthPct.roundToInt()}% of spend • $checkedSubcategoryTxCount txs • avg ${numberFmt.format(checkedAverageTicket.roundToInt())} ₸"
+                                }
+                                Text(
+                                    text = detailsLine,
+                                    style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("subcategory_checkbox_stats_details")
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                    } else {
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
 
                     // Breakdown Rows (with inline Subcategory Dropdown Accordion in CATEGORIES mode)
                     val rowContentAnimSpec = ExpressiveMotionTokens.defaultSpatial<androidx.compose.ui.unit.IntSize>()
@@ -2495,9 +2741,24 @@ private fun EnhancedDistributionCard(
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier.weight(1f)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .graphicsLayer { alpha = if (item.isChecked) 1f else 0.45f }
                                         ) {
+                                            if (distributionMode == DistributionMode.SUBCATEGORIES && item.onToggleChecked != null) {
+                                                Checkbox(
+                                                    checked = item.isChecked,
+                                                    onCheckedChange = { item.onToggleChecked.invoke() },
+                                                    colors = CheckboxDefaults.colors(
+                                                        checkedColor = item.color,
+                                                        checkmarkColor = MaterialTheme.colorScheme.onPrimary
+                                                    ),
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .testTag(item.checkboxTestTag ?: "subcategory_checkbox_${item.id}")
+                                                )
+                                            }
                                             Box(
                                                 modifier = Modifier
                                                     .size(32.dp)
@@ -2615,6 +2876,8 @@ private fun EnhancedDistributionCard(
                                                     Column(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
+                                                            .graphicsLayer { alpha = if (sub.isChecked) 1f else 0.45f }
+                                                            .clickable { toggleSubcategoryChecked(sub.subKey) }
                                                             .testTag(sub.testTag)
                                                     ) {
                                                         Row(
@@ -2627,11 +2890,16 @@ private fun EnhancedDistributionCard(
                                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                                 modifier = Modifier.weight(1f)
                                                             ) {
-                                                                Box(
+                                                                Checkbox(
+                                                                    checked = sub.isChecked,
+                                                                    onCheckedChange = { toggleSubcategoryChecked(sub.subKey) },
+                                                                    colors = CheckboxDefaults.colors(
+                                                                        checkedColor = item.color,
+                                                                        checkmarkColor = MaterialTheme.colorScheme.onPrimary
+                                                                    ),
                                                                     modifier = Modifier
-                                                                        .size(6.dp)
-                                                                        .clip(CircleShape)
-                                                                        .background(item.color)
+                                                                        .size(24.dp)
+                                                                        .testTag(sub.checkboxTestTag)
                                                                 )
                                                                 Text(
                                                                     text = sub.title,

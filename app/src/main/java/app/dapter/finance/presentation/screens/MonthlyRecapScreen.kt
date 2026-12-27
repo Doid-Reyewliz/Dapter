@@ -162,9 +162,9 @@ fun MonthlyRecapScreen(
 
     val globalPrivacyMode = LocalPrivacyModeEnabled.current
     var isPrivateMode by rememberSaveable(globalPrivacyMode) { mutableStateOf(globalPrivacyMode) }
-    val insightEngine = remember(context) {
-        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<AiFinancialInsightEngine>()
-            ?: AiFinancialInsightEngine(context)
+    val injectedInsightEngine = app.dapter.finance.presentation.di.LocalAppScreenDependencies.current.insightEngine
+    val insightEngine = remember(context, injectedInsightEngine) {
+        injectedInsightEngine ?: AiFinancialInsightEngine(context)
     }
     var aiInsight by remember(recapData.monthKey, strings.language) { mutableStateOf<CachedAiInsight?>(null) }
     LaunchedEffect(recapData.monthKey, recapData.totalTransactionCount, strings.language, state.userProfile.aiMascot) {

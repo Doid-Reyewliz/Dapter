@@ -10,18 +10,28 @@ import app.dapter.finance.core.ai.runtime.GoogleHydrogenClient
 import app.dapter.finance.core.ai.runtime.LiteRtLmBackendDelegate
 import app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl
 import app.dapter.finance.core.ai.runtime.LocalAiModelManager
+import app.dapter.finance.core.domain.deduplication.TransactionDeduplicator
 import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.data.local.UserProfileManager
+import app.dapter.finance.data.notification.NotificationHelper
 import app.dapter.finance.data.repository.FinanceRepository
 import app.dapter.finance.domain.parser.DefaultReceiptImageAnalyzer
 import app.dapter.finance.domain.parser.ReceiptImageAnalyzer
+import app.dapter.finance.domain.usecase.BankNotificationIngestionUseCase
+import app.dapter.finance.domain.usecase.BudgetAndAnomalyAlertEvaluator
+import app.dapter.finance.domain.usecase.SharedPrefsBudgetAlertDedupStore
+import app.dapter.finance.domain.usecase.StatementImportCoordinator
+import app.dapter.finance.domain.usecase.TransactionRecategorizationCoordinator
 import app.dapter.finance.presentation.chat.ChatViewModel
 import app.dapter.finance.presentation.viewmodel.MainUiStateHolder
 import app.dapter.finance.presentation.viewmodel.MainViewModel
+import app.dapter.finance.presentation.widget.DapyMascotGlanceWidget
+import app.dapter.finance.presentation.widget.SafeToSpendGlanceWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.viewmodel.dsl.viewModel
 import org.koin.dsl.module
@@ -46,8 +56,14 @@ val appModule = module {
     single { get<FinDatabase>().debtDao() }
     single { get<FinDatabase>().customParserRuleDao() }
     single { get<FinDatabase>().chatMessageDao() }
+    single { get<FinDatabase>().installmentDao() }
+
+    single { CurrencyRateService.getInstance(androidContext()) }
+
+    single { TransactionDeduplicator.fromSharedPreferences(androidContext()) }
 
     single {
+        val rateService = get<CurrencyRateService>()
         FinanceRepository(
             accountDao = get(),
             transactionDao = get(),
@@ -62,7 +78,9 @@ val appModule = module {
             debtDao = get(),
             customParserRuleDao = get(),
             database = get(),
-            chatMessageDao = get()
+            chatMessageDao = get(),
+            currencyConverter = { amount, from, to -> rateService.convert(amount, from, to) },
+            installmentDao = get()
         )
     }
 
@@ -74,7 +92,54 @@ val appModule = module {
         )
     }
 
-    single { CurrencyRateService.getInstance(androidContext()) }
+    single {
+        BudgetAndAnomalyAlertEvaluator(
+            dedupStore = SharedPrefsBudgetAlertDedupStore(androidContext())
+        )
+    }
+
+    single {
+        val appCtx = androidContext()
+        val scope = get<CoroutineScope>()
+        val rateService = get<CurrencyRateService>()
+        BankNotificationIngestionUseCase(
+            repository = get(),
+            userProfileManager = get(),
+            deduplicator = get(),
+            onTransactionCaptured = { tx, notification, calibratedBalance, candidateCategories, p2pContact ->
+                NotificationHelper.showTransactionCapturedNotification(
+                    context = appCtx,
+                    tx = tx,
+                    bankBrand = notification.bankBrand,
+                    calibratedBalance = calibratedBalance,
+                    candidateCategories = candidateCategories,
+                    p2pContactName = p2pContact
+                )
+            },
+            onCashWithdrawalCaptured = { amount, currency, bankBrand, cashBalance ->
+                NotificationHelper.showCashWithdrawalCapturedNotification(
+                    context = appCtx,
+                    amount = amount,
+                    currency = currency,
+                    bankBrand = bankBrand,
+                    cashBalance = cashBalance
+                )
+            },
+            onDataMutated = {
+                scope.launch(Dispatchers.IO) {
+                    runCatching { SafeToSpendGlanceWidget.updateAllWidgets(appCtx) }
+                    runCatching { DapyMascotGlanceWidget.updateAllWidgets(appCtx) }
+                }
+            },
+            budgetAlertEvaluator = get(),
+            exchangeRatesProvider = { rateService.rates.value },
+            onSmartAlertsTriggered = { alerts ->
+                alerts.forEach { alert ->
+                    NotificationHelper.showSmartFinanceAlertNotification(appCtx, alert)
+                }
+            }
+        )
+    }
 
     single { AiContextRepository() }
 
@@ -87,7 +152,12 @@ val appModule = module {
         )
     }
 
-    single { GoogleHydrogenClient() }
+    single {
+        val profileManager = get<UserProfileManager>()
+        GoogleHydrogenClient(
+            isAirGappedProvider = { profileManager.profileFlow.value.airGappedMode }
+        )
+    }
 
     single {
         val context = androidContext()
@@ -136,15 +206,35 @@ val appModule = module {
         )
     }
 
+    single { StatementImportCoordinator(repository = get()) }
+
+    single {
+        TransactionRecategorizationCoordinator(
+            repository = get(),
+            aiCategorizer = get()
+        )
+    }
+
     viewModel {
         val stateHolder = get<MainUiStateHolder>()
+        val appCtx = androidContext()
+        val scope = get<CoroutineScope>()
         MainViewModel(
             repository = get(),
             userProfileManager = get(),
             currencyRateService = get(),
             database = get(),
             stateHolder = stateHolder,
-            aiCategorizer = get()
+            aiCategorizer = get(),
+            deduplicator = get(),
+            onWidgetsRefresh = {
+                scope.launch(Dispatchers.IO) {
+                    runCatching { SafeToSpendGlanceWidget.updateAllWidgets(appCtx) }
+                    runCatching { DapyMascotGlanceWidget.updateAllWidgets(appCtx) }
+                }
+            },
+            statementImportCoordinator = get(),
+            recategorizationCoordinator = get()
         )
     }
 

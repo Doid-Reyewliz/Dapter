@@ -29,6 +29,7 @@ import app.dapter.finance.core.ai.runtime.LocalAiModelFamily
 import app.dapter.finance.core.ai.runtime.LocalAiModelManager
 import app.dapter.finance.core.ai.runtime.LocalAiModelProfile
 import app.dapter.finance.core.ai.runtime.LocalModelState
+import app.dapter.finance.core.ai.tools.DapterFinanceToolExecutor
 import app.dapter.finance.core.ai.tools.DapterFinanceToolSet
 import app.dapter.finance.core.ai.tools.TurnToolLedger
 import app.dapter.finance.data.local.dao.ChatMessageDao
@@ -350,6 +351,7 @@ class ChatViewModel(
                     val saved = chatMessageDao.getRecentMessages(limit = 80)
                     if (saved.isNotEmpty() && _messages.value.isEmpty()) {
                         val restored = saved.map { entity ->
+                            val decoded = ChatCardMetadataCodec.decode(entity.metadataJson)
                             ChatMessage(
                                 id = entity.id,
                                 author = runCatching { ChatAuthor.valueOf(entity.author) }.getOrDefault(ChatAuthor.ASSISTANT),
@@ -357,6 +359,12 @@ class ChatViewModel(
                                 timestampMillis = entity.timestampMillis,
                                 isConfirmation = entity.isConfirmation,
                                 backendMode = entity.backendMode?.let { m -> runCatching { BackendMode.valueOf(m) }.getOrNull() },
+                                queryResult = decoded.queryResult,
+                                affordabilityReport = decoded.affordabilityReport,
+                                savingsPlanReport = decoded.savingsPlanReport,
+                                hasLiveAiCommentary = decoded.hasLiveAiCommentary,
+                                groundedSources = decoded.groundedSources,
+                                hasGroundingWarning = decoded.hasGroundingWarning,
                             )
                         }
                         _messages.value = restored
@@ -562,6 +570,61 @@ class ChatViewModel(
                     usedVision = resolved.usedVision
                     if (resolved.items.isNotEmpty()) {
                         itemsSummary = resolved.items.take(4).joinToString(", ") { it.name }
+                    }
+                }
+            }
+
+            // Cloud Vision fallback (Gemini inlineData JPEG) when Cloud AI mode is active, not Air-Gapped, & local OCR/QR couldn't read a total
+            val useCloudVision = totalAmount <= 0.0 &&
+                !state.userProfile.airGappedMode &&
+                state.userProfile.aiEngineMode.equals("CLOUD_HYDROGEN", ignoreCase = true) &&
+                state.userProfile.googleHydrogenApiKey.trim().isNotEmpty()
+            if (useCloudVision) {
+                val jpegBytes = runCatching {
+                    val baos = java.io.ByteArrayOutputStream()
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+                    baos.toByteArray()
+                }.getOrNull()
+                if (jpegBytes != null && jpegBytes.isNotEmpty()) {
+                    val selectedCloudModel = CloudGoogleAiModel.fromKey(state.userProfile.cloudAiModel)
+                    val cloudJson = cloudHydrogenClient.analyzeReceiptImage(
+                        apiKey = state.userProfile.googleHydrogenApiKey.trim(),
+                        imageBytes = jpegBytes,
+                        imageMimeType = "image/jpeg",
+                        language = strings.language,
+                        modelId = selectedCloudModel.modelId,
+                    )
+                    if (!cloudJson.isNullOrBlank()) {
+                        runCatching {
+                            val cleanJson = cloudJson.trim()
+                                .removePrefix("```json")
+                                .removePrefix("```")
+                                .removeSuffix("```")
+                                .trim()
+                            val obj = org.json.JSONObject(cleanJson)
+                            val parsedAmt = obj.optDouble("totalAmount", 0.0)
+                            if (parsedAmt > 0.0) {
+                                totalAmount = parsedAmt
+                                merchant = obj.optString("merchant", merchant).ifBlank { merchant }
+                                currency = obj.optString("currency", currency).ifBlank { "KZT" }
+                                txType = if (obj.optString("transactionType").equals("INCOME", ignoreCase = true)) {
+                                    TransactionType.INCOME
+                                } else {
+                                    TransactionType.EXPENSE
+                                }
+                                bankHint = obj.optString("bankHint", "").takeIf { it.isNotBlank() && it != "null" } ?: bankHint
+                                usedVision = true
+                                val itemsArr = obj.optJSONArray("items")
+                                if (itemsArr != null && itemsArr.length() > 0) {
+                                    val names = mutableListOf<String>()
+                                    for (i in 0 until minOf(itemsArr.length(), 4)) {
+                                        val name = itemsArr.optJSONObject(i)?.optString("name").orEmpty().trim()
+                                        if (name.isNotEmpty()) names.add(name)
+                                    }
+                                    if (names.isNotEmpty()) itemsSummary = names.joinToString(", ")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -955,20 +1018,32 @@ class ChatViewModel(
 
                 val turnToolLedger = TurnToolLedger()
                 val installedProfile = (localModelState.value as? LocalModelState.Installed)?.profile
+                val financeToolExecutor = DapterFinanceToolExecutor(
+                    state = state,
+                    allTransactions = fullHistoryForSavings,
+                    ledger = turnToolLedger,
+                    nowMillis = clock(),
+                )
                 val useNativeTools = !useCloudHydrogen && installedProfile?.family == LocalAiModelFamily.GEMMA4
                 val nativeTools = if (useNativeTools) {
-                    val toolSet = DapterFinanceToolSet(
-                        state = state,
-                        allTransactions = fullHistoryForSavings,
-                        ledger = turnToolLedger,
-                        nowMillis = clock(),
-                    )
-                    listOf(tool(toolSet))
+                    listOf(tool(DapterFinanceToolSet(financeToolExecutor)))
                 } else {
                     emptyList()
                 }
 
                 val responseStream = if (useCloudHydrogen) {
+                    if (state.userProfile.airGappedMode) {
+                        val airGappedMsg = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Автономды режим (Air-Gapped) қосулы: бұлттық ЖИ бұғатталған. Жергілікті модельді пайдаланыңыз немесе Баптауларда өшіріңіз."
+                            AppLanguage.RUSSIAN -> "Включён автономный режим (Air-Gapped): облачный ИИ заблокирован. Переключитесь на локальную модель или отключите Air-Gapped в Настройках."
+                            AppLanguage.ENGLISH -> "Air-Gapped Mode is ON: cloud AI is blocked. Use the local model or disable Air-Gapped Mode in Settings."
+                        }
+                        appendMessage(
+                            author = ChatAuthor.SYSTEM,
+                            text = airGappedMsg,
+                        )
+                        return@withLock
+                    }
                     if (hydrogenApiKey.isEmpty()) {
                         val keyRequiredMsg = when (strings.language) {
                             AppLanguage.KAZAKH -> "${selectedCloudModel.fullDisplayName} онлайн режимі таңдалған. Жалғастыру үшін Баптаулар → ЖИ-көмекші бөлімінде API кілтін енгізіңіз немесе жергілікті режимге ауысыңыз."
@@ -981,11 +1056,12 @@ class ChatViewModel(
                         )
                         return@withLock
                     }
-                    cloudHydrogenClient.generateResponseStream(
+                    cloudHydrogenClient.generateResponseStreamWithTools(
                         apiKey = hydrogenApiKey,
                         systemPrompt = localSystemPrompt,
                         history = localHistory,
                         userMessage = sanitizedUserText,
+                        toolExecutor = financeToolExecutor,
                         language = strings.language,
                         modelId = selectedCloudModel.modelId,
                     )
@@ -2193,16 +2269,17 @@ class ChatViewModel(
             }
         }
         if (!isStreaming && text.isNotBlank()) {
-            persistMessageAsync(
-                ChatMessage(
-                    id = targetId,
-                    author = ChatAuthor.ASSISTANT,
-                    text = text,
-                    timestampMillis = now,
-                    isStreaming = false,
-                    backendMode = backendMode,
-                )
+            val latestMessage = _messages.value.firstOrNull { it.id == targetId } ?: ChatMessage(
+                id = targetId,
+                author = ChatAuthor.ASSISTANT,
+                text = text,
+                timestampMillis = now,
+                isStreaming = false,
+                backendMode = backendMode,
+                groundedSources = groundedSources,
+                hasGroundingWarning = hasGroundingWarning,
             )
+            persistMessageAsync(latestMessage)
         }
         return targetId
     }
@@ -2222,7 +2299,7 @@ class ChatViewModel(
         useCloudHydrogen: Boolean,
         hydrogenApiKey: String,
     ): Boolean = if (useCloudHydrogen) {
-        hydrogenApiKey.isNotEmpty()
+        !uiStateProvider().userProfile.airGappedMode && hydrogenApiKey.isNotEmpty()
     } else {
         if (modelManager != null) {
             localModelState.value is LocalModelState.Installed
@@ -2595,6 +2672,7 @@ class ChatViewModel(
 
     private fun persistMessageAsync(msg: ChatMessage) {
         val dao = chatMessageDao ?: return
+        val metadataJson = ChatCardMetadataCodec.encode(msg)
         effectiveScope.launch(ioDispatcher) {
             runCatching {
                 dao.upsertMessage(
@@ -2605,6 +2683,7 @@ class ChatViewModel(
                         timestampMillis = msg.timestampMillis,
                         isConfirmation = msg.isConfirmation,
                         backendMode = msg.backendMode?.name,
+                        metadataJson = metadataJson,
                     )
                 )
             }

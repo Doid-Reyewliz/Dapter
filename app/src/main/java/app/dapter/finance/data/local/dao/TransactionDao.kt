@@ -23,6 +23,12 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE timestamp >= :startTime AND timestamp <= :endTime ORDER BY timestamp DESC")
     fun getTransactionsBetween(startTime: Long, endTime: Long): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM transactions WHERE timestamp >= :startTime AND timestamp <= :endTime ORDER BY timestamp DESC")
+    suspend fun getTransactionsBetweenSync(startTime: Long, endTime: Long): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE splitParentId IN (:parentIds)")
+    suspend fun getSplitChildrenForParentsSync(parentIds: List<Long>): List<TransactionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: TransactionEntity): Long
 

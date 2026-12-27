@@ -13,6 +13,7 @@ import app.dapter.finance.data.local.dao.CustomParserRuleDao
 import app.dapter.finance.data.local.dao.DebtDao
 import app.dapter.finance.data.local.dao.GoalDao
 import app.dapter.finance.data.local.dao.ImpulseCooldownDao
+import app.dapter.finance.data.local.dao.InstallmentDao
 import app.dapter.finance.data.local.dao.P2PRuleDao
 import app.dapter.finance.data.local.dao.RecurringRuleDao
 import app.dapter.finance.data.local.dao.SubcategoryDao
@@ -26,6 +27,7 @@ import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.data.local.entity.DebtEntity
 import app.dapter.finance.data.local.entity.GoalEntity
 import app.dapter.finance.data.local.entity.ImpulseCooldownEntity
+import app.dapter.finance.data.local.entity.InstallmentEntity
 import app.dapter.finance.data.local.entity.P2PRuleEntity
 import app.dapter.finance.data.local.entity.RecurringRuleEntity
 import app.dapter.finance.data.local.entity.SubcategoryEntity
@@ -53,9 +55,10 @@ import app.dapter.finance.data.notification.BankNotificationExtractor
         ImpulseCooldownEntity::class,
         DebtEntity::class,
         CustomParserRuleEntity::class,
-        ChatMessageEntity::class
+        ChatMessageEntity::class,
+        InstallmentEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -72,6 +75,7 @@ abstract class FinDatabase : RoomDatabase() {
     abstract fun debtDao(): DebtDao
     abstract fun customParserRuleDao(): CustomParserRuleDao
     abstract fun chatMessageDao(): ChatMessageDao
+    abstract fun installmentDao(): InstallmentDao
 
     companion object {
         @Volatile
@@ -249,6 +253,34 @@ abstract class FinDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `installments` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `provider` TEXT NOT NULL,
+                        `totalAmount` REAL NOT NULL,
+                        `currency` TEXT NOT NULL,
+                        `totalMonths` INTEGER NOT NULL,
+                        `paidMonths` INTEGER NOT NULL,
+                        `monthlyPayment` REAL NOT NULL,
+                        `billingDayOfMonth` INTEGER NOT NULL,
+                        `startDateMillis` INTEGER NOT NULL,
+                        `nextDueDateMillis` INTEGER NOT NULL,
+                        `linkedAccountId` INTEGER,
+                        `categoryId` INTEGER,
+                        `note` TEXT NOT NULL,
+                        `isClosed` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_installments_isClosed_nextDueDateMillis` ON `installments` (`isClosed`, `nextDueDateMillis`)")
+                try {
+                    db.execSQL("ALTER TABLE `chat_messages` ADD COLUMN `metadataJson` TEXT")
+                } catch (_: Exception) {}
+            }
+        }
+
         fun getCurrentInstance(): FinDatabase? = INSTANCE
 
         fun getInstance(context: Context): FinDatabase {
@@ -275,7 +307,8 @@ abstract class FinDatabase : RoomDatabase() {
                         MIGRATION_7_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
-                        MIGRATION_10_11
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .build()
                 INSTANCE = instance

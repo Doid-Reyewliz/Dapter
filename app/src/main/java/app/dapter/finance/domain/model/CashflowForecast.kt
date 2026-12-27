@@ -1,5 +1,6 @@
 ﻿package app.dapter.finance.domain.model
 
+import app.dapter.finance.data.currency.CurrencyRateService
 import java.util.Calendar
 
 enum class BurnStatus {
@@ -18,7 +19,8 @@ data class CashflowForecast(
     val pendingRecurringAmount: Double,
     val burnStatus: BurnStatus,
     val adviceMessage: String,
-    val isEarlyCycleGuardActive: Boolean = false
+    val isEarlyCycleGuardActive: Boolean = false,
+    val pendingInstallmentsAmount: Double = 0.0
 )
 
 object CashflowForecaster {
@@ -30,7 +32,9 @@ object CashflowForecaster {
         recurringRules: List<RecurringRule>,
         daysWindow: Int = 30,
         enforceEarlyMonthGuard: Boolean = false,
-        currentDayOverride: Int? = null
+        currentDayOverride: Int? = null,
+        installments: List<Installment> = emptyList(),
+        exchangeRates: Map<String, Double> = CurrencyRateService.DEFAULT_RATES
     ): CashflowForecast {
         val now = System.currentTimeMillis()
         val windowStart = now - (daysWindow * 24L * 60L * 60L * 1000L)
@@ -55,10 +59,17 @@ object CashflowForecaster {
             set(Calendar.SECOND, 59)
         }
         val endOfMonthMillis = endOfMonthCal.timeInMillis
-        val pendingRecurring = recurringRules
+        val pendingRulesOnly = recurringRules
             .filter { it.nextDueDate in now..endOfMonthMillis }
             .sumOf { it.amount }
 
+        val pendingInstallments = installments
+            .filter { !it.isClosed && it.remainingMonths > 0 && it.nextDueDateMillis in now..endOfMonthMillis }
+            .sumOf { inst ->
+                TransactionGroup.convertAmount(inst.monthlyPayment, inst.currency, "KZT", exchangeRates)
+            }
+
+        val pendingRecurring = pendingRulesOnly + pendingInstallments
         val projectedEndOfMonth = totalBalance + (netDaily * remainingDays) - pendingRecurring
 
         val runwayDays = when {
@@ -104,7 +115,8 @@ object CashflowForecaster {
             pendingRecurringAmount = pendingRecurring,
             burnStatus = status,
             adviceMessage = advice,
-            isEarlyCycleGuardActive = isEarlyCycleGuardActive
+            isEarlyCycleGuardActive = isEarlyCycleGuardActive,
+            pendingInstallmentsAmount = pendingInstallments
         )
     }
 }

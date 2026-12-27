@@ -21,6 +21,7 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity as actionStartActivityIntent
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.color.ColorProvider as DayNightColorProvider
 import androidx.glance.layout.Alignment
@@ -40,8 +41,14 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.dapter.finance.DapterApp
 import app.dapter.finance.MainActivity
+import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.data.local.FinDatabase
+import app.dapter.finance.data.local.UserProfileManager
+import app.dapter.finance.domain.model.Transaction
+import app.dapter.finance.domain.model.TransactionGroup
+import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.util.MoneyMath
+import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.ui.theme.DarkColorScheme
 import app.dapter.finance.ui.theme.FrostSurfaceContainerHigh
 import app.dapter.finance.ui.theme.FrostSurfaceContainerLow
@@ -55,6 +62,8 @@ import app.dapter.finance.ui.theme.ObsidianSurfaceContainerLow
 import app.dapter.finance.ui.theme.OnMintText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -147,6 +156,21 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
         private const val ACTION_QUICK_ADD = "quick_add"
         private const val ACTION_ANALYTICS = "analytics"
 
+        private val widgetUpdateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        suspend fun updateAllWidgets(context: Context) {
+            runCatching {
+                SafeToSpendGlanceWidget().updateAll(context.applicationContext)
+            }
+        }
+
+        fun updateAllWidgetsAsync(context: Context) {
+            val appCtx = context.applicationContext
+            widgetUpdateScope.launch {
+                updateAllWidgets(appCtx)
+            }
+        }
+
         private val WarningBadgeBg = DayNightColorProvider(
             day = Color(0xFFFEF3C7),
             night = Color(0xFF422F12)
@@ -231,34 +255,86 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             calendar.set(Calendar.MILLISECOND, 0)
             val startOfMonth = calendar.timeInMillis
 
-            val allTransactions = db.transactionDao().getAllTransactionsSync()
-            val monthExpenses = allTransactions.filter {
-                it.timestamp >= startOfMonth &&
-                    it.type == "EXPENSE" &&
+            val endCal = Calendar.getInstance().apply {
+                timeInMillis = startOfMonth
+                set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59)
+                set(Calendar.MILLISECOND, 999)
+            }
+            val endOfMonth = endCal.timeInMillis
+
+            val rateService = CurrencyRateService.getInstance(context)
+            fun toKzt(amount: Double, currency: String): Double =
+                rateService.convert(amount, currency.ifBlank { "KZT" }, "KZT")
+
+            val langCode = app?.userProfileManager?.profileFlow?.value?.appLanguage
+                ?: context.getSharedPreferences("user_profile_prefs", Context.MODE_PRIVATE)
+                    .getString("app_language", "ru")
+                ?: "ru"
+            val language = AppLanguage.fromCode(langCode)
+
+            val monthTxEntities = db.transactionDao().getTransactionsBetweenSync(startOfMonth, endOfMonth)
+            val monthTxs = monthTxEntities.map { it.toDomain() }
+            val monthParentIds = monthTxs.filter { it.splitParentId == null }.map { it.id }
+            val childrenByParent = if (monthParentIds.isNotEmpty()) {
+                db.transactionDao().getSplitChildrenForParentsSync(monthParentIds)
+                    .map { it.toDomain() }
+                    .groupBy { it.splitParentId ?: 0L }
+            } else {
+                emptyMap()
+            }
+
+            val widgetRates = rateService.rates.value
+            fun effectiveKzt(tx: Transaction): Double {
+                val children = childrenByParent[tx.id].orEmpty()
+                return if (children.isNotEmpty()) {
+                    TransactionGroup.calculateNetAmountInCurrency(
+                        parent = tx,
+                        children = children,
+                        targetCurrency = "KZT",
+                        exchangeRates = widgetRates
+                    )
+                } else {
+                    toKzt(tx.amount, tx.currency)
+                }
+            }
+
+            val monthExpenses = monthTxs.filter {
+                it.type == TransactionType.EXPENSE &&
                     !it.isExcludedFromAnalytics &&
                     it.splitParentId == null
             }
-            val monthSpent = monthExpenses.sumOf { it.amount }
-            val monthIncome = allTransactions
+            val monthSpent = monthExpenses.sumOf { effectiveKzt(it) }
+            val monthIncome = monthTxs
                 .filter {
-                    it.timestamp >= startOfMonth &&
-                        it.type == "INCOME" &&
+                    it.type == TransactionType.INCOME &&
                         !it.isExcludedFromAnalytics &&
                         it.splitParentId == null
                 }
-                .sumOf { it.amount }
+                .sumOf { effectiveKzt(it) }
 
             val categoriesById = db.categoryDao().getAllCategoriesSync().associateBy { it.id }
+            val otherFallbackName = when (language) {
+                AppLanguage.KAZAKH -> "Басқа"
+                AppLanguage.RUSSIAN -> "Прочее"
+                AppLanguage.ENGLISH -> "Other"
+            }
+            val hideAmounts = app?.userProfileManager?.profileFlow?.value?.hideWidgetAmounts
+                ?: UserProfileManager.isWidgetPrivacyEnabled(context)
+            fun maskOrFormat(text: String): String = if (hideAmounts) "•••• ₸" else text
+
             val topCategories = monthExpenses
                 .groupBy { it.categoryId }
                 .entries
                 .map { (categoryId, items) ->
-                    val amount = items.sumOf { it.amount }
+                    val amount = items.sumOf { effectiveKzt(it) }
                     val sharePct = if (monthSpent > 0.0) ((amount / monthSpent) * 100.0).roundToInt() else 0
-                    val name = categoriesById[categoryId]?.name ?: "Прочее"
+                    val name = categoriesById[categoryId]?.name ?: otherFallbackName
                     WidgetCategoryMetric(
                         name = name,
-                        amountFormatted = "${MoneyMath.formatMoney(amount)} ₸",
+                        amountFormatted = maskOrFormat("${MoneyMath.formatMoney(amount)} ₸"),
                         sharePercent = sharePct
                     )
                 }
@@ -268,11 +344,29 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             val allBudgets = db.budgetDao().getAllBudgetsSync()
             val budgets = allBudgets.filter { it.monthKey == monthKey }.ifEmpty { allBudgets }
             val accounts = db.accountDao().getAllAccountsSync()
+            val nowMs = System.currentTimeMillis()
+            val pendingInstallmentsKzt = runCatching {
+                db.installmentDao().getActiveInstallmentsSync()
+                    .map { it.toDomain() }
+                    .filter { !it.isClosed && it.remainingMonths > 0 && it.nextDueDateMillis in nowMs..endOfMonth }
+                    .sumOf { toKzt(it.monthlyPayment, it.currency) }
+            }.getOrDefault(0.0)
             val dailyAverageBurn = if (currentDay > 0 && monthSpent > 0.0) monthSpent / currentDay else 0.0
+
+            val titleToday = when (language) {
+                AppLanguage.KAZAKH -> "Бүгінге қолжетімді"
+                AppLanguage.RUSSIAN -> "Доступно на сегодня"
+                AppLanguage.ENGLISH -> "Safe to spend today"
+            }
+            val subtitleDaysLeft = when (language) {
+                AppLanguage.KAZAKH -> "Ай соңына дейін $daysRemaining күн"
+                AppLanguage.RUSSIAN -> "$daysRemaining дн. до конца месяца"
+                AppLanguage.ENGLISH -> "$daysRemaining days left in month"
+            }
 
             if (budgets.isNotEmpty()) {
                 val totalBudget = budgets.sumOf { it.amountLimit + it.rolloverAmount }
-                val remaining = maxOf(0.0, totalBudget - monthSpent)
+                val remaining = maxOf(0.0, totalBudget - monthSpent - pendingInstallmentsKzt)
                 val daily = remaining / daysRemaining
                 val dailyLimit = if (maxDays > 0) totalBudget / maxDays else daily
                 val usedFraction = if (totalBudget > 0.0) (monthSpent / totalBudget).toFloat().coerceIn(0f, 1f) else 0f
@@ -286,33 +380,45 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                 val expectedFraction = currentDay.toFloat() / maxDays.coerceAtLeast(1).toFloat()
                 val isWarningPace = !isOverBudget && totalBudget > 0.0 && usedFraction > expectedFraction + 0.1f
                 val statusLabel = when {
-                    isOverBudget -> "Перерасход"
-                    isWarningPace -> "Ускорение"
-                    else -> "В норме"
+                    isOverBudget -> when (language) {
+                        AppLanguage.KAZAKH -> "Артық шығын"
+                        AppLanguage.RUSSIAN -> "Перерасход"
+                        AppLanguage.ENGLISH -> "Over budget"
+                    }
+                    isWarningPace -> when (language) {
+                        AppLanguage.KAZAKH -> "Жоғары қарқын"
+                        AppLanguage.RUSSIAN -> "Ускорение"
+                        AppLanguage.ENGLISH -> "Fast pace"
+                    }
+                    else -> when (language) {
+                        AppLanguage.KAZAKH -> "Қалыпты"
+                        AppLanguage.RUSSIAN -> "В норме"
+                        AppLanguage.ENGLISH -> "On track"
+                    }
                 }
 
                 SafeToSpendData(
-                    amountFormatted = "${MoneyMath.formatMoney(daily)} ₸",
-                    title = "Доступно на сегодня",
-                    subtitle = "$daysRemaining дн. до конца месяца",
-                    compactAmountFormatted = formatCompactKzt(daily),
-                    dailyLimitFormatted = "${MoneyMath.formatMoney(dailyLimit)} ₸",
+                    amountFormatted = maskOrFormat("${MoneyMath.formatMoney(daily)} ₸"),
+                    title = titleToday,
+                    subtitle = subtitleDaysLeft,
+                    compactAmountFormatted = maskOrFormat(formatCompactKzt(daily)),
+                    dailyLimitFormatted = maskOrFormat("${MoneyMath.formatMoney(dailyLimit)} ₸"),
                     statusLabel = statusLabel,
                     isOverBudget = isOverBudget,
                     isWarningPace = isWarningPace,
                     budgetUsedFraction = usedFraction,
                     budgetProgressPercent = usedPercent,
-                    monthSpentFormatted = "${MoneyMath.formatMoney(monthSpent)} ₸",
-                    monthBudgetFormatted = "${MoneyMath.formatMoney(totalBudget)} ₸",
+                    monthSpentFormatted = maskOrFormat("${MoneyMath.formatMoney(monthSpent)} ₸"),
+                    monthBudgetFormatted = maskOrFormat("${MoneyMath.formatMoney(totalBudget)} ₸"),
                     daysRemaining = daysRemaining,
                     reserveDays = reserveDays,
                     topCategories = topCategories
                 )
             } else {
                 val liquidBalance = accounts
-                    .filter { it.type in setOf("CHECKING", "CASH", "CARD", "DEBIT_CARD") }
-                    .sumOf { it.balance }
-                val safeLiquid = maxOf(0.0, liquidBalance)
+                    .filter { !it.isArchived && it.type in setOf("CHECKING", "CASH", "CARD", "DEBIT_CARD") }
+                    .sumOf { toKzt(it.balance, it.currency) }
+                val safeLiquid = maxOf(0.0, liquidBalance - pendingInstallmentsKzt)
                 val daily = safeLiquid / daysRemaining
                 val referencePool = maxOf(safeLiquid + monthSpent, monthIncome, 1.0)
                 val usedFraction = if (monthSpent > 0.0) (monthSpent / referencePool).toFloat().coerceIn(0f, 1f) else 0f
@@ -323,21 +429,33 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     daysRemaining
                 }
                 val isOverBudget = liquidBalance <= 0.0 && monthSpent > 0.0
-                val statusLabel = if (isOverBudget) "Дефицит" else "В норме"
+                val statusLabel = if (isOverBudget) {
+                    when (language) {
+                        AppLanguage.KAZAKH -> "Тапшылық"
+                        AppLanguage.RUSSIAN -> "Дефицит"
+                        AppLanguage.ENGLISH -> "Deficit"
+                    }
+                } else {
+                    when (language) {
+                        AppLanguage.KAZAKH -> "Қалыпты"
+                        AppLanguage.RUSSIAN -> "В норме"
+                        AppLanguage.ENGLISH -> "On track"
+                    }
+                }
 
                 SafeToSpendData(
-                    amountFormatted = "${MoneyMath.formatMoney(daily)} ₸",
-                    title = "Доступно на сегодня",
-                    subtitle = "$daysRemaining дн. до конца месяца",
-                    compactAmountFormatted = formatCompactKzt(daily),
-                    dailyLimitFormatted = "${MoneyMath.formatMoney(daily)} ₸",
+                    amountFormatted = maskOrFormat("${MoneyMath.formatMoney(daily)} ₸"),
+                    title = titleToday,
+                    subtitle = subtitleDaysLeft,
+                    compactAmountFormatted = maskOrFormat(formatCompactKzt(daily)),
+                    dailyLimitFormatted = maskOrFormat("${MoneyMath.formatMoney(daily)} ₸"),
                     statusLabel = statusLabel,
                     isOverBudget = isOverBudget,
                     isWarningPace = false,
                     budgetUsedFraction = usedFraction,
                     budgetProgressPercent = usedPercent,
-                    monthSpentFormatted = "${MoneyMath.formatMoney(monthSpent)} ₸",
-                    monthBudgetFormatted = "${MoneyMath.formatMoney(referencePool)} ₸",
+                    monthSpentFormatted = maskOrFormat("${MoneyMath.formatMoney(monthSpent)} ₸"),
+                    monthBudgetFormatted = maskOrFormat("${MoneyMath.formatMoney(referencePool)} ₸"),
                     daysRemaining = daysRemaining,
                     reserveDays = reserveDays,
                     topCategories = topCategories

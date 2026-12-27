@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.Rule
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
@@ -129,8 +130,22 @@ fun ParserRulesScreen(
 
     // Dialog States
     var showSaveRuleDialog by rememberSaveable { mutableStateOf(false) }
+    var showTeachMessageSheet by remember { mutableStateOf(false) }
     var ruleToEdit by remember { mutableStateOf<CustomParserRuleEntity?>(null) }
     var ruleToDelete by remember { mutableStateOf<CustomParserRuleEntity?>(null) }
+
+    if (showTeachMessageSheet) {
+        app.dapter.finance.presentation.dialogs.TeachMessageSheet(
+            rawMessageText = sampleText.ifBlank { "Списание: 14 500 ₸, Magnum Daily" },
+            onDismiss = { showTeachMessageSheet = false },
+            onSaveRule = { rule, _ ->
+                onAddRule(rule)
+                showTeachMessageSheet = false
+            },
+            sourceFilter = draftPackageFilter,
+            initialTransactionType = selectedType
+        )
+    }
 
     // Real-time evaluation via CustomRuleEngine
     val patternString = patternValue.text.trim()
@@ -302,6 +317,32 @@ fun ParserRulesScreen(
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        // Visual word-tap Teaching Sheet launcher (no Regex needed)
+                        FilledTonalButton(
+                            onClick = {
+                                tactile.onClick()
+                                showTeachMessageSheet = true
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("parser_rules_teach_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoFixHigh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Обучить визуально по сообщению (без Regex)",
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
                         // Sample Notification Quick Presets
                         Row(

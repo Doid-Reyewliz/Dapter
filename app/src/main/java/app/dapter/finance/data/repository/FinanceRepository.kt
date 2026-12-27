@@ -10,6 +10,7 @@ import app.dapter.finance.data.local.dao.CustomParserRuleDao
 import app.dapter.finance.data.local.dao.DebtDao
 import app.dapter.finance.data.local.dao.GoalDao
 import app.dapter.finance.data.local.dao.ImpulseCooldownDao
+import app.dapter.finance.data.local.dao.InstallmentDao
 import app.dapter.finance.data.local.dao.P2PRuleDao
 import app.dapter.finance.data.local.dao.RecurringRuleDao
 import app.dapter.finance.data.local.dao.SubcategoryDao
@@ -22,6 +23,7 @@ import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.data.local.entity.DebtEntity
 import app.dapter.finance.data.local.entity.GoalEntity
 import app.dapter.finance.data.local.entity.ImpulseCooldownEntity
+import app.dapter.finance.data.local.entity.InstallmentEntity
 import app.dapter.finance.data.local.entity.P2PRuleEntity
 import app.dapter.finance.data.local.entity.RecurringRuleEntity
 import app.dapter.finance.data.local.entity.SubcategoryEntity
@@ -33,11 +35,14 @@ import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Debt
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.ImpulseCooldown
+import app.dapter.finance.domain.model.Installment
 import app.dapter.finance.domain.model.P2PRule
 import app.dapter.finance.domain.model.RecurringRule
 import app.dapter.finance.domain.model.Subcategory
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.data.currency.CurrencyRateService
+import app.dapter.finance.domain.util.MoneyMath
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -56,11 +61,36 @@ class FinanceRepository(
     private val debtDao: DebtDao? = null,
     private val customParserRuleDao: CustomParserRuleDao? = null,
     private val database: FinDatabase? = null,
-    private val chatMessageDao: ChatMessageDao? = null
+    private val chatMessageDao: ChatMessageDao? = null,
+    private val currencyConverter: ((amount: Double, fromCurrency: String, toCurrency: String) -> Double)? = null,
+    private val installmentDao: InstallmentDao? = null
 ) {
     private suspend fun <T> runAtomic(block: suspend () -> T): T {
         val db = database
         return if (db != null) db.withTransaction { block() } else block()
+    }
+
+    private fun convertCurrency(amount: Double, fromCurrency: String, toCurrency: String): Double {
+        val from = fromCurrency.uppercase().trim().ifEmpty { "KZT" }
+        val to = toCurrency.uppercase().trim().ifEmpty { "KZT" }
+        if (from == to) return amount
+        val converted = currencyConverter?.invoke(amount, from, to) ?: run {
+            val fromInKzt = CurrencyRateService.DEFAULT_RATES[from] ?: 1.0
+            val toInKzt = CurrencyRateService.DEFAULT_RATES[to] ?: 1.0
+            if (toInKzt <= 0.0) amount else (amount * fromInKzt) / toInKzt
+        }
+        return MoneyMath.round(converted)
+    }
+
+    private suspend fun amountInAccountCurrency(
+        amount: Double,
+        txCurrency: String,
+        accountId: Long,
+        accountCache: Map<Long, AccountEntity>? = null
+    ): Double {
+        val account = if (accountCache != null) accountCache[accountId] else accountDao.getAccountById(accountId)
+        val accountCurrency = account?.currency?.takeIf { it.isNotBlank() } ?: return amount
+        return convertCurrency(amount, txCurrency, accountCurrency)
     }
 
     private fun escapeSqlLikeQuery(raw: String): String =
@@ -108,74 +138,74 @@ class FinanceRepository(
 
     suspend fun insertTransaction(tx: Transaction): Long = runAtomic {
         val id = transactionDao.insertTransaction(TransactionEntity.fromDomain(tx))
+        applyTransactionBalanceDelta(tx, multiplier = 1.0)
+        id
+    }
+
+    private suspend fun applyTransactionBalanceDelta(
+        tx: Transaction,
+        multiplier: Double,
+        accountCache: Map<Long, AccountEntity>? = null
+    ) {
+        val srcAmount = amountInAccountCurrency(tx.amount, tx.currency, tx.accountId, accountCache)
         when (tx.type) {
             TransactionType.EXPENSE -> {
-                accountDao.updateBalance(tx.accountId, -tx.amount)
+                accountDao.updateBalance(tx.accountId, -srcAmount * multiplier)
             }
             TransactionType.INCOME -> {
-                accountDao.updateBalance(tx.accountId, tx.amount)
+                accountDao.updateBalance(tx.accountId, srcAmount * multiplier)
             }
             TransactionType.TRANSFER -> {
-                accountDao.updateBalance(tx.accountId, -tx.amount)
+                accountDao.updateBalance(tx.accountId, -srcAmount * multiplier)
                 tx.toAccountId?.let { toId ->
-                    accountDao.updateBalance(toId, tx.amount)
+                    val dstAmount = amountInAccountCurrency(tx.amount, tx.currency, toId, accountCache)
+                    accountDao.updateBalance(toId, dstAmount * multiplier)
                 }
             }
         }
-        id
     }
 
     suspend fun insertTransactionsBatch(txList: List<Transaction>): List<Long> = runAtomic {
         if (txList.isEmpty()) return@runAtomic emptyList()
         val entities = txList.map { TransactionEntity.fromDomain(it) }
         val ids = transactionDao.insertTransactions(entities)
-        // Aggregate balance deltas per account to avoid N separate UPDATE statements
+        val accountCache = accountDao.getAllAccountsSync().associateBy { it.id }
+        // Aggregate currency-converted balance deltas per account to avoid N separate UPDATE statements
         val deltasByAccount = LinkedHashMap<Long, Double>()
         for (tx in txList) {
+            val srcAmount = amountInAccountCurrency(tx.amount, tx.currency, tx.accountId, accountCache)
             when (tx.type) {
                 TransactionType.EXPENSE -> {
-                    deltasByAccount[tx.accountId] = (deltasByAccount[tx.accountId] ?: 0.0) - tx.amount
+                    deltasByAccount[tx.accountId] = (deltasByAccount[tx.accountId] ?: 0.0) - srcAmount
                 }
                 TransactionType.INCOME -> {
-                    deltasByAccount[tx.accountId] = (deltasByAccount[tx.accountId] ?: 0.0) + tx.amount
+                    deltasByAccount[tx.accountId] = (deltasByAccount[tx.accountId] ?: 0.0) + srcAmount
                 }
                 TransactionType.TRANSFER -> {
-                    deltasByAccount[tx.accountId] = (deltasByAccount[tx.accountId] ?: 0.0) - tx.amount
+                    deltasByAccount[tx.accountId] = (deltasByAccount[tx.accountId] ?: 0.0) - srcAmount
                     tx.toAccountId?.let { toId ->
-                        deltasByAccount[toId] = (deltasByAccount[toId] ?: 0.0) + tx.amount
+                        val dstAmount = amountInAccountCurrency(tx.amount, tx.currency, toId, accountCache)
+                        deltasByAccount[toId] = (deltasByAccount[toId] ?: 0.0) + dstAmount
                     }
                 }
             }
         }
         for ((accountId, delta) in deltasByAccount) {
             if (delta != 0.0) {
-                accountDao.updateBalance(accountId, delta)
+                accountDao.updateBalance(accountId, MoneyMath.round(delta))
             }
         }
         ids
     }
 
     suspend fun updateTransactionWithBalanceAdjustment(oldTx: Transaction, newTx: Transaction) = runAtomic {
-        // 1. Revert old balance impact
-        when (oldTx.type) {
-            TransactionType.EXPENSE -> accountDao.updateBalance(oldTx.accountId, oldTx.amount)
-            TransactionType.INCOME -> accountDao.updateBalance(oldTx.accountId, -oldTx.amount)
-            TransactionType.TRANSFER -> {
-                accountDao.updateBalance(oldTx.accountId, oldTx.amount)
-                oldTx.toAccountId?.let { accountDao.updateBalance(it, -oldTx.amount) }
-            }
-        }
+        val accountCache = accountDao.getAllAccountsSync().associateBy { it.id }
+        // 1. Revert old balance impact (currency-aware)
+        applyTransactionBalanceDelta(oldTx, multiplier = -1.0, accountCache = accountCache)
         // 2. Persist updated transaction
         transactionDao.updateTransaction(TransactionEntity.fromDomain(newTx))
-        // 3. Apply new balance impact
-        when (newTx.type) {
-            TransactionType.EXPENSE -> accountDao.updateBalance(newTx.accountId, -newTx.amount)
-            TransactionType.INCOME -> accountDao.updateBalance(newTx.accountId, newTx.amount)
-            TransactionType.TRANSFER -> {
-                accountDao.updateBalance(newTx.accountId, -newTx.amount)
-                newTx.toAccountId?.let { accountDao.updateBalance(it, newTx.amount) }
-            }
-        }
+        // 3. Apply new balance impact (currency-aware)
+        applyTransactionBalanceDelta(newTx, multiplier = 1.0, accountCache = accountCache)
     }
 
     suspend fun updateTransaction(tx: Transaction) {
@@ -190,16 +220,7 @@ class FinanceRepository(
         val deletedRows = transactionDao.deleteTransactionById(tx.id)
         // Guard against concurrent double-delete refunding account balance twice
         if (deletedRows > 0) {
-            when (tx.type) {
-                TransactionType.EXPENSE -> accountDao.updateBalance(tx.accountId, tx.amount)
-                TransactionType.INCOME -> accountDao.updateBalance(tx.accountId, -tx.amount)
-                TransactionType.TRANSFER -> {
-                    accountDao.updateBalance(tx.accountId, tx.amount)
-                    tx.toAccountId?.let { toId ->
-                        accountDao.updateBalance(toId, -tx.amount)
-                    }
-                }
-            }
+            applyTransactionBalanceDelta(tx, multiplier = -1.0)
         }
     }
 
@@ -209,16 +230,7 @@ class FinanceRepository(
             transactionDao.clearSplitChildren(tx.id)
             val deletedRows = transactionDao.deleteTransactionById(tx.id)
             if (deletedRows > 0) {
-                when (tx.type) {
-                    TransactionType.EXPENSE -> accountDao.updateBalance(tx.accountId, tx.amount)
-                    TransactionType.INCOME -> accountDao.updateBalance(tx.accountId, -tx.amount)
-                    TransactionType.TRANSFER -> {
-                        accountDao.updateBalance(tx.accountId, tx.amount)
-                        tx.toAccountId?.let { toId ->
-                            accountDao.updateBalance(toId, -tx.amount)
-                        }
-                    }
-                }
+                applyTransactionBalanceDelta(tx, multiplier = -1.0)
             }
         } else {
             transactionDao.deleteTransactionById(id)
@@ -231,14 +243,7 @@ class FinanceRepository(
      */
     suspend fun recordAutoRecurringPayment(tx: Transaction, updatedRule: RecurringRule): Long = runAtomic {
         val id = transactionDao.insertTransaction(TransactionEntity.fromDomain(tx))
-        when (tx.type) {
-            TransactionType.EXPENSE -> accountDao.updateBalance(tx.accountId, -tx.amount)
-            TransactionType.INCOME -> accountDao.updateBalance(tx.accountId, tx.amount)
-            TransactionType.TRANSFER -> {
-                accountDao.updateBalance(tx.accountId, -tx.amount)
-                tx.toAccountId?.let { accountDao.updateBalance(it, tx.amount) }
-            }
-        }
+        applyTransactionBalanceDelta(tx, multiplier = 1.0)
         recurringRuleDao.updateRule(RecurringRuleEntity.fromDomain(updatedRule))
         id
     }
@@ -300,8 +305,13 @@ class FinanceRepository(
     suspend fun getAllSubcategoriesSync(): List<Subcategory> {
         var entities = subcategoryDao.getAllSubcategoriesSync()
         if (entities.isEmpty()) {
-            subcategoryDao.insertSubcategories(app.dapter.finance.data.local.FinDatabase.DEFAULT_SUBCATEGORIES)
-            entities = subcategoryDao.getAllSubcategoriesSync()
+            val existingCategoryIds = categoryDao.getAllCategoriesSync().map { it.id }.toSet()
+            val validDefaults = app.dapter.finance.data.local.FinDatabase.DEFAULT_SUBCATEGORIES
+                .filter { it.categoryId in existingCategoryIds }
+            if (validDefaults.isNotEmpty()) {
+                subcategoryDao.insertSubcategories(validDefaults)
+                entities = subcategoryDao.getAllSubcategoriesSync()
+            }
         }
         return entities.map { it.toDomain() }
     }
@@ -345,6 +355,9 @@ class FinanceRepository(
         entities.map { it.toDomain() }
     }
 
+    suspend fun getAllBudgetsSync(): List<Budget> =
+        budgetDao.getAllBudgetsSync().map { it.toDomain() }
+
     suspend fun insertOrUpdateBudget(budget: Budget): Long =
         budgetDao.insertBudget(BudgetEntity.fromDomain(budget))
 
@@ -386,10 +399,14 @@ class FinanceRepository(
 
     suspend fun contributeToGoal(goalId: Long, amount: Double, sourceAccountId: Long?, note: String = "") = runAtomic {
         if (amount <= 0.0) return@runAtomic
+        val goal = getGoalById(goalId)
+        val goalCurrency = goal?.currency?.ifBlank { "KZT" } ?: "KZT"
         goalDao.addContribution(goalId, amount)
         if (sourceAccountId != null) {
-            accountDao.updateBalance(sourceAccountId, -amount)
-            val goal = getGoalById(goalId)
+            val sourceAccount = accountDao.getAccountById(sourceAccountId)
+            val sourceCurrency = sourceAccount?.currency?.ifBlank { "KZT" } ?: goalCurrency
+            val debitInSourceCurrency = convertCurrency(amount, goalCurrency, sourceCurrency)
+            accountDao.updateBalance(sourceAccountId, -debitInSourceCurrency)
             val cat = categoryDao.getAllCategoriesSync().firstOrNull {
                 it.name.contains("Финансы", ignoreCase = true) || it.name.contains("Перевод", ignoreCase = true)
             } ?: categoryDao.getAllCategoriesSync().firstOrNull()
@@ -397,58 +414,60 @@ class FinanceRepository(
             transactionDao.insertTransaction(
                 TransactionEntity(
                     accountId = sourceAccountId,
-                    amount = amount,
-                    currency = goal?.currency ?: "KZT",
+                    amount = debitInSourceCurrency,
+                    currency = sourceCurrency,
                     type = TransactionType.TRANSFER.name,
                     categoryId = cat?.id ?: 9L,
                     merchant = "Копилка: ${goal?.title ?: "Цель"}",
                     timestamp = System.currentTimeMillis(),
                     note = if (note.isNotBlank()) note else "Пополнение цели: ${goal?.title ?: ""}",
                     tagsString = "#goal,#savings",
-                    isAutoCaptured = false
+                    isAutoCaptured = false,
+                    isExcludedFromAnalytics = true
                 )
             )
         }
     }
 
-    // User Settings (100% Offline Room Persistence)
+    // User Settings (100% Offline Room Persistence — full field parity with UserProfileManager)
+    private fun UserSettingsEntity.toDomainUserProfile(): app.dapter.finance.data.local.UserProfile =
+        app.dapter.finance.data.local.UserProfile(
+            name = name,
+            photoUri = photoUri,
+            avatarPreset = avatarPreset,
+            useDynamicColor = useDynamicColor,
+            themeMode = themeMode,
+            headerConfig = app.dapter.finance.ui.theme.HeaderTypographyConfig(
+                weight = headerWeight,
+                widthScale = headerWidthScale,
+                descenderDepth = headerDescenderDepth,
+                fontSizeSp = headerFontSizeSp,
+                lineHeightRatio = headerLineHeightRatio,
+                presetName = headerPresetName,
+                fontChoice = headerFontChoice,
+                isItalic = headerIsItalic,
+                isUppercase = headerIsUppercase,
+                letterSpacingSp = headerLetterSpacingSp
+            ),
+            hourlyRate = hourlyRate,
+            monthlyIncome = monthlyIncome,
+            workingHoursPerWeek = workingHoursPerWeek,
+            enableTimeCostLens = enableTimeCostLens,
+            enableSmartRoundUp = enableSmartRoundUp,
+            roundUpStep = roundUpStep,
+            roundUpTargetGoalId = roundUpTargetGoalId,
+            virtualRoundUpSaved = virtualRoundUpSaved,
+            totalImpulseSaved = totalImpulseSaved,
+            lastCashReconciledTime = lastCashReconciledTime
+        )
+
     val userSettingsFlow: Flow<app.dapter.finance.data.local.UserProfile> = userSettingsDao.getUserSettingsFlow().map { entity ->
-        if (entity != null) {
-            app.dapter.finance.data.local.UserProfile(
-                name = entity.name,
-                photoUri = entity.photoUri,
-                avatarPreset = entity.avatarPreset,
-                useDynamicColor = entity.useDynamicColor,
-                themeMode = entity.themeMode,
-                headerConfig = app.dapter.finance.ui.theme.HeaderTypographyConfig(
-                    weight = entity.headerWeight,
-                    widthScale = entity.headerWidthScale,
-                    descenderDepth = entity.headerDescenderDepth,
-                    fontSizeSp = entity.headerFontSizeSp,
-                    lineHeightRatio = entity.headerLineHeightRatio
-                )
-            )
-        } else {
-            app.dapter.finance.data.local.UserProfile()
-        }
+        entity?.toDomainUserProfile() ?: app.dapter.finance.data.local.UserProfile()
     }
 
     suspend fun getUserSettings(): app.dapter.finance.data.local.UserProfile {
         val entity = userSettingsDao.getUserSettings() ?: return app.dapter.finance.data.local.UserProfile()
-        return app.dapter.finance.data.local.UserProfile(
-            name = entity.name,
-            photoUri = entity.photoUri,
-            avatarPreset = entity.avatarPreset,
-            useDynamicColor = entity.useDynamicColor,
-            themeMode = entity.themeMode,
-            headerConfig = app.dapter.finance.ui.theme.HeaderTypographyConfig(
-                weight = entity.headerWeight,
-                widthScale = entity.headerWidthScale,
-                descenderDepth = entity.headerDescenderDepth,
-                fontSizeSp = entity.headerFontSizeSp,
-                lineHeightRatio = entity.headerLineHeightRatio
-            )
-        )
+        return entity.toDomainUserProfile()
     }
 
     suspend fun saveUserSettings(profile: app.dapter.finance.data.local.UserProfile) {
@@ -464,7 +483,22 @@ class FinanceRepository(
                 headerWidthScale = profile.headerConfig.widthScale,
                 headerDescenderDepth = profile.headerConfig.descenderDepth,
                 headerFontSizeSp = profile.headerConfig.fontSizeSp,
-                headerLineHeightRatio = profile.headerConfig.lineHeightRatio
+                headerLineHeightRatio = profile.headerConfig.lineHeightRatio,
+                headerPresetName = profile.headerConfig.presetName,
+                headerFontChoice = profile.headerConfig.fontChoice,
+                headerIsItalic = profile.headerConfig.isItalic,
+                headerIsUppercase = profile.headerConfig.isUppercase,
+                headerLetterSpacingSp = profile.headerConfig.letterSpacingSp,
+                hourlyRate = profile.hourlyRate,
+                monthlyIncome = profile.monthlyIncome,
+                workingHoursPerWeek = profile.workingHoursPerWeek,
+                enableTimeCostLens = profile.enableTimeCostLens,
+                enableSmartRoundUp = profile.enableSmartRoundUp,
+                roundUpStep = profile.roundUpStep,
+                roundUpTargetGoalId = profile.roundUpTargetGoalId,
+                virtualRoundUpSaved = profile.virtualRoundUpSaved,
+                totalImpulseSaved = profile.totalImpulseSaved,
+                lastCashReconciledTime = profile.lastCashReconciledTime
             )
         )
     }
@@ -604,6 +638,61 @@ class FinanceRepository(
         customParserRuleDao?.incrementMatchCount(id)
     }
 
+    // Installments / BNPL (Kaspi Red, 0-0-12, Halyk, Freedom)
+    val allInstallments: Flow<List<Installment>> = installmentDao?.getAllInstallments()?.map { entities ->
+        entities.map { it.toDomain() }
+    } ?: flowOf(emptyList())
+
+    suspend fun getAllInstallmentsSync(): List<Installment> =
+        installmentDao?.getAllInstallmentsSync()?.map { it.toDomain() } ?: emptyList()
+
+    suspend fun getActiveInstallmentsSync(): List<Installment> =
+        installmentDao?.getActiveInstallmentsSync()?.map { it.toDomain() } ?: emptyList()
+
+    suspend fun insertInstallment(installment: Installment): Long =
+        installmentDao?.insertInstallment(InstallmentEntity.fromDomain(installment)) ?: 0L
+
+    suspend fun updateInstallment(installment: Installment) {
+        installmentDao?.updateInstallment(InstallmentEntity.fromDomain(installment))
+    }
+
+    suspend fun deleteInstallment(id: Long) {
+        installmentDao?.deleteById(id)
+    }
+
+    suspend fun recordInstallmentPayment(
+        installmentId: Long,
+        recordAsTransaction: Boolean = true
+    ): Installment? = runAtomic {
+        val existing = installmentDao?.getById(installmentId)?.toDomain() ?: return@runAtomic null
+        if (existing.isClosed) return@runAtomic existing
+        val paymentAmount = existing.monthlyPayment.coerceAtMost(existing.remainingAmount.coerceAtLeast(existing.monthlyPayment))
+        val updated = existing.advanceOnePayment()
+        installmentDao?.updateInstallment(InstallmentEntity.fromDomain(updated))
+
+        if (recordAsTransaction && paymentAmount > 0.0) {
+            val targetAccId = existing.linkedAccountId
+                ?: accountDao.getAllAccountsSync().firstOrNull { !it.isArchived }?.id
+            if (targetAccId != null) {
+                val tx = Transaction(
+                    accountId = targetAccId,
+                    amount = paymentAmount,
+                    currency = existing.currency,
+                    type = TransactionType.EXPENSE,
+                    categoryId = existing.categoryId ?: 15L,
+                    merchant = "${existing.provider.displayName}: ${existing.title}",
+                    timestamp = System.currentTimeMillis(),
+                    note = "Платёж рассрочки ${updated.paidMonths}/${updated.safeTotalMonths}",
+                    tags = listOf("installment", existing.provider.name.lowercase()),
+                    isAutoCaptured = false
+                )
+                transactionDao.insertTransaction(TransactionEntity.fromDomain(tx))
+                applyTransactionBalanceDelta(tx, multiplier = 1.0)
+            }
+        }
+        updated
+    }
+
     // Complete Local Data Wipe (categories preserved as classification schema)
     suspend fun deleteAllData() = runAtomic {
         transactionDao.deleteAllTransactions()
@@ -617,5 +706,6 @@ class FinanceRepository(
         debtDao?.deleteAllDebts()
         customParserRuleDao?.deleteAllRules()
         chatMessageDao?.clearAll()
+        installmentDao?.deleteAll()
     }
 }

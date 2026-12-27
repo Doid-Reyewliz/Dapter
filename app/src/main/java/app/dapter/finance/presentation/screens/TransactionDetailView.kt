@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
@@ -125,6 +127,8 @@ fun TransactionDetailView(
     onUngroupChild: (Transaction) -> Unit = {},
     onUngroupAll: (Transaction) -> Unit = {},
     onOpenAddToGroup: (Transaction) -> Unit = {},
+    onMarkAsLoan: ((Transaction) -> Unit)? = null,
+    onTeachParser: ((app.dapter.finance.data.local.entity.CustomParserRuleEntity) -> Unit)? = null,
     modifier: Modifier = Modifier,
     sharedBoundsKey: String = "tx_card_${transaction.id}"
 ) {
@@ -136,6 +140,21 @@ fun TransactionDetailView(
     val tactile = rememberTactileFeedback()
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var showUngroupConfirmation by remember { mutableStateOf(false) }
+    var showTeachParserSheet by remember { mutableStateOf(false) }
+
+    if (showTeachParserSheet && !transaction.rawNotificationText.isNullOrBlank()) {
+        app.dapter.finance.presentation.dialogs.TeachMessageSheet(
+            rawMessageText = transaction.rawNotificationText,
+            onDismiss = { showTeachParserSheet = false },
+            onSaveRule = { rule, _ ->
+                onTeachParser?.invoke(rule)
+                showTeachParserSheet = false
+            },
+            initialRuleName = transaction.merchant,
+            initialTransactionType = transaction.type,
+            defaultCategoryId = transaction.categoryId
+        )
+    }
 
     // Intercept hardware and gesture back navigation
     BackHandler {
@@ -527,7 +546,7 @@ fun TransactionDetailView(
 
                         // Amount Display
                         val groupNetAmount = if (isGroupParent) {
-                            TransactionGroup.calculateNetAmount(transaction, groupedChildren)
+                            TransactionGroup.calculateNetAmount(transaction, groupedChildren, exchangeRates)
                         } else transaction.amount
 
                         val isForeign = transaction.currency.isNotBlank() && transaction.currency.uppercase().trim() != "KZT"
@@ -1485,6 +1504,82 @@ fun TransactionDetailView(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                val canMarkAsLoan = onMarkAsLoan != null && !transaction.tags.contains("debt")
+                val canTeachParser = onTeachParser != null && !transaction.rawNotificationText.isNullOrBlank()
+                if (canMarkAsLoan || canTeachParser) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (canMarkAsLoan) {
+                            OutlinedButton(
+                                onClick = {
+                                    tactile.onClick()
+                                    onMarkAsLoan?.invoke(transaction)
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("detail_mark_as_loan_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Handshake,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Қарыз ретінде"
+                                        AppLanguage.RUSSIAN -> "Оформить как долг"
+                                        AppLanguage.ENGLISH -> "Mark as Loan"
+                                    },
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (canTeachParser) {
+                            OutlinedButton(
+                                onClick = {
+                                    tactile.onClick()
+                                    showTeachParserSheet = true
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("detail_teach_parser_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoFixHigh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Парсерді үйрету"
+                                        AppLanguage.RUSSIAN -> "Обучить парсер"
+                                        AppLanguage.ENGLISH -> "Teach Parser"
+                                    },
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

@@ -7,15 +7,21 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
+import androidx.room.withTransaction
 import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.data.local.UserProfile
 import app.dapter.finance.data.local.UserProfileManager
 import app.dapter.finance.data.local.entity.AccountEntity
 import app.dapter.finance.data.local.entity.BudgetEntity
 import app.dapter.finance.data.local.entity.CategoryEntity
+import app.dapter.finance.data.local.entity.ChatMessageEntity
 import app.dapter.finance.data.local.entity.CustomParserRuleEntity
 import app.dapter.finance.data.local.entity.DebtEntity
 import app.dapter.finance.data.local.entity.GoalEntity
+import app.dapter.finance.data.local.entity.ImpulseCooldownEntity
+import app.dapter.finance.data.local.entity.InstallmentEntity
+import app.dapter.finance.data.local.entity.P2PRuleEntity
+import app.dapter.finance.data.local.entity.RecurringRuleEntity
 import app.dapter.finance.data.local.entity.SubcategoryEntity
 import app.dapter.finance.data.local.entity.TransactionEntity
 import app.dapter.finance.data.security.Base64Compat
@@ -41,6 +47,11 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
+class EncryptedBackupPasswordException(
+    message: String,
+    cause: Throwable? = null
+) : IllegalArgumentException(message, cause)
+
 data class BackupRestoreSummary(
     val accountsRestored: Int,
     val categoriesRestored: Int,
@@ -50,7 +61,12 @@ data class BackupRestoreSummary(
     val userName: String,
     val photoRestored: Boolean,
     val debtsRestored: Int = 0,
-    val rulesRestored: Int = 0
+    val rulesRestored: Int = 0,
+    val recurringRulesRestored: Int = 0,
+    val p2pRulesRestored: Int = 0,
+    val impulseCooldownsRestored: Int = 0,
+    val chatMessagesRestored: Int = 0,
+    val installmentsRestored: Int = 0
 )
 
 object BackupManager {
@@ -154,15 +170,34 @@ object BackupManager {
     ): String {
         val root = JSONObject()
         root.put("version", if (!password.isNullOrBlank()) 2 else 1)
+        root.put("schemaVersion", 3)
         root.put("appName", "Dapter")
         root.put("createdAt", System.currentTimeMillis())
 
-        // 1. User profile
+        // 1. User profile (never serialize API secrets into portable backups)
         val userObj = JSONObject()
         userObj.put("name", profile.name)
         userObj.put("avatarPreset", profile.avatarPreset)
         userObj.put("useDynamicColor", profile.useDynamicColor)
         userObj.put("themeMode", profile.themeMode)
+        userObj.put("appLanguage", profile.appLanguage)
+        userObj.put("showNavLabels", profile.showNavLabels)
+        userObj.put("aiMascot", profile.aiMascot)
+        userObj.put("aiEngineMode", profile.aiEngineMode)
+        userObj.put("cloudAiModel", profile.cloudAiModel)
+        userObj.put("aiEnableThinking", profile.aiEnableThinking)
+        userObj.put("hourlyRate", profile.hourlyRate)
+        userObj.put("monthlyIncome", profile.monthlyIncome)
+        userObj.put("workingHoursPerWeek", profile.workingHoursPerWeek)
+        userObj.put("enableTimeCostLens", profile.enableTimeCostLens)
+        userObj.put("enableSmartRoundUp", profile.enableSmartRoundUp)
+        userObj.put("roundUpStep", profile.roundUpStep)
+        if (profile.roundUpTargetGoalId != null) {
+            userObj.put("roundUpTargetGoalId", profile.roundUpTargetGoalId)
+        }
+        userObj.put("virtualRoundUpSaved", profile.virtualRoundUpSaved)
+        userObj.put("totalImpulseSaved", profile.totalImpulseSaved)
+        userObj.put("lastCashReconciledTime", profile.lastCashReconciledTime)
 
         // Encode compressed avatar photo to Base64 if present
         if (!profile.photoUri.isNullOrBlank()) {
@@ -253,6 +288,10 @@ object BackupManager {
             if (tx.tagsString.isNotEmpty()) obj.put("tagsString", tx.tagsString)
             obj.put("isAutoCaptured", tx.isAutoCaptured)
             if (!tx.rawNotificationText.isNullOrEmpty()) obj.put("rawNotificationText", tx.rawNotificationText)
+            if (tx.splitParentId != null) obj.put("splitParentId", tx.splitParentId)
+            obj.put("isVerifiedFromStatement", tx.isVerifiedFromStatement)
+            obj.put("isExcludedFromAnalytics", tx.isExcludedFromAnalytics)
+            if (!tx.mccCode.isNullOrBlank()) obj.put("mccCode", tx.mccCode)
             transactionsArray.put(obj)
         }
         root.put("transactions", transactionsArray)
@@ -330,6 +369,96 @@ object BackupManager {
             rulesArray.put(obj)
         }
         root.put("custom_parser_rules", rulesArray)
+
+        // 10. Recurring Rules (Subscriptions & Scheduled Bills)
+        val recurringRules = database.recurringRuleDao().getAllRulesSync()
+        val recurringArray = JSONArray()
+        for (rule in recurringRules) {
+            val obj = JSONObject()
+            obj.put("id", rule.id)
+            obj.put("accountId", rule.accountId)
+            obj.put("title", rule.title)
+            obj.put("amount", rule.amount)
+            obj.put("frequency", rule.frequency)
+            obj.put("nextDueDate", rule.nextDueDate)
+            obj.put("categoryId", rule.categoryId)
+            obj.put("isAutoRecord", rule.isAutoRecord)
+            recurringArray.put(obj)
+        }
+        root.put("recurring_rules", recurringArray)
+
+        // 11. P2P Contact / Learned Merchant Rules
+        val p2pRules = database.p2pRuleDao().getAllRulesSync()
+        val p2pArray = JSONArray()
+        for (rule in p2pRules) {
+            val obj = JSONObject()
+            obj.put("id", rule.id)
+            obj.put("contactPattern", rule.contactPattern)
+            obj.put("categoryId", rule.categoryId)
+            if (rule.subcategoryId != null) obj.put("subcategoryId", rule.subcategoryId)
+            if (rule.merchantOverride.isNotEmpty()) obj.put("merchantOverride", rule.merchantOverride)
+            obj.put("matchCount", rule.matchCount)
+            obj.put("lastUsedTimestamp", rule.lastUsedTimestamp)
+            p2pArray.put(obj)
+        }
+        root.put("p2p_rules", p2pArray)
+
+        // 12. Impulse Cooldowns
+        val cooldowns = database.impulseCooldownDao().getAllCooldownsSync()
+        val cooldownsArray = JSONArray()
+        for (cd in cooldowns) {
+            val obj = JSONObject()
+            obj.put("id", cd.id)
+            obj.put("title", cd.title)
+            obj.put("targetAmount", cd.targetAmount)
+            obj.put("currency", cd.currency)
+            obj.put("createdAt", cd.createdAt)
+            obj.put("durationHours", cd.durationHours)
+            obj.put("status", cd.status)
+            if (cd.note.isNotEmpty()) obj.put("note", cd.note)
+            cooldownsArray.put(obj)
+        }
+        root.put("impulse_cooldowns", cooldownsArray)
+
+        // 13. AI Chat History (bounded to recent 200 messages)
+        val chatMessages = database.chatMessageDao().getRecentMessages(limit = 200)
+        val chatArray = JSONArray()
+        for (msg in chatMessages) {
+            val obj = JSONObject()
+            obj.put("id", msg.id)
+            obj.put("author", msg.author)
+            obj.put("text", msg.text)
+            obj.put("timestampMillis", msg.timestampMillis)
+            obj.put("isConfirmation", msg.isConfirmation)
+            if (!msg.backendMode.isNullOrBlank()) obj.put("backendMode", msg.backendMode)
+            if (!msg.metadataJson.isNullOrBlank()) obj.put("metadataJson", msg.metadataJson)
+            chatArray.put(obj)
+        }
+        root.put("chat_messages", chatArray)
+
+        // 14. Installments / BNPL
+        val installments = database.installmentDao().getAllInstallmentsSync()
+        val installmentsArray = JSONArray()
+        for (inst in installments) {
+            val obj = JSONObject()
+            obj.put("id", inst.id)
+            obj.put("title", inst.title)
+            obj.put("provider", inst.provider)
+            obj.put("totalAmount", inst.totalAmount)
+            obj.put("currency", inst.currency)
+            obj.put("totalMonths", inst.totalMonths)
+            obj.put("paidMonths", inst.paidMonths)
+            obj.put("monthlyPayment", inst.monthlyPayment)
+            obj.put("billingDayOfMonth", inst.billingDayOfMonth)
+            obj.put("startDateMillis", inst.startDateMillis)
+            obj.put("nextDueDateMillis", inst.nextDueDateMillis)
+            if (inst.linkedAccountId != null) obj.put("linkedAccountId", inst.linkedAccountId)
+            if (inst.categoryId != null) obj.put("categoryId", inst.categoryId)
+            if (inst.note.isNotEmpty()) obj.put("note", inst.note)
+            obj.put("isClosed", inst.isClosed)
+            installmentsArray.put(obj)
+        }
+        root.put("installments", installmentsArray)
 
         // Compact JSON (no pretty-print whitespace) + GZIP before AES-GCM encryption (~75-85% smaller)
         val jsonString = root.toString()
@@ -411,13 +540,17 @@ object BackupManager {
             val isEncrypted = rawRoot.optBoolean("encrypted", false)
             val root = if (isEncrypted) {
                 if (password.isNullOrBlank()) {
-                    return@withContext Result.failure(IllegalArgumentException("Бэкап зашифрован. Требуется пароль."))
+                    return@withContext Result.failure(
+                        EncryptedBackupPasswordException("Бэкап зашифрован. Требуется пароль.")
+                    )
                 }
                 try {
                     val decryptedJsonString = decryptPayload(fileContent, password)
                     JSONObject(decryptedJsonString)
                 } catch (e: Exception) {
-                    return@withContext Result.failure(IllegalArgumentException("Неверный пароль или повреждённые данные бэкапа", e))
+                    return@withContext Result.failure(
+                        EncryptedBackupPasswordException("Неверный пароль или повреждённые данные бэкапа", e)
+                    )
                 }
             } else {
                 rawRoot
@@ -441,6 +574,54 @@ object BackupManager {
                 if (userObj.has("avatarPreset")) {
                     userProfileManager.updateAvatarPreset(userObj.getString("avatarPreset"))
                 }
+                if (userObj.has("useDynamicColor")) {
+                    userProfileManager.setDynamicColor(userObj.optBoolean("useDynamicColor", false))
+                }
+                if (userObj.has("themeMode")) {
+                    userProfileManager.setThemeMode(userObj.optString("themeMode", "SYSTEM"))
+                }
+                if (userObj.has("appLanguage")) {
+                    userProfileManager.setAppLanguage(userObj.optString("appLanguage", "kk"))
+                }
+                if (userObj.has("showNavLabels")) {
+                    userProfileManager.setShowNavLabels(userObj.optBoolean("showNavLabels", true))
+                }
+                if (userObj.has("aiMascot")) {
+                    userProfileManager.setAiMascot(userObj.optString("aiMascot", "dapy"))
+                }
+                if (userObj.has("aiEngineMode")) {
+                    userProfileManager.setAiEngineMode(userObj.optString("aiEngineMode", "LOCAL"))
+                }
+                if (userObj.has("cloudAiModel")) {
+                    userProfileManager.setCloudAiModel(userObj.optString("cloudAiModel", ""))
+                }
+                if (userObj.has("aiEnableThinking")) {
+                    userProfileManager.setAiEnableThinking(userObj.optBoolean("aiEnableThinking", false))
+                }
+                if (userObj.has("hourlyRate") || userObj.has("monthlyIncome") || userObj.has("enableTimeCostLens")) {
+                    val current = userProfileManager.profileFlow.value
+                    userProfileManager.updateTimeCostSettings(
+                        hourlyRate = userObj.optDouble("hourlyRate", current.hourlyRate),
+                        monthlyIncome = userObj.optDouble("monthlyIncome", current.monthlyIncome),
+                        workingHoursPerWeek = userObj.optInt("workingHoursPerWeek", current.workingHoursPerWeek),
+                        enabled = userObj.optBoolean("enableTimeCostLens", current.enableTimeCostLens)
+                    )
+                }
+                if (userObj.has("enableSmartRoundUp") || userObj.has("roundUpStep")) {
+                    val current = userProfileManager.profileFlow.value
+                    val goalId = if (userObj.has("roundUpTargetGoalId") && !userObj.isNull("roundUpTargetGoalId")) {
+                        userObj.optLong("roundUpTargetGoalId").takeIf { it > 0L }
+                    } else null
+                    userProfileManager.updateSmartRoundUpSettings(
+                        enabled = userObj.optBoolean("enableSmartRoundUp", current.enableSmartRoundUp),
+                        step = userObj.optInt("roundUpStep", current.roundUpStep),
+                        targetGoalId = goalId
+                    )
+                }
+                if (userObj.has("lastCashReconciledTime")) {
+                    val ts = userObj.optLong("lastCashReconciledTime", 0L)
+                    if (ts > 0L) userProfileManager.setLastCashReconciledTime(ts)
+                }
                 if (userObj.has("photoBase64")) {
                     val base64 = userObj.getString("photoBase64")
                     if (base64.isNotBlank()) {
@@ -454,7 +635,7 @@ object BackupManager {
                 }
             }
 
-            // 2. Restore Accounts
+            // Parse all Room tables before opening the atomic transaction so malformed JSON never leaves a partial DB
             val accountsList = mutableListOf<AccountEntity>()
             if (root.has("accounts")) {
                 val arr = root.getJSONArray("accounts")
@@ -474,12 +655,8 @@ object BackupManager {
                         )
                     )
                 }
-                for (acc in accountsList) {
-                    database.accountDao().insertAccount(acc)
-                }
             }
 
-            // 3. Restore Categories
             val categoriesList = mutableListOf<CategoryEntity>()
             if (root.has("categories")) {
                 val arr = root.getJSONArray("categories")
@@ -496,12 +673,8 @@ object BackupManager {
                         )
                     )
                 }
-                if (categoriesList.isNotEmpty()) {
-                    database.categoryDao().insertCategories(categoriesList)
-                }
             }
 
-            // 4. Restore Subcategories
             val subcategoriesList = mutableListOf<SubcategoryEntity>()
             if (root.has("subcategories")) {
                 val arr = root.getJSONArray("subcategories")
@@ -517,12 +690,8 @@ object BackupManager {
                         )
                     )
                 }
-                if (subcategoriesList.isNotEmpty()) {
-                    database.subcategoryDao().insertSubcategories(subcategoriesList)
-                }
             }
 
-            // 5. Restore Transactions
             val transactionsList = mutableListOf<TransactionEntity>()
             if (root.has("transactions")) {
                 val arr = root.getJSONArray("transactions")
@@ -543,20 +712,19 @@ object BackupManager {
                             note = obj.optString("note", ""),
                             tagsString = obj.optString("tagsString", obj.optString("tags", "")),
                             isAutoCaptured = obj.optBoolean("isAutoCaptured", obj.optBoolean("isAutoParsed", false)),
-                            rawNotificationText = obj.optString("rawNotificationText").ifBlank { null }
+                            rawNotificationText = obj.optString("rawNotificationText").ifBlank { null },
+                            splitParentId = if (obj.has("splitParentId") && !obj.isNull("splitParentId")) obj.getLong("splitParentId") else null,
+                            isVerifiedFromStatement = obj.optBoolean("isVerifiedFromStatement", false),
+                            isExcludedFromAnalytics = obj.optBoolean("isExcludedFromAnalytics", false),
+                            mccCode = obj.optString("mccCode").ifBlank { null }
                         )
                     )
                 }
-                if (transactionsList.isNotEmpty()) {
-                    database.transactionDao().insertTransactions(transactionsList)
-                }
             }
 
-            // 6. Restore Goals
-            var goalsCount = 0
+            val goalsList = mutableListOf<GoalEntity>()
             if (root.has("goals")) {
                 val arr = root.getJSONArray("goals")
-                val goalsList = mutableListOf<GoalEntity>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
                     goalsList.add(
@@ -573,17 +741,11 @@ object BackupManager {
                         )
                     )
                 }
-                if (goalsList.isNotEmpty()) {
-                    database.goalDao().insertGoals(goalsList)
-                    goalsCount = goalsList.size
-                }
             }
 
-            // 7. Restore Budgets
-            var budgetsCount = 0
+            val budgetsList = mutableListOf<BudgetEntity>()
             if (root.has("budgets")) {
                 val arr = root.getJSONArray("budgets")
-                val budgetsList = mutableListOf<BudgetEntity>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
                     budgetsList.add(
@@ -596,17 +758,11 @@ object BackupManager {
                         )
                     )
                 }
-                if (budgetsList.isNotEmpty()) {
-                    database.budgetDao().insertBudgets(budgetsList)
-                    budgetsCount = budgetsList.size
-                }
             }
 
-            // 8. Restore Debts
-            var debtsCount = 0
+            val debtsList = mutableListOf<DebtEntity>()
             if (root.has("debts")) {
                 val arr = root.getJSONArray("debts")
-                val debtsList = mutableListOf<DebtEntity>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
                     debtsList.add(
@@ -627,17 +783,11 @@ object BackupManager {
                         )
                     )
                 }
-                if (debtsList.isNotEmpty()) {
-                    database.debtDao().insertDebts(debtsList)
-                    debtsCount = debtsList.size
-                }
             }
 
-            // 9. Restore Custom Parser Rules
-            var rulesCount = 0
+            val rulesList = mutableListOf<CustomParserRuleEntity>()
             if (root.has("custom_parser_rules")) {
                 val arr = root.getJSONArray("custom_parser_rules")
-                val rulesList = mutableListOf<CustomParserRuleEntity>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
                     rulesList.add(
@@ -656,9 +806,154 @@ object BackupManager {
                         )
                     )
                 }
+            }
+
+            val recurringList = mutableListOf<RecurringRuleEntity>()
+            if (root.has("recurring_rules")) {
+                val arr = root.getJSONArray("recurring_rules")
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    recurringList.add(
+                        RecurringRuleEntity(
+                            id = obj.optLong("id", 0L),
+                            accountId = obj.getLong("accountId"),
+                            title = obj.getString("title"),
+                            amount = obj.getDouble("amount"),
+                            frequency = obj.optString("frequency", "MONTHLY"),
+                            nextDueDate = obj.optLong("nextDueDate", System.currentTimeMillis()),
+                            categoryId = obj.getLong("categoryId"),
+                            isAutoRecord = obj.optBoolean("isAutoRecord", false)
+                        )
+                    )
+                }
+            }
+
+            val p2pList = mutableListOf<P2PRuleEntity>()
+            if (root.has("p2p_rules")) {
+                val arr = root.getJSONArray("p2p_rules")
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    p2pList.add(
+                        P2PRuleEntity(
+                            id = obj.optLong("id", 0L),
+                            contactPattern = obj.getString("contactPattern"),
+                            categoryId = obj.getLong("categoryId"),
+                            subcategoryId = if (obj.has("subcategoryId") && !obj.isNull("subcategoryId")) obj.getLong("subcategoryId") else null,
+                            merchantOverride = obj.optString("merchantOverride", ""),
+                            matchCount = obj.optInt("matchCount", 1),
+                            lastUsedTimestamp = obj.optLong("lastUsedTimestamp", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+
+            val cooldownsList = mutableListOf<ImpulseCooldownEntity>()
+            if (root.has("impulse_cooldowns")) {
+                val arr = root.getJSONArray("impulse_cooldowns")
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    cooldownsList.add(
+                        ImpulseCooldownEntity(
+                            id = obj.optLong("id", 0L),
+                            title = obj.getString("title"),
+                            targetAmount = obj.getDouble("targetAmount"),
+                            currency = obj.optString("currency", "KZT"),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                            durationHours = obj.optInt("durationHours", 48),
+                            status = obj.optString("status", "PENDING"),
+                            note = obj.optString("note", "")
+                        )
+                    )
+                }
+            }
+
+            val chatList = mutableListOf<ChatMessageEntity>()
+            if (root.has("chat_messages")) {
+                val arr = root.getJSONArray("chat_messages")
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    chatList.add(
+                        ChatMessageEntity(
+                            id = obj.getString("id"),
+                            author = obj.getString("author"),
+                            text = obj.getString("text"),
+                            timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis()),
+                            isConfirmation = obj.optBoolean("isConfirmation", false),
+                            backendMode = obj.optString("backendMode").ifBlank { null },
+                            metadataJson = obj.optString("metadataJson").ifBlank { null }
+                        )
+                    )
+                }
+            }
+
+            // 14. Restore Installments / BNPL
+            val installmentsList = mutableListOf<InstallmentEntity>()
+            if (root.has("installments")) {
+                val arr = root.getJSONArray("installments")
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    installmentsList.add(
+                        InstallmentEntity(
+                            id = obj.optLong("id", 0L),
+                            title = obj.getString("title"),
+                            provider = obj.optString("provider", "KASPI_0_0_12"),
+                            totalAmount = obj.optDouble("totalAmount", 0.0),
+                            currency = obj.optString("currency", "KZT"),
+                            totalMonths = obj.optInt("totalMonths", 12),
+                            paidMonths = obj.optInt("paidMonths", 0),
+                            monthlyPayment = obj.optDouble("monthlyPayment", 0.0),
+                            billingDayOfMonth = obj.optInt("billingDayOfMonth", 15),
+                            startDateMillis = obj.optLong("startDateMillis", System.currentTimeMillis()),
+                            nextDueDateMillis = obj.optLong("nextDueDateMillis", System.currentTimeMillis()),
+                            linkedAccountId = if (obj.has("linkedAccountId") && !obj.isNull("linkedAccountId")) obj.getLong("linkedAccountId") else null,
+                            categoryId = if (obj.has("categoryId") && !obj.isNull("categoryId")) obj.getLong("categoryId") else null,
+                            note = obj.optString("note", ""),
+                            isClosed = obj.optBoolean("isClosed", false)
+                        )
+                    )
+                }
+            }
+
+            // Persist all tables atomically inside a single Room transaction
+            database.withTransaction {
+                for (acc in accountsList) {
+                    database.accountDao().insertAccount(acc)
+                }
+                if (categoriesList.isNotEmpty()) {
+                    database.categoryDao().insertCategories(categoriesList)
+                }
+                if (subcategoriesList.isNotEmpty()) {
+                    database.subcategoryDao().insertSubcategories(subcategoriesList)
+                }
+                if (transactionsList.isNotEmpty()) {
+                    database.transactionDao().insertTransactions(transactionsList)
+                }
+                if (goalsList.isNotEmpty()) {
+                    database.goalDao().insertGoals(goalsList)
+                }
+                if (budgetsList.isNotEmpty()) {
+                    database.budgetDao().insertBudgets(budgetsList)
+                }
+                if (debtsList.isNotEmpty()) {
+                    database.debtDao().insertDebts(debtsList)
+                }
                 if (rulesList.isNotEmpty()) {
                     database.customParserRuleDao().insertRules(rulesList)
-                    rulesCount = rulesList.size
+                }
+                for (rule in recurringList) {
+                    database.recurringRuleDao().insertRule(rule)
+                }
+                for (p2p in p2pList) {
+                    database.p2pRuleDao().insertRule(p2p)
+                }
+                for (cd in cooldownsList) {
+                    database.impulseCooldownDao().insertCooldown(cd)
+                }
+                for (msg in chatList) {
+                    database.chatMessageDao().upsertMessage(msg)
+                }
+                if (installmentsList.isNotEmpty()) {
+                    database.installmentDao().insertInstallments(installmentsList)
                 }
             }
 
@@ -667,12 +962,17 @@ object BackupManager {
                     accountsRestored = accountsList.size,
                     categoriesRestored = categoriesList.size,
                     transactionsRestored = transactionsList.size,
-                    goalsRestored = goalsCount,
-                    budgetsRestored = budgetsCount,
+                    goalsRestored = goalsList.size,
+                    budgetsRestored = budgetsList.size,
                     userName = restoredName,
                     photoRestored = photoRestored,
-                    debtsRestored = debtsCount,
-                    rulesRestored = rulesCount
+                    debtsRestored = debtsList.size,
+                    rulesRestored = rulesList.size,
+                    recurringRulesRestored = recurringList.size,
+                    p2pRulesRestored = p2pList.size,
+                    impulseCooldownsRestored = cooldownsList.size,
+                    chatMessagesRestored = chatList.size,
+                    installmentsRestored = installmentsList.size
                 )
             )
         } catch (e: Exception) {

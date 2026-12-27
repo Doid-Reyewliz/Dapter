@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
@@ -59,6 +60,7 @@ import app.dapter.finance.domain.model.TransactionGroup
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.formatCurrencyAmount
 import app.dapter.finance.presentation.components.formatKzt
 import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.localization.LocalAppStrings
@@ -85,7 +87,8 @@ fun AddToGroupBottomSheet(
     categories: List<Category>,
     accounts: List<Account>,
     onDismiss: () -> Unit,
-    onConfirmGroup: (parent: Transaction, additionalChildren: List<Transaction>) -> Unit
+    onConfirmGroup: (parent: Transaction, additionalChildren: List<Transaction>) -> Unit,
+    exchangeRates: Map<String, Double> = CurrencyRateService.DEFAULT_RATES
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val strings = LocalAppStrings.current
@@ -128,8 +131,14 @@ fun AddToGroupBottomSheet(
         allTransactions.filter { it.id in selectedChildIds }
     }
 
-    val netAmount = remember(targetParent, selectedChildTxs) {
-        TransactionGroup.calculateNetAmount(targetParent, selectedChildTxs)
+    val netAmount = remember(targetParent, selectedChildTxs, exchangeRates) {
+        TransactionGroup.calculateNetAmount(targetParent, selectedChildTxs, exchangeRates)
+    }
+    val hasMixedCurrencies = remember(targetParent, selectedChildTxs) {
+        TransactionGroup.hasMixedCurrencies(targetParent, selectedChildTxs)
+    }
+    val netAmountKzt = remember(targetParent, selectedChildTxs, exchangeRates) {
+        TransactionGroup.calculateNetAmountInCurrency(targetParent, selectedChildTxs, "KZT", exchangeRates)
     }
 
     ModalBottomSheet(
@@ -358,7 +367,7 @@ fun AddToGroupBottomSheet(
                                     TransactionType.TRANSFER -> MaterialTheme.colorScheme.primary
                                 }
                                 Text(
-                                    text = "$amountSign${formatKzt(tx.amount)}",
+                                    text = "$amountSign${formatCurrencyAmount(tx.amount, tx.currency)}",
                                     style = MaterialTheme.typography.bodyMediumEmphasized.tabularMoney(),
                                     color = amountColor
                                 )
@@ -395,7 +404,7 @@ fun AddToGroupBottomSheet(
                                 if (netAmount >= 0) "-" else "+"
                             } else "+"
                             Text(
-                                text = "$sign${formatKzt(displayNet)}",
+                                text = "$sign${formatCurrencyAmount(displayNet, targetParent.currency)}",
                                 style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
                                 color = if (targetParent.type == TransactionType.EXPENSE) {
                                     MaterialTheme.colorScheme.onSurface
@@ -403,6 +412,13 @@ fun AddToGroupBottomSheet(
                                     MaterialTheme.incomeColor
                                 }
                             )
+                            if (hasMixedCurrencies || TransactionGroup.normalizeCurrency(targetParent.currency) != "KZT") {
+                                Text(
+                                    text = "≈ $sign${formatKzt(kotlin.math.abs(netAmountKzt))}",
+                                    style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
 
                         Button(

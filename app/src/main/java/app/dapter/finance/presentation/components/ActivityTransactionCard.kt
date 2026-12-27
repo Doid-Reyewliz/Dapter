@@ -206,6 +206,7 @@ fun ActivityTransactionCard(
     account: Account?,
     subcategories: List<Subcategory> = emptyList(),
     children: List<Transaction> = emptyList(),
+    exchangeRates: Map<String, Double> = app.dapter.finance.data.currency.CurrencyRateService.DEFAULT_RATES,
     kztEquivalent: Double = tx.amount,
     isNewlyAdded: Boolean = false,
     isSelected: Boolean = false,
@@ -232,7 +233,7 @@ fun ActivityTransactionCard(
     }
 
     val isGroupParent = children.isNotEmpty()
-    val netAmount = if (isGroupParent) TransactionGroup.calculateNetAmount(tx, children) else tx.amount
+    val netAmount = if (isGroupParent) TransactionGroup.calculateNetAmount(tx, children, exchangeRates) else tx.amount
 
     val categoryColor = remember(category) { CategoryVisualRegistry.getColor(category?.colorHex) }
     val catShape = remember(category) { CategoryVisualRegistry.getCategoryShape(category?.iconName) }

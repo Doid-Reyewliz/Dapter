@@ -40,8 +40,12 @@ object MainUiStateCalculations {
     ): Double {
         val children = groupedChildrenMap[tx.id] ?: emptyList()
         if (children.isEmpty()) return txAmountInKzt(tx, exchangeRates)
-        val netAmt = TransactionGroup.calculateNetAmount(tx, children)
-        return convertToKzt(netAmt, tx.currency, exchangeRates)
+        return TransactionGroup.calculateNetAmountInCurrency(
+            parent = tx,
+            children = children,
+            targetCurrency = "KZT",
+            exchangeRates = exchangeRates
+        )
     }
 
     fun computeGroupedChildren(transactions: List<Transaction>): Map<Long, List<Transaction>> =
@@ -335,8 +339,16 @@ object MainUiStateCalculations {
     fun computeUnreviewedCount(transactions: List<Transaction>): Int =
         transactions.count { !it.isVerifiedFromStatement && !it.isExcludedFromAnalytics }
 
-    fun computeUpcomingBills(recurringRules: List<RecurringRule>, debts: List<Debt>): List<CalendarBillEvent> =
-        SubscriptionCalendarEngine.getUpcomingBills(recurringRules, debts)
+    fun computeUpcomingBills(
+        recurringRules: List<RecurringRule>,
+        debts: List<Debt>,
+        installments: List<app.dapter.finance.domain.model.Installment> = emptyList()
+    ): List<CalendarBillEvent> =
+        SubscriptionCalendarEngine.getUpcomingBills(
+            recurringRules = recurringRules,
+            debts = debts,
+            installments = installments
+        )
 
     fun computeCurrentWeekDays(
         transactions: List<Transaction>,

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Search
@@ -104,6 +105,8 @@ import app.dapter.finance.presentation.components.ProfileAvatarButton
 import app.dapter.finance.presentation.components.formatRelativeDateTitle
 import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.dialogs.AddToGroupBottomSheet
+import app.dapter.finance.presentation.dialogs.BatchEditTransactionsBottomSheet
+import app.dapter.finance.presentation.dialogs.BatchTransactionEditRequest
 import app.dapter.finance.presentation.dialogs.CustomDateRangeDialog
 import app.dapter.finance.presentation.dialogs.GroupTransactionsBottomSheet
 import app.dapter.finance.presentation.localization.AppLanguage
@@ -177,6 +180,11 @@ fun TransactionsScreen(
     onOnlyThisOneCategoryMove: () -> Unit = {},
     onUndoLearnedCategoryMove: () -> Unit = {},
     onDismissLearnedCategoryMove: () -> Unit = {},
+    onOpenBatchEditSheet: () -> Unit = {},
+    onCloseBatchEditSheet: () -> Unit = {},
+    onApplyBatchEdit: (BatchTransactionEditRequest) -> Unit = {},
+    onMarkAsLoan: ((Transaction) -> Unit)? = null,
+    onSaveParserRule: ((app.dapter.finance.data.local.entity.CustomParserRuleEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tabState = remember(state) { state.toTransactionsTabState() }
@@ -214,6 +222,11 @@ fun TransactionsScreen(
         onOnlyThisOneCategoryMove = onOnlyThisOneCategoryMove,
         onUndoLearnedCategoryMove = onUndoLearnedCategoryMove,
         onDismissLearnedCategoryMove = onDismissLearnedCategoryMove,
+        onOpenBatchEditSheet = onOpenBatchEditSheet,
+        onCloseBatchEditSheet = onCloseBatchEditSheet,
+        onApplyBatchEdit = onApplyBatchEdit,
+        onMarkAsLoan = onMarkAsLoan,
+        onSaveParserRule = onSaveParserRule,
         modifier = modifier
     )
 }
@@ -259,6 +272,11 @@ fun TransactionsScreen(
     onOnlyThisOneCategoryMove: () -> Unit = {},
     onUndoLearnedCategoryMove: () -> Unit = {},
     onDismissLearnedCategoryMove: () -> Unit = {},
+    onOpenBatchEditSheet: () -> Unit = {},
+    onCloseBatchEditSheet: () -> Unit = {},
+    onApplyBatchEdit: (BatchTransactionEditRequest) -> Unit = {},
+    onMarkAsLoan: ((Transaction) -> Unit)? = null,
+    onSaveParserRule: ((app.dapter.finance.data.local.entity.CustomParserRuleEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -322,7 +340,8 @@ fun TransactionsScreen(
             onDismiss = onCloseGroupDialog,
             onConfirmGroup = { parent, children ->
                 onGroupTransactions(parent.id, children.map { it.id })
-            }
+            },
+            exchangeRates = state.exchangeRates
         )
     }
 
@@ -335,7 +354,21 @@ fun TransactionsScreen(
             onDismiss = onCloseAddToGroupSheet,
             onConfirmGroup = { parent, additionalChildren ->
                 onGroupTransactions(parent.id, additionalChildren.map { it.id })
-            }
+            },
+            exchangeRates = state.exchangeRates
+        )
+    }
+
+    if (state.showBatchEditSheet) {
+        val selectedForBatch = remember(state.selectedTransactionIdsForGrouping, state.transactions) {
+            state.transactions.filter { it.id in state.selectedTransactionIdsForGrouping }
+        }
+        BatchEditTransactionsBottomSheet(
+            selectedTransactions = selectedForBatch,
+            categories = state.categories,
+            subcategories = state.subcategories,
+            onDismiss = onCloseBatchEditSheet,
+            onApply = onApplyBatchEdit
         )
     }
 
@@ -541,6 +574,8 @@ fun TransactionsScreen(
                     onUngroupChild = onDetailUngroupChild,
                     onUngroupAll = onDetailUngroupAll,
                     onOpenAddToGroup = onOpenAddToGroupSheet,
+                    onMarkAsLoan = onMarkAsLoan,
+                    onTeachParser = onSaveParserRule,
                     sharedBoundsKey = "tx_card_${currentDetailTx.id}"
                 )
             } else {
@@ -710,6 +745,34 @@ fun TransactionsScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                    }
+
+                                    if (state.selectedTransactionIdsForGrouping.isNotEmpty()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                tactile.onClick()
+                                                onOpenBatchEditSheet()
+                                            },
+                                            shapes = ButtonDefaults.shapes(),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("transactions_batch_edit_btn")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = strings.editWord,
+                                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
 
                                     if (state.selectedTransactionIdsForGrouping.size >= 2) {
@@ -1617,6 +1680,7 @@ fun TransactionsScreen(
                                     account = account,
                                     subcategories = state.subcategories,
                                     children = children,
+                                    exchangeRates = state.exchangeRates,
                                     kztEquivalent = kztEquivalent,
                                     isNewlyAdded = isNewlyAdded,
                                     isSelected = isSelected,
@@ -1637,40 +1701,81 @@ fun TransactionsScreen(
                     }
                 }
 
-                // Floating Action Pill when 2+ transactions selected
-                if (state.isSelectionMode && state.selectedTransactionIdsForGrouping.size >= 2) {
-                    Surface(
-                        onClick = {
-                            tactile.onClick()
-                            onOpenGroupDialog()
-                        },
-                        shape = PillShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shadowElevation = 6.dp,
+                // Floating Action Pill bar when 1+ transactions selected (Batch Edit + Group for 2+)
+                if (state.isSelectionMode && state.selectedTransactionIdsForGrouping.isNotEmpty()) {
+                    Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 16.dp)
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Surface(
+                            onClick = {
+                                tactile.onClick()
+                                onOpenBatchEditSheet()
+                            },
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("transactions_floating_batch_edit_pill")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Layers,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "${strings.groupTransactions} (${state.selectedTransactionIdsForGrouping.size})",
-                                style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "${strings.editWord} (${state.selectedTransactionIdsForGrouping.size})",
+                                    style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (state.selectedTransactionIdsForGrouping.size >= 2) {
+                            Surface(
+                                onClick = {
+                                    tactile.onClick()
+                                    onOpenGroupDialog()
+                                },
+                                shape = PillShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                shadowElevation = 6.dp,
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Layers,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "${strings.groupTransactions} (${state.selectedTransactionIdsForGrouping.size})",
+                                        style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }

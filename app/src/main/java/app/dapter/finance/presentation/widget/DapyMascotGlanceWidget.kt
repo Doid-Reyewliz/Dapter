@@ -48,6 +48,7 @@ import androidx.glance.unit.ColorProvider
 import app.dapter.finance.DapterApp
 import app.dapter.finance.MainActivity
 import app.dapter.finance.R
+import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.data.local.FinDatabase
 import app.dapter.finance.data.local.UserProfileManager
 import app.dapter.finance.domain.util.MoneyMath
@@ -289,9 +290,26 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                 }
                 .sumOf { it.amount }
 
+            val hideAmounts = app?.userProfileManager?.profileFlow?.value?.hideWidgetAmounts
+                ?: UserProfileManager.isWidgetPrivacyEnabled(context)
             val allBudgets = db.budgetDao().getAllBudgetsSync()
             val budgets = allBudgets.filter { it.monthKey == monthKey }.ifEmpty { allBudgets }
             val accounts = db.accountDao().getAllAccountsSync()
+            val rateService = CurrencyRateService.getInstance(context)
+            val endOfMonthCal = Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, maxDays)
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59)
+                set(Calendar.MILLISECOND, 999)
+            }
+            val nowMs = System.currentTimeMillis()
+            val pendingInstallmentsKzt = runCatching {
+                db.installmentDao().getActiveInstallmentsSync()
+                    .map { it.toDomain() }
+                    .filter { !it.isClosed && it.remainingMonths > 0 && it.nextDueDateMillis in nowMs..endOfMonthCal.timeInMillis }
+                    .sumOf { rateService.convert(it.monthlyPayment, it.currency.ifBlank { "KZT" }, "KZT") }
+            }.getOrDefault(0.0)
 
             val hasActivity = allTxs.isNotEmpty() || budgets.isNotEmpty() || accounts.any { it.balance > 0.0 }
 
@@ -304,7 +322,7 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
 
             if (budgets.isNotEmpty()) {
                 val totalBudget = budgets.sumOf { it.amountLimit + it.rolloverAmount }
-                val remaining = maxOf(0.0, totalBudget - monthSpent)
+                val remaining = maxOf(0.0, totalBudget - monthSpent - pendingInstallmentsKzt)
                 dailySafe = remaining / daysRemaining
                 referenceBudget = totalBudget
                 usedFraction = if (totalBudget > 0.0 && monthSpent > 0.0) {
@@ -322,9 +340,9 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                 isWarningPace = !isOverBudget && totalBudget > 0.0 && usedFraction > expectedFraction + 0.10f
             } else {
                 val liquidBalance = accounts
-                    .filter { it.type in setOf("CHECKING", "CASH", "CARD", "DEBIT_CARD") }
-                    .sumOf { it.balance }
-                val safeLiquid = maxOf(0.0, liquidBalance)
+                    .filter { !it.isArchived && it.type in setOf("CHECKING", "CASH", "CARD", "DEBIT_CARD") }
+                    .sumOf { rateService.convert(it.balance, it.currency.ifBlank { "KZT" }, "KZT") }
+                val safeLiquid = maxOf(0.0, liquidBalance - pendingInstallmentsKzt)
                 dailySafe = safeLiquid / daysRemaining
                 referenceBudget = maxOf(safeLiquid + monthSpent, monthIncome, 0.0)
                 usedFraction = if (referenceBudget > 0.0 && monthSpent > 0.0) {
@@ -347,14 +365,24 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
             val statusBadge = localizedStatusBadge(lang, hasActivity, isOverBudget, isWarningPace, spentToday <= 0.0)
             val speech = localizedSpeech(lang, hasActivity, isOverBudget, isWarningPace, spentToday <= 0.0)
 
-            val heroAmount = if (hasActivity) "${MoneyMath.formatMoney(dailySafe)} ₸" else "—"
-            val compactAmount = if (hasActivity) formatCompactKzt(dailySafe, lang) else "—"
-            val spentTodayText = when (lang) {
-                AppLanguage.KAZAKH -> "Бүгін: ${MoneyMath.formatMoney(spentToday)} ₸"
-                AppLanguage.RUSSIAN -> "Сегодня: ${MoneyMath.formatMoney(spentToday)} ₸"
-                AppLanguage.ENGLISH -> "Today: ${MoneyMath.formatMoney(spentToday)} ₸"
+            val heroAmount = when {
+                hideAmounts -> "•••• ₸"
+                hasActivity -> "${MoneyMath.formatMoney(dailySafe)} ₸"
+                else -> "—"
             }
-            val monthSummaryText = if (hasActivity && referenceBudget > 0.0) {
+            val compactAmount = when {
+                hideAmounts -> "•••• ₸"
+                hasActivity -> formatCompactKzt(dailySafe, lang)
+                else -> "—"
+            }
+            val spentTodayText = when (lang) {
+                AppLanguage.KAZAKH -> "Бүгін: ${if (hideAmounts) "•••• ₸" else "${MoneyMath.formatMoney(spentToday)} ₸"}"
+                AppLanguage.RUSSIAN -> "Сегодня: ${if (hideAmounts) "•••• ₸" else "${MoneyMath.formatMoney(spentToday)} ₸"}"
+                AppLanguage.ENGLISH -> "Today: ${if (hideAmounts) "•••• ₸" else "${MoneyMath.formatMoney(spentToday)} ₸"}"
+            }
+            val monthSummaryText = if (hideAmounts) {
+                "•••• / •••• ₸"
+            } else if (hasActivity && referenceBudget > 0.0) {
                 "${formatCompactKzt(monthSpent, lang)} / ${formatCompactKzt(referenceBudget, lang)}"
             } else {
                 when (lang) {

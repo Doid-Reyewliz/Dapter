@@ -2,6 +2,7 @@ package app.dapter.finance.domain.heuristics
 
 import app.dapter.finance.domain.model.Debt
 import app.dapter.finance.domain.model.DebtType
+import app.dapter.finance.domain.model.Installment
 import app.dapter.finance.domain.model.RecurringFrequency
 import app.dapter.finance.domain.model.RecurringRule
 import app.dapter.finance.domain.model.Subcategory
@@ -422,7 +423,8 @@ object SubscriptionCalendarEngine {
         debts: List<Debt>,
         defaultCurrency: String = "KZT",
         nowMillis: Long = System.currentTimeMillis(),
-        horizonDays: Int = 7
+        horizonDays: Int = 7,
+        installments: List<Installment> = emptyList()
     ): List<CalendarBillEvent> {
         val minWindowMillis = nowMillis - 3 * DAY_MS
         val maxWindowMillis = nowMillis + horizonDays * DAY_MS
@@ -471,6 +473,30 @@ object SubscriptionCalendarEngine {
                         isAutoRecord = false,
                         isPaidOrElapsed = dueMillis < nowMillis,
                         categoryHint = debt.note.takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
+
+        for (inst in installments) {
+            if (inst.isClosed || inst.remainingMonths <= 0) continue
+            val dueMillis = inst.nextDueDateMillis
+            if (dueMillis in minWindowMillis..maxWindowMillis) {
+                val cal = Calendar.getInstance().apply { timeInMillis = dueMillis }
+                result.add(
+                    CalendarBillEvent(
+                        id = "radar_installment_${inst.id}",
+                        sourceId = inst.id,
+                        title = "${inst.provider.displayName}: ${inst.title}",
+                        amount = inst.monthlyPayment,
+                        currency = inst.currency.ifBlank { defaultCurrency },
+                        dayOfMonth = cal.get(Calendar.DAY_OF_MONTH),
+                        dueDateMillis = dueMillis,
+                        source = CalendarBillSource.RECURRING_RULE,
+                        frequency = RecurringFrequency.MONTHLY,
+                        isAutoRecord = false,
+                        isPaidOrElapsed = dueMillis < nowMillis,
+                        categoryHint = "${inst.safePaidMonths + 1}/${inst.safeTotalMonths}"
                     )
                 )
             }

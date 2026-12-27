@@ -2,7 +2,11 @@ package app.dapter.finance.presentation.screens
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -101,17 +105,18 @@ fun ReceiptScannerScreen(
     state: MainUiState,
     onBack: () -> Unit,
     onSaveTransaction: (Transaction) -> Unit = {},
-    analyzer: ReceiptImageAnalyzer = remember { DefaultReceiptImageAnalyzer() }
+    analyzer: ReceiptImageAnalyzer = remember { DefaultReceiptImageAnalyzer() },
+    receiptStructurer: AiReceiptStructurer? = null,
+    aiCategorizer: AiMerchantCategorizer? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val receiptStructurer = remember {
-        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<AiReceiptStructurer>()
-            ?: AiReceiptStructurer()
+    val deps = app.dapter.finance.presentation.di.LocalAppScreenDependencies.current
+    val resolvedReceiptStructurer = remember(receiptStructurer, deps.receiptStructurer) {
+        receiptStructurer ?: deps.receiptStructurer ?: AiReceiptStructurer()
     }
-    val aiCategorizer = remember {
-        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<AiMerchantCategorizer>()
-            ?: AiMerchantCategorizer()
+    val resolvedAiCategorizer = remember(aiCategorizer, deps.aiCategorizer) {
+        aiCategorizer ?: deps.aiCategorizer ?: AiMerchantCategorizer()
     }
 
     var rawInput by rememberSaveable { mutableStateOf("") }
@@ -233,7 +238,7 @@ fun ReceiptScannerScreen(
             parseInput(result.rawText)
             // Enrich non-QR OCR receipts with multi-line + on-device AI structuring
             scope.launch {
-                val structured = runCatching { receiptStructurer.structureOcrReceipt(result.rawText) }.getOrNull()
+                val structured = runCatching { resolvedReceiptStructurer.structureOcrReceipt(result.rawText) }.getOrNull()
                 if (structured != null) {
                     if (structured.merchant.isNotBlank()) {
                         merchant = structured.merchant
@@ -266,7 +271,7 @@ fun ReceiptScannerScreen(
                             note = result.rawText.take(200),
                         )
                         val suggestion = runCatching {
-                            aiCategorizer.suggestCategory(syntheticTx, state.categories, state.subcategories, state.transactions)
+                            resolvedAiCategorizer.suggestCategory(syntheticTx, state.categories, state.subcategories, state.transactions)
                         }.getOrNull()
                         if (suggestion != null) {
                             selectedCategoryId = suggestion.suggestedCategory.id
@@ -311,7 +316,7 @@ fun ReceiptScannerScreen(
                     note = rawFallback.take(200),
                 )
                 val suggestion = runCatching {
-                    aiCategorizer.suggestCategory(syntheticTx, state.categories, state.subcategories, state.transactions)
+                    resolvedAiCategorizer.suggestCategory(syntheticTx, state.categories, state.subcategories, state.transactions)
                 }.getOrNull()
                 if (suggestion != null) {
                     selectedCategoryId = suggestion.suggestedCategory.id
@@ -324,10 +329,10 @@ fun ReceiptScannerScreen(
         val result = analyzer.analyzeBitmap(bitmap, source)
         if (result.fiscalQr != null) {
             handleResult(result)
-        } else if (receiptStructurer.isVisionModelReady()) {
+        } else if (resolvedReceiptStructurer.isVisionModelReady()) {
             isAnalyzingVision = true
             captureStatus = "Анализ фото через Gemma 4 Vision…"
-            val visionResult = runCatching { receiptStructurer.structureReceiptBitmap(bitmap) }.getOrNull()
+            val visionResult = runCatching { resolvedReceiptStructurer.structureReceiptBitmap(bitmap) }.getOrNull()
             isAnalyzingVision = false
             if (visionResult != null && (visionResult.totalAmount > 0.0 || visionResult.merchant.isNotBlank())) {
                 rawInput = result.rawText
@@ -341,8 +346,10 @@ fun ReceiptScannerScreen(
         }
     }
 
-    // Camera launcher
-    val cameraLauncher = rememberLauncherForActivityResult(
+    // Full-resolution camera capture via FileProvider (avoids low-res TakePicturePreview thumbnails)
+    var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
+
+    val fallbackCameraPreviewLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
         if (bitmap != null) {
@@ -350,6 +357,46 @@ fun ReceiptScannerScreen(
             scope.launch {
                 handleBitmapWithSmartHybrid(bitmap, ImageCaptureSource.CAMERA)
             }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        val capturedFile = pendingCaptureFile
+        pendingCaptureFile = null
+        if (success && capturedFile != null && capturedFile.exists()) {
+            captureStatus = "Чек сфотографирован"
+            scope.launch {
+                val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        decodeReceiptBitmapBounded(capturedFile.absolutePath, maxDimension = 2048)
+                    } finally {
+                        runCatching { capturedFile.delete() }
+                    }
+                }
+                if (decoded != null) {
+                    handleBitmapWithSmartHybrid(decoded, ImageCaptureSource.CAMERA)
+                }
+            }
+        } else if (capturedFile != null) {
+            runCatching { capturedFile.delete() }
+        }
+    }
+
+    val launchFullResCamera: () -> Unit = {
+        val captureUri = runCatching {
+            val dir = File(context.cacheDir, "receipts").apply { mkdirs() }
+            val photoFile = File(dir, "receipt_${System.currentTimeMillis()}.jpg")
+            pendingCaptureFile = photoFile
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+        }.getOrNull()
+
+        if (captureUri != null) {
+            cameraLauncher.launch(captureUri)
+        } else {
+            pendingCaptureFile = null
+            fallbackCameraPreviewLauncher.launch(null)
         }
     }
 
@@ -444,7 +491,7 @@ fun ReceiptScannerScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ElevatedCard(
-                        onClick = { cameraLauncher.launch(null) },
+                        onClick = launchFullResCamera,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
@@ -899,4 +946,35 @@ fun ReceiptScannerScreen(
             }
         }
     }
+}
+
+private fun decodeReceiptBitmapBounded(filePath: String, maxDimension: Int = 2048): Bitmap? {
+    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(filePath, boundsOpts)
+    val rawW = boundsOpts.outWidth
+    val rawH = boundsOpts.outHeight
+    if (rawW <= 0 || rawH <= 0) return null
+
+    var sampleSize = 1
+    while ((rawW / sampleSize) > maxDimension || (rawH / sampleSize) > maxDimension) {
+        sampleSize *= 2
+    }
+
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val decoded = BitmapFactory.decodeFile(filePath, decodeOpts) ?: return null
+
+    val rotationDegrees = runCatching {
+        when (ExifInterface(filePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    }.getOrDefault(0f)
+
+    if (rotationDegrees == 0f) return decoded
+    val matrix = Matrix().apply { postRotate(rotationDegrees) }
+    val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+    if (rotated !== decoded) decoded.recycle()
+    return rotated
 }

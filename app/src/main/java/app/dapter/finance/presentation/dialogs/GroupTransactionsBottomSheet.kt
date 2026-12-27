@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Transaction
@@ -55,6 +56,7 @@ import app.dapter.finance.domain.model.TransactionGroup
 import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.presentation.components.BentoCard
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
+import app.dapter.finance.presentation.components.formatCurrencyAmount
 import app.dapter.finance.presentation.components.formatKzt
 import app.dapter.finance.presentation.components.rememberTactileFeedback
 import app.dapter.finance.presentation.localization.LocalAppStrings
@@ -74,7 +76,8 @@ fun GroupTransactionsBottomSheet(
     categories: List<Category>,
     accounts: List<Account>,
     onDismiss: () -> Unit,
-    onConfirmGroup: (parent: Transaction, children: List<Transaction>) -> Unit
+    onConfirmGroup: (parent: Transaction, children: List<Transaction>) -> Unit,
+    exchangeRates: Map<String, Double> = CurrencyRateService.DEFAULT_RATES
 ) {
     if (selectedTransactions.isEmpty()) {
         onDismiss()
@@ -88,10 +91,11 @@ fun GroupTransactionsBottomSheet(
     val accountMap = remember(accounts) { accounts.associateBy { it.id } }
     val timeFormat = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
 
-    // Auto-select parent: prefer largest EXPENSE (e.g. lunch bill or main purchase), else first item
-    var primaryParentId by remember(selectedTransactions) {
+    // Auto-select parent: prefer largest EXPENSE by KZT equivalent (handles mixed currencies fairly)
+    var primaryParentId by remember(selectedTransactions, exchangeRates) {
         val preferredParent = selectedTransactions.filter { it.type == TransactionType.EXPENSE }
-            .maxByOrNull { it.amount } ?: selectedTransactions.first()
+            .maxByOrNull { TransactionGroup.convertAmount(it.amount, it.currency, "KZT", exchangeRates) }
+            ?: selectedTransactions.first()
         mutableStateOf(preferredParent.id)
     }
 
@@ -99,8 +103,14 @@ fun GroupTransactionsBottomSheet(
         ?: selectedTransactions.first()
     val childTransactions = selectedTransactions.filter { it.id != parentTransaction.id }
 
-    val netAmount = remember(parentTransaction, childTransactions) {
-        TransactionGroup.calculateNetAmount(parentTransaction, childTransactions)
+    val netAmount = remember(parentTransaction, childTransactions, exchangeRates) {
+        TransactionGroup.calculateNetAmount(parentTransaction, childTransactions, exchangeRates)
+    }
+    val hasMixedCurrencies = remember(parentTransaction, childTransactions) {
+        TransactionGroup.hasMixedCurrencies(parentTransaction, childTransactions)
+    }
+    val netAmountKzt = remember(parentTransaction, childTransactions, exchangeRates) {
+        TransactionGroup.calculateNetAmountInCurrency(parentTransaction, childTransactions, "KZT", exchangeRates)
     }
 
     ModalBottomSheet(
@@ -288,7 +298,7 @@ fun GroupTransactionsBottomSheet(
                                 TransactionType.TRANSFER -> MaterialTheme.colorScheme.primary
                             }
                             Text(
-                                text = "$amountSign${formatKzt(tx.amount)}",
+                                text = "$amountSign${formatCurrencyAmount(tx.amount, tx.currency)}",
                                 style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
                                 color = amountColor
                             )
@@ -326,20 +336,34 @@ fun GroupTransactionsBottomSheet(
                     val displayNetAmount = kotlin.math.abs(netAmount)
 
                     Text(
-                        text = "$netSign${formatKzt(displayNetAmount)}",
+                        text = "$netSign${formatCurrencyAmount(displayNetAmount, parentTransaction.currency)}",
                         style = MaterialTheme.typography.headlineMediumEmphasized.tabularMoney(),
                         color = netColor
                     )
 
+                    if (hasMixedCurrencies || TransactionGroup.normalizeCurrency(parentTransaction.currency) != "KZT") {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val mixedHint = if (hasMixedCurrencies) {
+                            "Конвертировано по курсу • ≈ $netSign${formatKzt(kotlin.math.abs(netAmountKzt))}"
+                        } else {
+                            "≈ $netSign${formatKzt(kotlin.math.abs(netAmountKzt))}"
+                        }
+                        Text(
+                            text = mixedHint,
+                            style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    val offsetAmount = childTransactions
-                        .filter { it.type == TransactionType.INCOME || it.type == TransactionType.TRANSFER }
-                        .sumOf { it.amount }
+                    val offsetAmount = remember(parentTransaction, childTransactions, exchangeRates) {
+                        TransactionGroup.calculateOffsetAmount(parentTransaction, childTransactions, exchangeRates)
+                    }
 
                     if (offsetAmount > 0.0) {
                         Text(
-                            text = "Базовый чек: ${formatKzt(parentTransaction.amount)} • Зачтено возвратов: +${formatKzt(offsetAmount)}",
+                            text = "Базовый чек: ${formatCurrencyAmount(parentTransaction.amount, parentTransaction.currency)} • Зачтено возвратов: +${formatCurrencyAmount(offsetAmount, parentTransaction.currency)}",
                             style = MaterialTheme.typography.bodySmall.tabularMoney(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
