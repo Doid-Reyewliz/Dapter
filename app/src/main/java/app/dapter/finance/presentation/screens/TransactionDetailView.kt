@@ -711,51 +711,34 @@ fun TransactionDetailView(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Category Bento Card (With Shared Category Tag)
+                        // Category Bento Card (clean, without redundant "КАТЕГОРИЯ" header)
                         BentoCard(
                             modifier = Modifier.weight(1f),
                             cornerSize = 22.dp,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
+                                val subcategory = subcategories.firstOrNull { it.id == transaction.subcategoryId }
+                                val localizedCat = strings.localizeCategory(category?.name ?: strings.otherWord)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
                                         imageVector = catIcon,
                                         contentDescription = null,
                                         tint = catColor,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        text = when (strings.language) {
-                                            AppLanguage.KAZAKH -> "САНАТ"
-                                            AppLanguage.RUSSIAN -> "КАТЕГОРИЯ"
-                                            AppLanguage.ENGLISH -> "CATEGORY"
-                                        },
-                                        style = MaterialTheme.typography.labelSmallEmphasized.copy(letterSpacing = 0.8.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                        text = localizedCat,
+                                        style = MaterialTheme.typography.titleMediumEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(10.dp))
-                                val subcategory = subcategories.firstOrNull { it.id == transaction.subcategoryId }
-                                val localizedCat = strings.localizeCategory(category?.name ?: strings.otherWord)
-                                val categoryDisplayName = if (subcategory != null) {
-                                    "$localizedCat • ${strings.localizeSubcategory(subcategory.name)}"
-                                } else {
-                                    localizedCat
-                                }
-                                Text(
-                                    text = categoryDisplayName,
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = if (subcategory != null) strings.localizeSubcategory(subcategory.name) else "Monthly Ledger",
                                     style = MaterialTheme.typography.bodySmall,
@@ -766,41 +749,26 @@ fun TransactionDetailView(
                             }
                         }
 
-                        // Account Bento Card
+                        // Account Bento Card (clean, without redundant "СЧЁТ" header)
                         BentoCard(
                             modifier = Modifier.weight(1f),
                             cornerSize = 22.dp,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AccountBalance,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = when (strings.language) {
-                                            AppLanguage.KAZAKH -> "ШОТ"
-                                            AppLanguage.RUSSIAN -> "СЧЁТ"
-                                            AppLanguage.ENGLISH -> "ACCOUNT"
-                                        },
-                                        style = MaterialTheme.typography.labelSmallEmphasized.copy(letterSpacing = 0.8.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(10.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    account?.let { acc ->
+                                    if (account != null) {
                                         BankBrandLogo(
-                                            bankBrand = acc.bankBrand,
-                                            size = 20.dp
+                                            bankBrand = account.bankBrand,
+                                            size = 22.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.AccountBalance,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                     }
@@ -812,7 +780,7 @@ fun TransactionDetailView(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                                 val isPrivacyHidden = app.dapter.finance.core.sensor.LocalPrivacyModeEnabled.current
                                 Text(
                                     text = "${strings.balanceLabel}: ${app.dapter.finance.presentation.components.formatAccountBalance(account?.balance ?: 0.0, account?.currency ?: "KZT", isPrivacyHidden)}",

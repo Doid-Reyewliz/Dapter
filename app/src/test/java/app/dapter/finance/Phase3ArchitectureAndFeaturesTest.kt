@@ -35,6 +35,7 @@ import app.dapter.finance.data.local.entity.CategoryEntity
 import app.dapter.finance.data.local.entity.ChatMessageEntity
 import app.dapter.finance.data.repository.FinanceRepository
 import app.dapter.finance.domain.backup.BackupManager
+import app.dapter.finance.domain.heuristics.CashbackAutoGrouper
 import app.dapter.finance.domain.heuristics.ConscienceInsightType
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.AccountType
@@ -57,12 +58,14 @@ import app.dapter.finance.domain.usecase.SmartFinanceAlert
 import app.dapter.finance.presentation.chat.ChatAuthor
 import app.dapter.finance.presentation.chat.ChatCardMetadataCodec
 import app.dapter.finance.presentation.chat.ChatMessage
+import app.dapter.finance.presentation.components.CategoryVisualRegistry
 import app.dapter.finance.presentation.components.DashboardQuickNlInputCard
 import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.presentation.localization.AppStrings
 import app.dapter.finance.presentation.localization.LocalAppStrings
 import app.dapter.finance.presentation.screens.AnalyticsScreen
 import app.dapter.finance.presentation.screens.BudgetsScreen
+import app.dapter.finance.presentation.screens.TransactionDetailView
 import app.dapter.finance.presentation.viewmodel.MainUiState
 import app.dapter.finance.presentation.viewmodel.MainUiStateCalculations
 import app.dapter.finance.ui.theme.DapterTheme
@@ -777,5 +780,126 @@ class Phase3ArchitectureAndFeaturesTest {
         composeTestRule.waitForIdle()
 
         assertEquals(10L, paidId)
+    }
+
+    // 15. CategoryVisualRegistry deduplication, expanded icons & HSV palette conversion
+    @Test
+    fun categoryVisualRegistry_hasNoDuplicateIcons_expandedCatalog_andValidHsvRoundTrip() {
+        val icons = CategoryVisualRegistry.icons
+        assertTrue("Expected >= 50 unique icons, got ${icons.size}", icons.size >= 50)
+        val distinctVectors = icons.map { it.icon }.distinct()
+        assertEquals("Duplicate visual icon glyphs detected!", icons.size, distinctVectors.size)
+        val distinctKeys = icons.map { it.key }.distinct()
+        assertEquals("Duplicate icon keys detected!", icons.size, distinctKeys.size)
+        // Legacy alias still resolves
+        assertEquals(CategoryVisualRegistry.getIcon("shopping_cart"), CategoryVisualRegistry.getIcon("local_grocery_store"))
+        // Custom HSV <-> Hex conversion
+        val hex = CategoryVisualRegistry.hsvToHex(200f, 0.8f, 0.9f)
+        assertTrue(hex.startsWith("#") && hex.length == 7)
+        val hsv = CategoryVisualRegistry.hexToHsv(hex)
+        assertEquals(200f, hsv[0], 3f)
+    }
+
+    // 16. CashbackAutoGrouper (time + text) and end-to-end auto-grouping on bank push
+    @Test
+    fun cashbackAutoGrouper_matchesByTextAndTime_andAutoGroupsInNotificationIngestion() = runBlocking {
+        val t0 = 1_750_000_000_000L
+        val magnumExpense = Transaction(
+            id = 1L, accountId = 10L, amount = 10_000.0, type = TransactionType.EXPENSE,
+            categoryId = 1L, merchant = "Magnum Cash & Carry", timestamp = t0
+        )
+        val coffeeExpense = Transaction(
+            id = 2L, accountId = 10L, amount = 2_000.0, type = TransactionType.EXPENSE,
+            categoryId = 1L, merchant = "Starbucks", timestamp = t0 + 30 * 60_000L
+        )
+        // Cashback arrives 3 hours later mentioning Magnum -> text+time match picks Magnum (not closer Starbucks)
+        val magnumCashback = Transaction(
+            id = 3L, accountId = 10L, amount = 500.0, type = TransactionType.INCOME,
+            categoryId = 9L, merchant = "Кэшбэк Magnum", note = "Бонус за покупку в Magnum",
+            timestamp = t0 + 3 * 3600_000L
+        )
+        val matchedByText = CashbackAutoGrouper.findMatchingParentExpense(
+            cashbackTx = magnumCashback,
+            candidates = listOf(magnumExpense, coffeeExpense)
+        )
+        assertEquals(1L, matchedByText?.id)
+
+        // Generic cashback ("Кэшбэк") 40s after Starbucks on same account -> time proximity match picks Starbucks
+        val genericCashback = Transaction(
+            id = 4L, accountId = 10L, amount = 100.0, type = TransactionType.INCOME,
+            categoryId = 9L, merchant = "Кэшбэк", timestamp = coffeeExpense.timestamp + 40_000L
+        )
+        val matchedByTime = CashbackAutoGrouper.findMatchingParentExpense(
+            cashbackTx = genericCashback,
+            candidates = listOf(magnumExpense, coffeeExpense)
+        )
+        assertEquals(2L, matchedByTime?.id)
+
+        // End-to-end auto-grouping inside BankNotificationIngestionUseCase
+        database.categoryDao().insertCategory(CategoryEntity(id = 1L, name = "Еда", iconName = "restaurant", colorHex = "#FF7043", type = "EXPENSE"))
+        database.categoryDao().insertCategory(CategoryEntity(id = 9L, name = "Доход", iconName = "payments", colorHex = "#4CAF50", type = "INCOME"))
+        database.accountDao().insertAccount(
+            AccountEntity(id = 10L, name = "Freedom", type = "DEBIT_CARD", balance = 100_000.0, currency = "KZT", bankBrand = "FREEDOM", colorHex = "#00A859")
+        )
+        val useCase = app.dapter.finance.domain.usecase.BankNotificationIngestionUseCase(repository = repository)
+        useCase.ingest(
+            app.dapter.finance.data.notification.ParsedNotificationResult(
+                bankBrand = BankBrand.FREEDOM,
+                amount = 12_000.0,
+                currency = "KZT",
+                type = TransactionType.EXPENSE,
+                merchant = "Zara",
+                cardLastFour = null,
+                timestamp = t0,
+                rawText = "Покупка 12 000 ₸ Zara",
+                suggestedCategoryId = 1L
+            )
+        )
+        useCase.ingest(
+            app.dapter.finance.data.notification.ParsedNotificationResult(
+                bankBrand = BankBrand.FREEDOM,
+                amount = 600.0,
+                currency = "KZT",
+                type = TransactionType.INCOME,
+                merchant = "Кэшбэк",
+                cardLastFour = null,
+                timestamp = t0 + 35_000L,
+                rawText = "Начислен кэшбэк 600 ₸ за покупку Zara",
+                suggestedCategoryId = 9L
+            )
+        )
+        val stored = repository.getAllTransactionsSync().sortedBy { it.timestamp }
+        assertEquals(2, stored.size)
+        val expStored = stored.first { it.type == TransactionType.EXPENSE }
+        val cbStored = stored.first { it.type == TransactionType.INCOME }
+        assertEquals(expStored.id, cbStored.splitParentId)
+    }
+
+    // 17. TransactionDetailView omits redundant "КАТЕГОРИЯ" and "СЧЁТ" eyebrow labels
+    @Test
+    fun transactionDetailView_hidesRedundantCategoryAndAccountHeaderLabels() {
+        val cat = Category(id = 4L, name = "Шопинг", iconName = "checkroom", colorHex = "#E91E63", type = TransactionType.EXPENSE)
+        val acc = Account(id = 2L, name = "Freedom", type = AccountType.DEBIT_CARD, balance = 134_969.1, bankBrand = BankBrand.FREEDOM, colorHex = "#00A859")
+        val tx = Transaction(id = 99L, accountId = 2L, amount = 15_000.0, type = TransactionType.EXPENSE, categoryId = 4L, merchant = "Zara", timestamp = System.currentTimeMillis())
+
+        composeTestRule.setContent {
+            DapterTheme {
+                CompositionLocalProvider(LocalAppStrings provides AppStrings(AppLanguage.RUSSIAN)) {
+                    TransactionDetailView(
+                        transaction = tx,
+                        category = cat,
+                        account = acc,
+                        toAccount = null,
+                        onBack = {},
+                        onDelete = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNode(androidx.compose.ui.test.hasText("Шопинг")).assertIsDisplayed()
+        composeTestRule.onNode(androidx.compose.ui.test.hasText("Freedom")).assertIsDisplayed()
+        composeTestRule.onNode(androidx.compose.ui.test.hasText("КАТЕГОРИЯ")).assertDoesNotExist()
+        composeTestRule.onNode(androidx.compose.ui.test.hasText("СЧЁТ")).assertDoesNotExist()
     }
 }

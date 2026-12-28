@@ -1,6 +1,7 @@
 package app.dapter.finance.domain.usecase
 
 import app.dapter.finance.data.repository.FinanceRepository
+import app.dapter.finance.domain.heuristics.CashbackAutoGrouper
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.AccountType
 import app.dapter.finance.domain.model.BankBrand
@@ -193,6 +194,15 @@ class StatementImportCoordinator(
             }
             if (candidates.isNotEmpty()) {
                 repository.insertTransactionsBatch(candidates)
+                // Auto-group any newly imported expense + cashback pairs on this account
+                runCatching {
+                    val updatedAccountTxs = repository.getAllTransactionsSync()
+                        .filter { it.accountId == accountId }
+                    val pairs = CashbackAutoGrouper.findAutoGroupPairs(updatedAccountTxs)
+                    for ((parentId, childId) in pairs) {
+                        repository.groupTransactions(parentId, listOf(childId))
+                    }
+                }
             }
         }
 

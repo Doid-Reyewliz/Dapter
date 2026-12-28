@@ -8,6 +8,7 @@ import app.dapter.finance.core.domain.deduplication.toDeduplicationSnapshot
 import app.dapter.finance.data.local.UserProfileManager
 import app.dapter.finance.data.notification.ParsedNotificationResult
 import app.dapter.finance.data.repository.FinanceRepository
+import app.dapter.finance.domain.heuristics.CashbackAutoGrouper
 import app.dapter.finance.domain.model.Account
 import app.dapter.finance.domain.model.AccountType
 import app.dapter.finance.domain.model.BankBrand
@@ -247,6 +248,32 @@ class BankNotificationIngestionUseCase(
             )
             val insertedId = repository.insertTransaction(newTx)
             val persistedTx = newTx.copy(id = insertedId)
+
+            // 4b. Auto-group primary expense + cashback by timestamp proximity and merchant text
+            runCatching {
+                val rates = exchangeRatesProvider()
+                if (CashbackAutoGrouper.isCashbackTransaction(persistedTx)) {
+                    val parentExpense = CashbackAutoGrouper.findMatchingParentExpense(
+                        cashbackTx = persistedTx,
+                        candidates = currentTxs,
+                        exchangeRates = rates
+                    )
+                    if (parentExpense != null) {
+                        repository.groupTransactions(parentExpense.id, listOf(persistedTx.id))
+                        Log.d(TAG, "Auto-grouped cashback #${persistedTx.id} under expense #${parentExpense.id} (${parentExpense.merchant})")
+                    }
+                } else if (persistedTx.type == TransactionType.EXPENSE) {
+                    val waitingCashback = CashbackAutoGrouper.findMatchingCashbackChild(
+                        expenseTx = persistedTx,
+                        candidates = currentTxs,
+                        exchangeRates = rates
+                    )
+                    if (waitingCashback != null) {
+                        repository.groupTransactions(persistedTx.id, listOf(waitingCashback.id))
+                        Log.d(TAG, "Auto-grouped prior cashback #${waitingCashback.id} under expense #${persistedTx.id}")
+                    }
+                }
+            }
 
             // 5. Smart Round-Up virtual savings
             val profile = userProfileManager?.profileFlow?.value

@@ -34,6 +34,7 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -582,6 +583,40 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
         }
     }
 
+    /**
+     * Custom M3 Expressive Glance pill button avoiding Android `Button` hidden minWidth/padding
+     * clipping on 2-cell and 3-cell launcher widgets.
+     */
+    @Composable
+    private fun DapyPillAction(
+        text: String,
+        onClick: Action,
+        backgroundColor: ColorProvider,
+        contentColor: ColorProvider,
+        modifier: GlanceModifier = GlanceModifier,
+        fontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
+        cornerRadiusDp: androidx.compose.ui.unit.Dp = 15.dp,
+    ) {
+        Box(
+            modifier = modifier
+                .background(backgroundColor)
+                .cornerRadius(cornerRadiusDp)
+                .clickable(onClick)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = TextStyle(
+                    color = contentColor,
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+
     @Composable
     private fun CompactSquareDapyLayout(
         data: DapyWidgetUiData,
@@ -593,9 +628,9 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(CardSurface)
-                .cornerRadius(24.dp)
+                .cornerRadius(22.dp)
                 .clickable(onOpenChat)
-                .padding(10.dp),
+                .padding(8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -605,38 +640,38 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
             ) {
                 Box(
                     modifier = GlanceModifier
-                        .size(62.dp)
+                        .size(46.dp)
                         .background(MascotAuraSurface)
-                        .cornerRadius(31.dp),
+                        .cornerRadius(23.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
                         provider = ImageProvider(data.mood.drawableRes),
                         contentDescription = data.mascotContentDescription,
                         contentScale = ContentScale.Fit,
-                        modifier = GlanceModifier.size(54.dp),
+                        modifier = GlanceModifier.size(40.dp),
                     )
                 }
 
-                Spacer(modifier = GlanceModifier.height(6.dp))
+                Spacer(modifier = GlanceModifier.height(4.dp))
 
                 Text(
                     text = data.compactAmount,
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurface,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 1,
                 )
 
-                Spacer(modifier = GlanceModifier.height(2.dp))
+                Spacer(modifier = GlanceModifier.height(3.dp))
 
                 Box(
                     modifier = GlanceModifier
                         .background(statusBg)
-                        .cornerRadius(10.dp)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                        .cornerRadius(8.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = data.statusBadge,
@@ -664,20 +699,20 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(CardSurface)
-                .cornerRadius(26.dp)
+                .cornerRadius(24.dp)
                 .clickable(onOpenChat)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Row(
                 modifier = GlanceModifier.fillMaxSize(),
                 verticalAlignment = Alignment.Vertical.CenterVertically,
             ) {
-                // Left: Expressive Dapy avatar stage
+                // Left: Expressive Dapy avatar stage sized cleanly for 110dp widget height
                 Box(
                     modifier = GlanceModifier
-                        .size(84.dp)
+                        .size(64.dp)
                         .background(MascotAuraSurface)
-                        .cornerRadius(42.dp)
+                        .cornerRadius(32.dp)
                         .clickable(onOpenChat),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -685,16 +720,17 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                         provider = ImageProvider(data.mood.drawableRes),
                         contentDescription = data.mascotContentDescription,
                         contentScale = ContentScale.Fit,
-                        modifier = GlanceModifier.size(76.dp),
+                        modifier = GlanceModifier.size(56.dp),
                     )
                 }
 
                 Spacer(modifier = GlanceModifier.width(12.dp))
 
-                // Right: Live speech + hero amount + quick actions
+                // Right: Header + Hero amount + pinned pill actions (total ~76dp <= 90dp inner height)
                 Column(
-                    modifier = GlanceModifier.defaultWeight(),
-                    verticalAlignment = Alignment.Vertical.CenterVertically,
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .fillMaxHeight(),
                 ) {
                     Row(
                         modifier = GlanceModifier.fillMaxWidth(),
@@ -705,7 +741,7 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                             modifier = GlanceModifier.defaultWeight(),
                             style = TextStyle(
                                 color = GlanceTheme.colors.onSurfaceVariant,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
                             maxLines = 1,
@@ -714,8 +750,8 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                         Box(
                             modifier = GlanceModifier
                                 .background(statusBg)
-                                .cornerRadius(10.dp)
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                .cornerRadius(8.dp)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 text = data.statusBadge,
@@ -729,65 +765,46 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                         }
                     }
 
-                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Spacer(modifier = GlanceModifier.defaultWeight())
 
                     Text(
                         text = data.heroAmount,
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurface,
-                            fontSize = 21.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
                         ),
                         maxLines = 1,
                     )
 
-                    Spacer(modifier = GlanceModifier.height(2.dp))
-
-                    Text(
-                        text = data.mascotSpeech,
-                        style = TextStyle(
-                            color = GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = 11.sp,
-                        ),
-                        maxLines = 1,
-                    )
-
-                    Spacer(modifier = GlanceModifier.height(8.dp))
+                    Spacer(modifier = GlanceModifier.defaultWeight())
 
                     Row(
                         modifier = GlanceModifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Vertical.CenterVertically,
                     ) {
-                        Button(
+                        DapyPillAction(
                             text = data.askDapyLabel,
                             onClick = onOpenChat,
+                            backgroundColor = AccentPrimaryBg,
+                            contentColor = ColorProvider(Color.White),
                             modifier = GlanceModifier
                                 .defaultWeight()
-                                .height(34.dp),
-                            style = TextStyle(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            colors = ButtonDefaults.buttonColors(
-                                backgroundColor = AccentPrimaryBg,
-                                contentColor = ColorProvider(Color.White),
-                            ),
+                                .height(30.dp),
+                            fontSize = 11.sp,
+                            cornerRadiusDp = 15.dp,
                         )
-                        Spacer(modifier = GlanceModifier.width(8.dp))
-                        Button(
+                        Spacer(modifier = GlanceModifier.width(6.dp))
+                        DapyPillAction(
                             text = "+",
                             onClick = onQuickAdd,
+                            backgroundColor = AccentTonalBg,
+                            contentColor = AccentTonalText,
                             modifier = GlanceModifier
-                                .width(40.dp)
-                                .height(34.dp),
-                            style = TextStyle(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            colors = ButtonDefaults.buttonColors(
-                                backgroundColor = AccentTonalBg,
-                                contentColor = AccentTonalText,
-                            ),
+                                .width(34.dp)
+                                .height(30.dp),
+                            fontSize = 16.sp,
+                            cornerRadiusDp = 15.dp,
                         )
                     }
                 }
@@ -808,48 +825,45 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(CardSurface)
-                .cornerRadius(28.dp)
+                .cornerRadius(26.dp)
                 .clickable(onOpenChat)
-                .padding(16.dp),
+                .padding(12.dp),
         ) {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.Vertical.CenterVertically,
-            ) {
-                // Header: Mascot + Speech Bubble
+            Column(modifier = GlanceModifier.fillMaxSize()) {
+                // Header: Compact Dapy Avatar + Speech Bubble (~48dp)
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Vertical.CenterVertically,
                 ) {
                     Box(
                         modifier = GlanceModifier
-                            .size(72.dp)
+                            .size(48.dp)
                             .background(MascotAuraSurface)
-                            .cornerRadius(36.dp),
+                            .cornerRadius(24.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
                             provider = ImageProvider(data.mood.drawableRes),
                             contentDescription = data.mascotContentDescription,
                             contentScale = ContentScale.Fit,
-                            modifier = GlanceModifier.size(64.dp),
+                            modifier = GlanceModifier.size(42.dp),
                         )
                     }
 
-                    Spacer(modifier = GlanceModifier.width(12.dp))
+                    Spacer(modifier = GlanceModifier.width(10.dp))
 
                     Column(
                         modifier = GlanceModifier
                             .defaultWeight()
                             .background(SpeechBubbleSurface)
-                            .cornerRadius(18.dp)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .cornerRadius(14.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Box(
                             modifier = GlanceModifier
                                 .background(statusBg)
                                 .cornerRadius(8.dp)
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
                         ) {
                             Text(
                                 text = data.statusBadge,
@@ -861,20 +875,20 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                                 maxLines = 1,
                             )
                         }
-                        Spacer(modifier = GlanceModifier.height(4.dp))
+                        Spacer(modifier = GlanceModifier.height(2.dp))
                         Text(
                             text = data.mascotSpeech,
                             style = TextStyle(
                                 color = GlanceTheme.colors.onSurface,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            maxLines = 2,
+                            maxLines = 1,
                         )
                     }
                 }
 
-                Spacer(modifier = GlanceModifier.height(12.dp))
+                Spacer(modifier = GlanceModifier.defaultWeight())
 
                 // Hero metric + spent today
                 Row(
@@ -886,7 +900,7 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                             text = data.heroLabel,
                             style = TextStyle(
                                 color = GlanceTheme.colors.onSurfaceVariant,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                             ),
                             maxLines = 1,
                         )
@@ -894,26 +908,27 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                             text = data.heroAmount,
                             style = TextStyle(
                                 color = GlanceTheme.colors.onSurface,
-                                fontSize = 24.sp,
+                                fontSize = 21.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
                             maxLines = 1,
                         )
                     }
+                    Spacer(modifier = GlanceModifier.width(6.dp))
                     Text(
                         text = data.spentTodayText,
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                         ),
                         maxLines = 1,
                     )
                 }
 
-                Spacer(modifier = GlanceModifier.height(8.dp))
+                Spacer(modifier = GlanceModifier.height(4.dp))
 
-                // Honest progress track (0% renders empty)
+                // Honest progress track
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Vertical.CenterVertically,
@@ -927,6 +942,7 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                         ),
                         maxLines = 1,
                     )
+                    Spacer(modifier = GlanceModifier.width(6.dp))
                     Text(
                         text = data.progressPercentText,
                         style = TextStyle(
@@ -938,53 +954,47 @@ class DapyMascotGlanceWidget : GlanceAppWidget() {
                     )
                 }
 
-                Spacer(modifier = GlanceModifier.height(4.dp))
+                Spacer(modifier = GlanceModifier.height(3.dp))
 
                 LinearProgressIndicator(
                     progress = data.budgetUsedFraction,
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .height(7.dp)
-                        .cornerRadius(4.dp),
+                        .height(6.dp)
+                        .cornerRadius(3.dp),
                     color = progressTint,
                     backgroundColor = TrackSurface,
                 )
 
-                Spacer(modifier = GlanceModifier.height(12.dp))
+                Spacer(modifier = GlanceModifier.defaultWeight())
 
-                // Actions: Chat with Dapy + Quick Expense
+                // Pinned Equal-Weight Pill Actions: Chat with Dapy + Quick Expense
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Vertical.CenterVertically,
                 ) {
-                    Button(
+                    DapyPillAction(
                         text = data.askDapyLabel,
                         onClick = onOpenChat,
+                        backgroundColor = AccentPrimaryBg,
+                        contentColor = ColorProvider(Color.White),
                         modifier = GlanceModifier
                             .defaultWeight()
-                            .height(36.dp),
-                        style = TextStyle(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        colors = ButtonDefaults.buttonColors(
-                            backgroundColor = AccentPrimaryBg,
-                            contentColor = ColorProvider(Color.White),
-                        ),
+                            .height(32.dp),
+                        fontSize = 11.sp,
+                        cornerRadiusDp = 16.dp,
                     )
                     Spacer(modifier = GlanceModifier.width(8.dp))
-                    Button(
+                    DapyPillAction(
                         text = data.addExpenseLabel,
                         onClick = onQuickAdd,
-                        modifier = GlanceModifier.height(36.dp),
-                        style = TextStyle(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        colors = ButtonDefaults.buttonColors(
-                            backgroundColor = AccentTonalBg,
-                            contentColor = AccentTonalText,
-                        ),
+                        backgroundColor = AccentTonalBg,
+                        contentColor = AccentTonalText,
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .height(32.dp),
+                        fontSize = 11.sp,
+                        cornerRadiusDp = 16.dp,
                     )
                 }
             }
