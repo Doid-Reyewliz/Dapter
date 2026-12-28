@@ -817,7 +817,7 @@ abstract class FinDatabase : RoomDatabase() {
             for (cat in existing) {
                 val ruName = englishToRussian[cat.name.lowercase().trim()]
                 if (ruName != null) {
-                    categoryDao.insertCategory(cat.copy(name = ruName))
+                    categoryDao.updateCategory(cat.copy(name = ruName))
                 }
             }
 

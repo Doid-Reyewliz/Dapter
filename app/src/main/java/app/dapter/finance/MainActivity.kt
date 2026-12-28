@@ -1054,6 +1054,7 @@ private fun SecondaryScreensOverlay(
                         onEditKeyword = { catId, oldKw, newKw -> viewModel.editCategoryKeyword(catId, oldKw, newKw) },
                         onRemoveKeyword = { catId, kw -> viewModel.removeCategoryKeyword(catId, kw) },
                         onBulkUpdateCategory = { catId, query -> viewModel.bulkUpdateCategoryByMerchant(catId, query) },
+                        onBulkUpdateSubcategory = { catId, subId, query -> viewModel.bulkUpdateSubcategoryByMerchant(catId, subId, query) },
                         onAddSubcategory = { catId, name, kws -> viewModel.addSubcategory(categoryId = catId, name = name, keywords = kws) },
                         onEditSubcategory = { sub -> viewModel.updateSubcategory(sub) },
                         onDeleteSubcategory = { id -> viewModel.deleteSubcategory(id) },

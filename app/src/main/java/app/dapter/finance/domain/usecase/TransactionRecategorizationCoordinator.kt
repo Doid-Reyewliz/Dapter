@@ -40,11 +40,16 @@ class TransactionRecategorizationCoordinator(
                 it.id == 15L
         }.map { it.id }.toSet()
 
+        val validSubIds = currentSubs.map { it.id }.toSet()
+        val hasMissingOrOrphanedSub: (app.dapter.finance.domain.model.Transaction) -> Boolean = { tx ->
+            tx.subcategoryId == null || (validSubIds.isNotEmpty() && tx.subcategoryId !in validSubIds)
+        }
+
         val validHistory = allUserTxs.filter { it.categoryId !in otherCatIds && it.merchant.isNotBlank() }
         val historyIndex = CategoryClassifier.buildHistoryIndex(validHistory, currentCats, currentSubs)
 
         val candidates = allUserTxs.filter { tx ->
-            tx.subcategoryId == null || tx.categoryId in otherCatIds
+            hasMissingOrOrphanedSub(tx) || tx.categoryId in otherCatIds
         }
 
         var catCount = 0
@@ -56,9 +61,12 @@ class TransactionRecategorizationCoordinator(
         val learnedMerchants = mutableSetOf<String>()
 
         for (tx in candidates) {
-            val rawText = tx.rawNotificationText?.takeIf { it.isNotBlank() }
-                ?: tx.note.takeIf { it.isNotBlank() }
-                ?: tx.merchant
+            val combinedDetails = listOfNotNull(
+                tx.rawNotificationText?.takeIf { it.isNotBlank() },
+                tx.note.takeIf { it.isNotBlank() }
+            ).joinToString(" ")
+            val rawText = combinedDetails.ifBlank { tx.merchant }
+            val subSearchText = "${tx.merchant} $combinedDetails".trim()
 
             val classRes = CategoryClassifier.classifyWithSubcategories(
                 merchant = tx.merchant,
@@ -81,7 +89,7 @@ class TransactionRecategorizationCoordinator(
                         newCatId = classRes.categoryId
                     }
                     newSubId = classRes.subcategoryId
-                } else if (tx.subcategoryId != null) {
+                } else if (tx.subcategoryId != null && tx.subcategoryId in validSubIds) {
                     val parentCatId = currentSubs.find { it.id == tx.subcategoryId }?.categoryId
                     if (parentCatId != null && parentCatId !in otherCatIds) {
                         newCatId = parentCatId
@@ -89,6 +97,13 @@ class TransactionRecategorizationCoordinator(
                 } else if (classRes.categoryId != null && classRes.categoryId !in otherCatIds) {
                     newCatId = classRes.categoryId
                     newSubId = classRes.subcategoryId
+                }
+
+                if (newCatId !in otherCatIds && (newSubId == null || (validSubIds.isNotEmpty() && newSubId !in validSubIds))) {
+                    val matchedSub = categorizer.matchBestSubcategory(subSearchText, newCatId, currentSubs)
+                    if (matchedSub != null) {
+                        newSubId = matchedSub.id
+                    }
                 }
 
                 if (newCatId in otherCatIds && tx.merchant.trim().length >= 2) {
@@ -108,7 +123,9 @@ class TransactionRecategorizationCoordinator(
                     }
                     if (aiSuggestion != null && aiSuggestion.suggestedCategory.id !in otherCatIds) {
                         newCatId = aiSuggestion.suggestedCategory.id
-                        newSubId = aiSuggestion.suggestedSubcategory?.id ?: newSubId
+                        newSubId = aiSuggestion.suggestedSubcategory?.id
+                            ?: categorizer.matchBestSubcategory(subSearchText, newCatId, currentSubs)?.id
+                            ?: newSubId
                         if (aiSuggestion.canLearnRule && normKey !in learnedMerchants) {
                             learnedMerchants += normKey
                             val existing = repository.findP2PRuleForContact(tx.merchant.trim())
@@ -128,23 +145,18 @@ class TransactionRecategorizationCoordinator(
                         }
                     }
                 }
-            } else if (tx.subcategoryId == null) {
+            } else if (hasMissingOrOrphanedSub(tx)) {
                 val resolvedParentCatId = if (classRes.subcategoryId != null) {
                     currentSubs.find { it.id == classRes.subcategoryId }?.categoryId ?: classRes.categoryId
                 } else {
                     classRes.categoryId
                 }
-                if (resolvedParentCatId == tx.categoryId && classRes.subcategoryId != null) {
+                if (resolvedParentCatId == tx.categoryId && classRes.subcategoryId != null && classRes.subcategoryId in validSubIds) {
                     newSubId = classRes.subcategoryId
                 } else {
-                    val parentSubs = currentSubs.filter { it.categoryId == tx.categoryId }
-                    val tokens = CategoryClassifier.tokenize("${tx.merchant} $rawText", filterStopWords = false)
-                    val normalized = CategoryClassifier.normalizeText("${tx.merchant} $rawText")
-                    for (sub in parentSubs) {
-                        if (CategoryClassifier.matchesKeywords(tokens, normalized, sub.keywords)) {
-                            newSubId = sub.id
-                            break
-                        }
+                    val matchedSub = categorizer.matchBestSubcategory(subSearchText, tx.categoryId, currentSubs)
+                    if (matchedSub != null) {
+                        newSubId = matchedSub.id
                     }
                 }
             }

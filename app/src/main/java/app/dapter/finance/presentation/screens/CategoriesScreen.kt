@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,6 +51,8 @@ import androidx.compose.material.icons.filled.SyncAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -111,6 +114,7 @@ fun CategoriesScreen(
         onAddKeyword(id, newKw)
     },
     onBulkUpdateCategory: (categoryId: Long, query: String) -> Unit,
+    onBulkUpdateSubcategory: (categoryId: Long, subcategoryId: Long, query: String) -> Unit = { _, _, _ -> },
     onAddSubcategory: (categoryId: Long, name: String, keywords: List<String>) -> Unit = { _, _, _ -> },
     onEditSubcategory: (Subcategory) -> Unit = {},
     onDeleteSubcategory: (Long) -> Unit = {},
@@ -140,15 +144,21 @@ fun CategoriesScreen(
         }.map { it.id }.toSet()
     }
 
-    val unassignedTransactionsCount = remember(state.transactions, otherCatIds) {
+    val validSubIds = remember(state.subcategories) {
+        state.subcategories.map { it.id }.toSet()
+    }
+    val unassignedTransactionsCount = remember(state.transactions, otherCatIds, validSubIds) {
         state.transactions.count { tx ->
-            tx.subcategoryId == null || tx.categoryId in otherCatIds
+            tx.subcategoryId == null ||
+                (validSubIds.isNotEmpty() && tx.subcategoryId !in validSubIds) ||
+                tx.categoryId in otherCatIds
         }
     }
 
     // Dialog states
     var categoryToDelete by remember { mutableStateOf<Category?>(null) }
     var categoryForBulkRecategorize by remember { mutableStateOf<Category?>(null) }
+    var subcategoryForBulkRecategorize by remember { mutableStateOf<Pair<Category, Subcategory>?>(null) }
     var categoryForAddKeyword by remember { mutableStateOf<Category?>(null) }
     var keywordToEditState by remember { mutableStateOf<Pair<Category, String>?>(null) }
 
@@ -487,6 +497,7 @@ fun CategoriesScreen(
                         onAddSubcategoryClick = { subcategoryToAddParent = cat },
                         onEditSubcategoryClick = { sub -> subcategoryToEdit = Pair(cat, sub) },
                         onDeleteSubcategoryClick = { sub -> subcategoryToDelete = Pair(cat, sub) },
+                        onBulkSubcategoryClick = { sub -> subcategoryForBulkRecategorize = Pair(cat, sub) },
                         onAddSubcategoryKeywordClick = { sub -> subcategoryForAddKeyword = sub },
                         onEditSubcategoryKeywordClick = { sub, kw -> subcategoryKeywordToEditState = Pair(sub, kw) },
                         onRemoveSubcategoryKeywordClick = { sub, kw -> onRemoveSubcategoryKeyword(sub.id, kw) }
@@ -854,16 +865,30 @@ fun CategoriesScreen(
         }
     }
 
-    // 8. Bulk Recategorize Dialog
-    categoryForBulkRecategorize?.let { cat ->
+    // 8. Bulk Recategorize Dialog (Category or Subcategory)
+    val bulkTargetCategory = subcategoryForBulkRecategorize?.first ?: categoryForBulkRecategorize
+    val bulkInitialSubcategory = subcategoryForBulkRecategorize?.second
+    bulkTargetCategory?.let { cat ->
         BulkRecategorizeDialog(
             targetCategory = cat,
+            subcategories = state.subcategories.filter { it.categoryId == cat.id },
+            initialSubcategory = bulkInitialSubcategory,
             allTransactions = state.transactions,
             allCategories = state.categories,
-            onDismiss = { categoryForBulkRecategorize = null },
-            onConfirmBulk = { query ->
+            allSubcategories = state.subcategories,
+            onDismiss = {
+                categoryForBulkRecategorize = null
+                subcategoryForBulkRecategorize = null
+            },
+            onConfirmBulkCategory = { query ->
                 onBulkUpdateCategory(cat.id, query)
                 categoryForBulkRecategorize = null
+                subcategoryForBulkRecategorize = null
+            },
+            onConfirmBulkSubcategory = { subId, query ->
+                onBulkUpdateSubcategory(cat.id, subId, query)
+                categoryForBulkRecategorize = null
+                subcategoryForBulkRecategorize = null
             }
         )
     }
@@ -1011,6 +1036,7 @@ private fun CategoryCardItem(
     onAddSubcategoryClick: () -> Unit,
     onEditSubcategoryClick: (Subcategory) -> Unit,
     onDeleteSubcategoryClick: (Subcategory) -> Unit,
+    onBulkSubcategoryClick: (Subcategory) -> Unit = {},
     onAddSubcategoryKeywordClick: (Subcategory) -> Unit,
     onEditSubcategoryKeywordClick: (Subcategory, String) -> Unit = { _, _ -> },
     onRemoveSubcategoryKeywordClick: (Subcategory, String) -> Unit
@@ -1373,6 +1399,7 @@ private fun CategoryCardItem(
                                     shape = subShape,
                                     onEditClick = { onEditSubcategoryClick(sub) },
                                     onDeleteClick = { onDeleteSubcategoryClick(sub) },
+                                    onBulkAssignClick = { onBulkSubcategoryClick(sub) },
                                     onAddKeywordClick = { onAddSubcategoryKeywordClick(sub) },
                                     onEditKeyword = { kw -> onEditSubcategoryKeywordClick(sub, kw) },
                                     onRemoveKeyword = { kw -> onRemoveSubcategoryKeywordClick(sub, kw) }
@@ -1394,6 +1421,7 @@ private fun SubcategoryRowItem(
     shape: Shape = CardShape,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    onBulkAssignClick: () -> Unit = {},
     onAddKeywordClick: () -> Unit,
     onEditKeyword: (String) -> Unit = {},
     onRemoveKeyword: (String) -> Unit
@@ -1437,6 +1465,23 @@ private fun SubcategoryRowItem(
                 }
 
                 Spacer(modifier = Modifier.width(4.dp))
+
+                IconButton(
+                    onClick = {
+                        tactile.onClick()
+                        onBulkAssignClick()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("subcat_bulk_btn_${subcategory.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = "Массовая замена в подкатегорию",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
 
                 IconButton(
                     onClick = {
@@ -1809,36 +1854,63 @@ private fun AddSubcategoryKeywordDialog(
 
 /**
  * Modal dialog enabling bulk reassignment of all transactions whose merchant, rawDetails,
- * or notes match a search query to the target category.
+ * or notes match a search query to the target category or one of its subcategories.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BulkRecategorizeDialog(
     targetCategory: Category,
+    subcategories: List<Subcategory>,
+    initialSubcategory: Subcategory? = null,
     allTransactions: List<Transaction>,
     allCategories: List<Category>,
+    allSubcategories: List<Subcategory>,
     onDismiss: () -> Unit,
-    onConfirmBulk: (query: String) -> Unit
+    onConfirmBulkCategory: (query: String) -> Unit,
+    onConfirmBulkSubcategory: (subcategoryId: Long, query: String) -> Unit
 ) {
     val tactile = rememberTactileFeedback()
-    val initialQuery = remember(targetCategory) {
-        targetCategory.keywords.firstOrNull() ?: targetCategory.name
+    var selectedSubcategory by remember(targetCategory, initialSubcategory) {
+        mutableStateOf(initialSubcategory)
     }
-    var queryText by remember { mutableStateOf(initialQuery) }
+    val initialQuery = remember(targetCategory, initialSubcategory) {
+        initialSubcategory?.keywords?.firstOrNull()
+            ?: initialSubcategory?.name
+            ?: targetCategory.keywords.firstOrNull()
+            ?: targetCategory.name
+    }
+    var queryText by remember(targetCategory, initialSubcategory) { mutableStateOf(initialQuery) }
 
     val categoryMap = remember(allCategories) {
         allCategories.associateBy { it.id }
     }
+    val subcategoryMap = remember(allSubcategories) {
+        allSubcategories.associateBy { it.id }
+    }
+
+    val quickKeywords = remember(selectedSubcategory, targetCategory) {
+        (selectedSubcategory?.keywords ?: targetCategory.keywords)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+    }
 
     // Matching transactions
-    val matchingTransactions = remember(queryText, allTransactions, targetCategory.id) {
+    val matchingTransactions = remember(queryText, allTransactions, targetCategory.id, selectedSubcategory?.id) {
         if (queryText.isBlank()) emptyList() else {
             val q = queryText.trim().lowercase()
+            val targetSubId = selectedSubcategory?.id
             allTransactions.filter { tx ->
                 val merchantMatch = tx.merchant.lowercase().contains(q)
                 val rawMatch = tx.rawNotificationText?.lowercase()?.contains(q) == true
                 val noteMatch = tx.note?.lowercase()?.contains(q) == true
-                (merchantMatch || rawMatch || noteMatch) && tx.categoryId != targetCategory.id
+                val needsUpdate = if (targetSubId != null) {
+                    tx.categoryId != targetCategory.id || tx.subcategoryId != targetSubId
+                } else {
+                    tx.categoryId != targetCategory.id
+                }
+                (merchantMatch || rawMatch || noteMatch) && needsUpdate
             }
         }
     }
@@ -1849,7 +1921,7 @@ private fun BulkRecategorizeDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 640.dp)
+                .heightIn(max = 680.dp)
                 .padding(24.dp)
         ) {
             // Header
@@ -1868,10 +1940,14 @@ private fun BulkRecategorizeDialog(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Перенос в категорию «${targetCategory.name}»",
+                        text = if (selectedSubcategory != null) {
+                            "Перенос в «${targetCategory.name} • ${selectedSubcategory!!.name}»"
+                        } else {
+                            "Перенос в категорию «${targetCategory.name}»"
+                        },
                         style = MaterialTheme.typography.bodySmallEmphasized,
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1887,18 +1963,107 @@ private fun BulkRecategorizeDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            if (subcategories.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedSubcategory == null,
+                        onClick = {
+                            tactile.onToggle()
+                            selectedSubcategory = null
+                        },
+                        label = { Text("Только категория", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        shape = ChipShape,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("bulk_target_category_only")
+                    )
+                    subcategories.forEach { sub ->
+                        val isChosen = selectedSubcategory?.id == sub.id
+                        FilterChip(
+                            selected = isChosen,
+                            onClick = {
+                                tactile.onToggle()
+                                selectedSubcategory = sub
+                            },
+                            label = {
+                                Text(
+                                    text = sub.name,
+                                    style = if (isChosen) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            shape = ChipShape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("bulk_target_subcat_${sub.id}")
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Query Field
             OutlinedTextField(
                 value = queryText,
                 onValueChange = { queryText = it },
                 label = { Text("Поисковый запрос / Название") },
-                placeholder = { Text("Например: wolt, yandex, dodo, magnum") },
+                placeholder = { Text("Например: steam, netflix, yandex, wolt") },
                 singleLine = true,
                 shape = DapterShapes.large,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bulk_query_input")
             )
+
+            if (quickKeywords.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickKeywords.forEach { kw ->
+                        Surface(
+                            onClick = {
+                                tactile.onToggle()
+                                queryText = kw
+                            },
+                            shape = ChipShape,
+                            color = if (queryText.equals(kw, ignoreCase = true)) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = kw,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (queryText.equals(kw, ignoreCase = true)) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -1948,6 +2113,7 @@ private fun BulkRecategorizeDialog(
             ) {
                 itemsIndexed(matchingTransactions, key = { _, tx -> tx.id }) { idx, tx ->
                     val currentCat = categoryMap[tx.categoryId]
+                    val currentSub = tx.subcategoryId?.let { subcategoryMap[it] }
                     val curColor = currentCat?.let { CategoryVisualRegistry.getColor(it.colorHex) } ?: MaterialTheme.colorScheme.onSurfaceVariant
                     val previewShape = listItemPositionShape(
                         resolveListItemPosition(idx, matchingTransactions.size),
@@ -1989,7 +2155,11 @@ private fun BulkRecategorizeDialog(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = currentCat?.name ?: "Категория",
+                                        text = if (currentSub != null) {
+                                            "${currentCat?.name ?: "Категория"} / ${currentSub.name}"
+                                        } else {
+                                            currentCat?.name ?: "Категория"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -2033,7 +2203,12 @@ private fun BulkRecategorizeDialog(
                 Button(
                     onClick = {
                         tactile.onClick()
-                        onConfirmBulk(queryText)
+                        val targetSub = selectedSubcategory
+                        if (targetSub != null) {
+                            onConfirmBulkSubcategory(targetSub.id, queryText)
+                        } else {
+                            onConfirmBulkCategory(queryText)
+                        }
                     },
                     enabled = matchingTransactions.isNotEmpty(),
                     shapes = ButtonDefaults.shapes(),
@@ -2041,7 +2216,9 @@ private fun BulkRecategorizeDialog(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("bulk_confirm_btn")
                 ) {
                     Icon(
                         imageVector = Icons.Default.SwapHoriz,

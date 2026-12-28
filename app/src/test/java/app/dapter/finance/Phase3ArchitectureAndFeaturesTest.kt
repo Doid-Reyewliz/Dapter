@@ -902,4 +902,123 @@ class Phase3ArchitectureAndFeaturesTest {
         composeTestRule.onNode(androidx.compose.ui.test.hasText("КАТЕГОРИЯ")).assertDoesNotExist()
         composeTestRule.onNode(androidx.compose.ui.test.hasText("СЧЁТ")).assertDoesNotExist()
     }
+
+    // 18. Regression: updating a category (e.g., color/icon/name) must NOT cascade-delete its subcategories
+    @Test
+    fun updateCategory_preservesSubcategories_withoutCascadeDelete() = runBlocking {
+        val categoryId = repository.insertCategory(
+            Category(
+                id = 0L,
+                name = "Шопинг",
+                iconName = "checkroom",
+                colorHex = "#E91E63",
+                type = TransactionType.EXPENSE,
+                keywords = listOf("zara", "hm")
+            )
+        )
+        val sub1Id = repository.insertSubcategory(
+            Subcategory(id = 0L, categoryId = categoryId, name = "Одежда", iconName = "checkroom", keywords = listOf("zara"))
+        )
+        val sub2Id = repository.insertSubcategory(
+            Subcategory(id = 0L, categoryId = categoryId, name = "Обувь", iconName = "shopping_bag", keywords = listOf("nike"))
+        )
+
+        val beforeUpdate = repository.getAllSubcategoriesSync().filter { it.categoryId == categoryId }
+        assertEquals(2, beforeUpdate.size)
+
+        val original = repository.getAllCategoriesSync().first { it.id == categoryId }
+        repository.updateCategory(original.copy(colorHex = "#2196F3"))
+
+        val updatedCat = repository.getAllCategoriesSync().first { it.id == categoryId }
+        assertEquals("#2196F3", updatedCat.colorHex)
+        assertEquals(listOf("zara", "hm"), updatedCat.keywords)
+
+        val afterUpdate = database.subcategoryDao().getSubcategoriesForCategorySync(categoryId)
+        assertEquals(
+            "Subcategories must not be cascade-deleted when updating category color!",
+            setOf(sub1Id, sub2Id),
+            afterUpdate.map { it.id }.toSet()
+        )
+    }
+
+    // 19. Bulk subcategory assignment updates matching transactions (including ones already in same category) & escapes SQL LIKE wildcards
+    @Test
+    fun bulkUpdateSubcategoryForTransactions_assignsSubcategory_andEscapesLikeWildcards() = runBlocking {
+        val catId = repository.insertCategory(
+            Category(id = 0L, name = "Развлечения", iconName = "movie", colorHex = "#FBC02D", type = TransactionType.EXPENSE)
+        )
+        val subId = repository.insertSubcategory(
+            Subcategory(id = 0L, categoryId = catId, name = "Игры", iconName = "sports_esports", keywords = listOf("steam"))
+        )
+        val accId = database.accountDao().insertAccount(
+            AccountEntity(id = 0L, name = "Kaspi", type = "DEBIT_CARD", balance = 100_000.0, currency = "KZT", bankBrand = "KASPI", colorHex = "#F14635")
+        )
+        val txInCat = repository.insertTransaction(
+            Transaction(id = 0L, accountId = accId, amount = 5000.0, type = TransactionType.EXPENSE, categoryId = catId, subcategoryId = null, merchant = "Steam_Store 100%", timestamp = 1_000L)
+        )
+        val txUnrelated = repository.insertTransaction(
+            Transaction(id = 0L, accountId = accId, amount = 2000.0, type = TransactionType.EXPENSE, categoryId = catId, subcategoryId = null, merchant = "SteamStore", timestamp = 2_000L)
+        )
+
+        val updatedCount = repository.bulkUpdateSubcategoryForTransactions(catId, subId, "Steam_Store 100%")
+        assertEquals(1, updatedCount)
+        assertEquals(subId, database.transactionDao().getTransactionById(txInCat)?.subcategoryId)
+        assertEquals(null, database.transactionDao().getTransactionById(txUnrelated)?.subcategoryId)
+    }
+
+    // 20. Smart recategorization reassigns missing & orphaned subcategoryIds and matches keywords across full text despite null history
+    @Test
+    fun smartRecategorization_assignsOrphanedAndUnassignedTransactions_intoNewSubcategories() = runBlocking {
+        val otherCatId = repository.insertCategory(
+            Category(id = 0L, name = "Другое", iconName = "category", colorHex = "#9E9E9E", type = TransactionType.EXPENSE)
+        )
+        val entCatId = repository.insertCategory(
+            Category(id = 0L, name = "Развлечения", iconName = "movie", colorHex = "#FBC02D", type = TransactionType.EXPENSE, keywords = listOf("steam", "netflix"))
+        )
+        val gamesSubId = repository.insertSubcategory(
+            Subcategory(id = 0L, categoryId = entCatId, name = "Игры", iconName = "sports_esports", keywords = listOf("steam"))
+        )
+        val subsSubId = repository.insertSubcategory(
+            Subcategory(id = 0L, categoryId = entCatId, name = "Подписки и стриминг", iconName = "subscriptions", keywords = listOf("netflix"))
+        )
+        val accId = database.accountDao().insertAccount(
+            AccountEntity(id = 0L, name = "Kaspi", type = "DEBIT_CARD", balance = 100_000.0, currency = "KZT", bankBrand = "KASPI", colorHex = "#F14635")
+        )
+
+        val steamOld1 = repository.insertTransaction(
+            Transaction(id = 0L, accountId = accId, amount = 3000.0, type = TransactionType.EXPENSE, categoryId = entCatId, subcategoryId = null, merchant = "Steam", timestamp = 1_000L)
+        )
+        val steamOld2 = repository.insertTransaction(
+            Transaction(id = 0L, accountId = accId, amount = 4000.0, type = TransactionType.EXPENSE, categoryId = entCatId, subcategoryId = null, merchant = "Steam", timestamp = 2_000L)
+        )
+        val steamOrphan = repository.insertTransaction(
+            Transaction(id = 0L, accountId = accId, amount = 5000.0, type = TransactionType.EXPENSE, categoryId = entCatId, subcategoryId = 999L, merchant = "Steam", timestamp = 3_000L)
+        )
+        val netflixOther = repository.insertTransaction(
+            Transaction(id = 0L, accountId = accId, amount = 6000.0, type = TransactionType.EXPENSE, categoryId = otherCatId, subcategoryId = null, merchant = "Оплата сервиса", rawNotificationText = "Покупка 6000 KZT", note = "netflix monthly", timestamp = 4_000L)
+        )
+
+        val beforeCount = app.dapter.finance.presentation.viewmodel.MainUiStateCalculations.computeUnassignedTransactionsCount(
+            repository.getAllTransactionsSync(),
+            repository.getAllCategoriesSync(),
+            repository.getAllSubcategoriesSync()
+        )
+        assertEquals(4, beforeCount)
+
+        val outcome = app.dapter.finance.domain.usecase.TransactionRecategorizationCoordinator(repository).execute()
+        assertEquals(4, outcome.updatedCount)
+        assertEquals(gamesSubId, database.transactionDao().getTransactionById(steamOld1)?.subcategoryId)
+        assertEquals(gamesSubId, database.transactionDao().getTransactionById(steamOld2)?.subcategoryId)
+        assertEquals(gamesSubId, database.transactionDao().getTransactionById(steamOrphan)?.subcategoryId)
+        val updatedNetflix = database.transactionDao().getTransactionById(netflixOther)
+        assertEquals(entCatId, updatedNetflix?.categoryId)
+        assertEquals(subsSubId, updatedNetflix?.subcategoryId)
+
+        val afterCount = app.dapter.finance.presentation.viewmodel.MainUiStateCalculations.computeUnassignedTransactionsCount(
+            repository.getAllTransactionsSync(),
+            repository.getAllCategoriesSync(),
+            repository.getAllSubcategoriesSync()
+        )
+        assertEquals(0, afterCount)
+    }
 }

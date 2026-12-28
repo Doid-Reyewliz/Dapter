@@ -266,7 +266,7 @@ class FinanceRepository(
         categoryDao.insertCategory(CategoryEntity.fromDomain(category))
 
     suspend fun updateCategory(category: Category) {
-        categoryDao.insertCategory(CategoryEntity.fromDomain(category))
+        categoryDao.updateCategory(CategoryEntity.fromDomain(category))
     }
 
     suspend fun updateCategoryKeywords(categoryId: Long, keywords: List<String>) {
@@ -334,7 +334,11 @@ class FinanceRepository(
 
     suspend fun bulkUpdateSubcategoryForTransactions(categoryId: Long, subcategoryId: Long, query: String): Int {
         if (query.isBlank()) return 0
-        return transactionDao.updateSubcategoryForTransactionsByName(categoryId, subcategoryId, query.trim())
+        return transactionDao.updateSubcategoryForTransactionsByName(
+            categoryId,
+            subcategoryId,
+            escapeSqlLikeQuery(query.trim())
+        )
     }
 
     suspend fun updateTransactionCategoryAndSubcategory(transactionId: Long, categoryId: Long, subcategoryId: Long?) {

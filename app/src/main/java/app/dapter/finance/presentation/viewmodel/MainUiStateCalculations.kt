@@ -597,7 +597,8 @@ object MainUiStateCalculations {
 
     fun computeUnassignedTransactionsCount(
         transactions: List<Transaction>,
-        categories: List<Category>
+        categories: List<Category>,
+        subcategories: List<Subcategory> = emptyList()
     ): Int {
         val otherCatIds = categories.filter {
             it.name.contains("Другое", ignoreCase = true) ||
@@ -606,8 +607,11 @@ object MainUiStateCalculations {
                 it.name.contains("Прочее", ignoreCase = true) ||
                 it.id == 15L
         }.map { it.id }.toSet()
+        val validSubIds = subcategories.map { it.id }.toSet()
         return transactions.count { tx ->
-            tx.subcategoryId == null || tx.categoryId in otherCatIds
+            tx.subcategoryId == null ||
+                (validSubIds.isNotEmpty() && tx.subcategoryId !in validSubIds) ||
+                tx.categoryId in otherCatIds
         }
     }
 }

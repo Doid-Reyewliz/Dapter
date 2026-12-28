@@ -337,7 +337,7 @@ data class MainUiState(
 
     val unassignedTransactionsCount: Int
         get() = precomputedUnassignedTransactionsCount
-            ?: MainUiStateCalculations.computeUnassignedTransactionsCount(transactions, categories)
+            ?: MainUiStateCalculations.computeUnassignedTransactionsCount(transactions, categories, subcategories)
 
     fun getDistributionForMonth(monthKey: String?): List<CategoryDistributionItem> {
         val targetMonthKey = monthKey
@@ -771,7 +771,11 @@ class MainViewModel(
                     repoData.debts,
                     repoData.installments
                 )
-                val unassignedCount = MainUiStateCalculations.computeUnassignedTransactionsCount(repoData.transactions, repoData.categories)
+                val unassignedCount = MainUiStateCalculations.computeUnassignedTransactionsCount(
+                    repoData.transactions,
+                    repoData.categories,
+                    repoData.subcategories
+                )
 
                 RepoDerivedCacheValue(
                     rawSplitCandidates = rawSplit,
