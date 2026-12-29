@@ -11,8 +11,8 @@ data class BankInfo(
 )
 
 /**
- * Registry of Kazakhstani and international banks with BIK and 3-digit account codes.
- * Mirrors Money_Visor bank_code.json for 100% local, offline bank identification.
+ * Registry of Kazakhstani and international banks with BIK and 3-digit account codes
+ * for 100% local, offline bank identification.
  */
 object BankCodeRegistry {
     val ALL_BANKS = listOf(

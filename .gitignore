@@ -12,14 +12,10 @@ local.properties
 .env
 debug.keystore
 .agents/
+.ua/
 skills-lock.json
 *.litertlm
 local-models/
+showreel/out/*.mp4
 *.md
 !README.md
-.build/
-Dapter.xcodeproj/
-*.ipa
-DerivedData/
-xcuserdata/
-Dapter-xcodeproj.zip

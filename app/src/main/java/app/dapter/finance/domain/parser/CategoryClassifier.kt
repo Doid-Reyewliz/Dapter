@@ -65,9 +65,7 @@ object CategoryClassifier {
             "перевод", "transfer", "atm", "cashout", "наличные", "home credit", "bereke",
             "halyk", "kaspi bank", "freedom bank", "комитет гос", "налоги", "кредит",
             "погашение", "карты другого банка", "на ваш счет", "с вашего депозита", "терминал",
-            
-            "neocrypto",
-            "tg wallet", "крипта",
+            "neocrypto", "tg wallet", "крипта",
             "снятие", "внесение", "perevod", "клиенту", "kaspi gold", "пополнение", "p2p", "госпошлина", "комиссия"
         ),
         "Развлечения и Подписки" to listOf(
@@ -348,14 +346,15 @@ object CategoryClassifier {
         val subMap = availableSubcategories.associateBy { it.id }
 
         // When tx.subcategoryId != null, verify against availableSubcategories.
+        // If sub is deleted/orphaned, treat as null so stale IDs don't steal history votes.
         // If sub.categoryId != tx.categoryId, enforce categoryId = sub.categoryId.
         val preparedTransactions = userHistory.map { tx ->
             if (tx.subcategoryId != null) {
                 val sub = subMap[tx.subcategoryId]
-                if (sub != null && sub.categoryId != tx.categoryId) {
-                    tx.copy(categoryId = sub.categoryId)
-                } else {
-                    tx
+                when {
+                    sub == null && subMap.isNotEmpty() -> tx.copy(subcategoryId = null)
+                    sub != null && sub.categoryId != tx.categoryId -> tx.copy(categoryId = sub.categoryId)
+                    else -> tx
                 }
             } else {
                 tx
@@ -370,12 +369,18 @@ object CategoryClassifier {
             return UserHistoryIndex(emptyMap(), emptyMap(), emptyMap(), emptyList())
         }
 
-        // Helper to select best (categoryId, subcategoryId), ignoring otherCatIds unless no other category is available
+        // Helper to select best (categoryId, subcategoryId), ignoring otherCatIds unless no other category is available,
+        // and preferring a valid non-null subcategoryId within the winning category over null history entries.
         fun selectBestPair(txs: List<Transaction>): Pair<Long, Long?>? {
             val nonOtherTxs = txs.filter { it.categoryId !in otherCatIds }
             val candidateTxs = if (nonOtherTxs.isNotEmpty()) nonOtherTxs else txs
-            return candidateTxs.groupBy { Pair(it.categoryId, it.subcategoryId) }
+            val bestCategoryId = candidateTxs.groupBy { it.categoryId }
+                .maxByOrNull { it.value.size }?.key ?: return null
+            val txsInBestCat = candidateTxs.filter { it.categoryId == bestCategoryId }
+            val validSubTxs = txsInBestCat.filter { it.subcategoryId != null && (subMap.isEmpty() || it.subcategoryId in subMap) }
+            val bestSubId = validSubTxs.groupBy { it.subcategoryId }
                 .maxByOrNull { it.value.size }?.key
+            return Pair(bestCategoryId, bestSubId)
         }
 
         // 1. Group by exact normalized merchant -> pick most frequent (categoryId, subcategoryId)
@@ -412,7 +417,12 @@ object CategoryClassifier {
         for ((token, counts) in shortTokenCounts) {
             val nonOtherCounts = counts.filter { it.key.first !in otherCatIds }
             val candidateCounts = if (nonOtherCounts.isNotEmpty()) nonOtherCounts else counts
-            val best = candidateCounts.maxByOrNull { it.value }?.key
+            val bestCatId = candidateCounts.entries
+                .groupBy { it.key.first }
+                .maxByOrNull { entry -> entry.value.sumOf { it.value } }?.key ?: continue
+            val inBestCat = candidateCounts.filter { it.key.first == bestCatId }
+            val withValidSub = inBestCat.filter { it.key.second != null && (subMap.isEmpty() || it.key.second in subMap) }
+            val best = (if (withValidSub.isNotEmpty()) withValidSub else inBestCat).maxByOrNull { it.value }?.key
             if (best != null) shortTokenMap[token] = best
         }
 
@@ -686,6 +696,19 @@ object CategoryClassifier {
                 )
             }
             if (histRes != null) {
+                if (histRes.subcategoryId == null && histRes.categoryId != null && availableSubcategories.isNotEmpty()) {
+                    val subMatch = availableSubcategories
+                        .filter { it.categoryId == histRes.categoryId }
+                        .firstOrNull { sub ->
+                            matchesKeywords(tokens, normalized, sub.keywords, similarityThreshold)
+                        }
+                    if (subMatch != null) {
+                        return histRes.copy(
+                            subcategoryName = subMatch.name,
+                            subcategoryId = subMatch.id
+                        )
+                    }
+                }
                 return histRes
             }
         }

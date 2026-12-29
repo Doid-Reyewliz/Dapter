@@ -27,7 +27,7 @@
 
 **Dapter** (`app.dapter.finance`) — современное приложение для управления личными финансами с фокусом на **абсолютную приватность данных**, локальный AI и экосистему банков Казахстана и Центральной Азии.
 
-Dapter **не требует регистрации, не использует облачный бэкенд и не собирает телеметрию**. Все транзакции, балансы, выписки, чеки, зашифрованные бэкапы и работа локального ИИ выполняются исключительно на вашем устройстве.
+Dapter **не требует регистрации, не использует собственный облачный бэкенд и не собирает телеметрию**. По умолчанию все транзакции, балансы, выписки, чеки, зашифрованные бэкапы и работа локального ИИ выполняются исключительно на вашем устройстве. Опциональный облачный режим Google AI (BYOK — с вашим личным ключом Google AI Studio) полностью управляется пользователем и может быть жёстко заблокирован через встроенный режим **Air-Gapped**.
 
 Android-интерфейс построен на **Material 3 Expressive** (`HorizontalFloatingToolbar`, `SegmentedListItem`, `MotionScheme.expressive()`) с адаптивной Светлой/Тёмной темами, плавной навигацией и интерактивными **Bento Grid** карточками аналитики; iOS-клиент реализован на **SwiftUI (iOS 17+)** в дизайн-системе **Liquid Glass**.
 
@@ -196,7 +196,7 @@ app/src/main/java/app/dapter/finance/
 **Dapter** (`app.dapter.finance`) is a 100% offline, privacy-first personal finance & budgeting app for **Android** (`Kotlin`, `Jetpack Compose Material 3 Expressive`, `Room v11`, `Koin`, `Jetpack Glance`, `LiteRT-LM`, v2.0.1) and **iOS** (`SwiftUI Liquid Glass`, `iOS 17+`, `WidgetKit`, `AppIntents`, `CryptoKit`, v2.0.1 in `ios/`).
 
 - **On-Device Multimodal AI (Android v2.0.0+)**: 4-model local catalog (`Gemma 4 E4B/E2B`, `Qwen3 1.7B/0.6B`) with `DeviceRamAdvisor`, `SpeculativeDecodingMode.ON` (+72% throughput), read-only `@Tool` function calling (`DapterFinanceToolSet`), Anti-Hallucination Verifier v2 with clickable source chips, Gemma 4 Vision receipt/screenshot parsing, and offline 16 kHz WAV voice input via Gemma 4 Audio.
-- **Zero Cloud & Zero Telemetry**: All data stays locally on-device with KeyStore/Keychain hardening, biometric/PIN lock, Privacy Mode, and AES-256-GCM encrypted backups.
+- **Zero Backend & Zero Telemetry**: Offline-first by default — all data stays locally on-device with KeyStore/Keychain hardening, biometric/PIN lock, Privacy Mode, Air-Gapped network kill-switch, and AES-256-GCM encrypted backups (optional BYOK Cloud Google AI mode is strictly user-controlled).
 - **Automated Capture & Offline Statements**: Real-time Kazakhstan bank push/SMS capture & Apple Shortcuts (`AppIntents`), custom parser rules & Teach Message, deduplication, and offline PDF/CSV statement import (`pdfbox-android` / `PDFKit`).
 - **Smart Finance & Deep Analytics**: OFD QR + Vision receipt scanner & exact `MoneyMath` `ReceiptSplitter`, Debts, Transaction Grouping & Batch Edit, Inbox Zero Swipe, Subscription Calendar, Impulse Cooldown, Cashflow Forecast, Scenario Sandbox, 26-Week Heatmap, Leak Hunter, Monthly Recap (PNG/PDF export), Home Screen Widgets, and KK/RU/EN localization.
 - **iOS CI & Artifacts**: Automated `swift test` via `.github/workflows/ios-tests.yml` and unsigned `.ipa` + `Dapter.xcodeproj` builds via `.github/workflows/ios-build-ipa.yml`.
@@ -205,7 +205,9 @@ app/src/main/java/app/dapter/finance/
 
 ## 📄 Лицензия
 
-Распространяется под лицензией [Apache License 2.0](LICENSE) или MIT.
+Распространяется под лицензией [Apache License 2.0](LICENSE).
+
+> **Примечание о товарных знаках:** названия и логотипы банков, представленные в приложении, принадлежат их соответствующим правообладателям и используются исключительно для визуальной идентификации счетов пользователя. Dapter является независимым проектом с открытым исходным кодом и не аффилирован с указанными финансовыми организациями.
 
 <p align="center">
   Разработано с заботой о приватности и удобстве пользователей 🇰🇿
