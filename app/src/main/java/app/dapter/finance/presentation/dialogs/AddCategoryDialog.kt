@@ -332,51 +332,11 @@ fun AddCategoryDialog(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        CategoryVisualRegistry.colors.forEach { colorOption ->
-                            val isSelected = selectedColorHex.equals(colorOption.hex, ignoreCase = true)
-                            val optColor = CategoryVisualRegistry.getColor(colorOption.hex)
-                            val checkTint = if (optColor.luminance() > 0.4f) OnSurfaceLight else OnPrimaryLight
-
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        tactile.onToggle()
-                                        selectedColorHex = colorOption.hex
-                                    }
-                                    .testTag("new_cat_color_${colorOption.hex}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(optColor)
-                                        .border(
-                                            width = if (isSelected) 3.dp else 1.dp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected",
-                                            tint = checkTint,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    app.dapter.finance.presentation.components.InteractiveCategoryColorPicker(
+                        selectedColorHex = selectedColorHex,
+                        onSelectColorHex = { selectedColorHex = it },
+                        swatchTestTagPrefix = "new_cat_color_"
+                    )
                 }
 
                 // 5. Icon Grid Picker

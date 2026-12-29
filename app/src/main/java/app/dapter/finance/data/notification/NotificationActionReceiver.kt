@@ -33,30 +33,30 @@ class NotificationActionReceiver : BroadcastReceiver() {
             return
         }
 
-        when (action) {
-            ACTION_DELETE_TRANSACTION -> {
-                val transactionId = intent.getLongExtra(EXTRA_TRANSACTION_ID, -1L)
-                if (transactionId != -1L) {
-                    app.applicationScope.launch {
-                        try {
+        val pendingResult = goAsync()
+        app.applicationScope.launch {
+            try {
+                when (action) {
+                    ACTION_DELETE_TRANSACTION -> {
+                        val transactionId = intent.getLongExtra(EXTRA_TRANSACTION_ID, -1L)
+                        if (transactionId != -1L) {
+                            val existing = app.repository.getTransactionById(transactionId)
+                            if (existing != null) {
+                                app.transactionDeduplicator.markDeleted(existing)
+                            }
                             app.repository.deleteTransaction(transactionId)
+                            app.refreshAllWidgets()
                             Log.d(TAG, "Transaction id=$transactionId deleted successfully via notification action")
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Error deleting transaction id=$transactionId", e)
                         }
                     }
-                }
-            }
 
-            ACTION_APPLY_CATEGORY -> {
-                val transactionId = intent.getLongExtra(EXTRA_TRANSACTION_ID, -1L)
-                val categoryId = intent.getLongExtra(EXTRA_CATEGORY_ID, -1L)
-                val categoryName = intent.getStringExtra(EXTRA_CATEGORY_NAME) ?: ""
-                val contactName = intent.getStringExtra(EXTRA_P2P_CONTACT_NAME)
+                    ACTION_APPLY_CATEGORY -> {
+                        val transactionId = intent.getLongExtra(EXTRA_TRANSACTION_ID, -1L)
+                        val categoryId = intent.getLongExtra(EXTRA_CATEGORY_ID, -1L)
+                        val categoryName = intent.getStringExtra(EXTRA_CATEGORY_NAME) ?: ""
+                        val contactName = intent.getStringExtra(EXTRA_P2P_CONTACT_NAME)
 
-                if (transactionId != -1L && categoryId != -1L) {
-                    app.applicationScope.launch {
-                        try {
+                        if (transactionId != -1L && categoryId != -1L) {
                             app.repository.updateTransactionCategoryAndSubcategory(transactionId, categoryId, null)
                             Log.d(TAG, "Applied category $categoryId ($categoryName) to transaction $transactionId")
 
@@ -76,19 +76,14 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     Log.d(TAG, "Stored learned P2P rule for '$contactName' -> Cat #$categoryId")
                                 }
                             }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Error updating category for transaction $transactionId", e)
+                            app.refreshAllWidgets()
                         }
                     }
-                }
-            }
 
-            ACTION_RECONCILE_CASH -> {
-                val cashAccountId = intent.getLongExtra(EXTRA_CASH_ACCOUNT_ID, -1L)
-                val amount = intent.getDoubleExtra(EXTRA_CASH_AMOUNT, 0.0)
-                if (cashAccountId != -1L && amount > 0.0) {
-                    app.applicationScope.launch {
-                        try {
+                    ACTION_RECONCILE_CASH -> {
+                        val cashAccountId = intent.getLongExtra(EXTRA_CASH_ACCOUNT_ID, -1L)
+                        val amount = intent.getDoubleExtra(EXTRA_CASH_AMOUNT, 0.0)
+                        if (cashAccountId != -1L && amount > 0.0) {
                             val otherCat = app.repository.getAllCategoriesSync().firstOrNull {
                                 it.name.contains("Другое", ignoreCase = true) || it.name.contains("Прочее", ignoreCase = true)
                             } ?: app.repository.getAllCategoriesSync().firstOrNull()
@@ -107,12 +102,15 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             )
                             app.repository.insertTransaction(tx)
                             app.userProfileManager.setLastCashReconciledTime(System.currentTimeMillis())
+                            app.refreshAllWidgets()
                             Log.d(TAG, "Successfully reconciled cash buffer: -$amount KZT recorded as pocket expense")
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Error reconciling cash buffer", e)
                         }
                     }
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error handling notification action=$action", e)
+            } finally {
+                pendingResult.finish()
             }
         }
     }

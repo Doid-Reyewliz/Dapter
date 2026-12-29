@@ -47,7 +47,9 @@ data class UserProfile(
     val cloudAiModel: String = CloudGoogleAiModel.HYDROGEN.modelId,
     val aiEnableThinking: Boolean = false,
     val googleHydrogenApiKey: String = "",
-    val enableDeveloperMcp: Boolean = false
+    val enableDeveloperMcp: Boolean = false,
+    val airGappedMode: Boolean = false,
+    val hideWidgetAmounts: Boolean = false
 )
 
 class UserProfileManager(
@@ -109,7 +111,9 @@ class UserProfileManager(
                             prefKey = PREF_KEY_HYDROGEN_API_KEY,
                             alias = PROFILE_SECRET_KEY_ALIAS
                         ).orEmpty(),
-                        enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false)
+                        enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false),
+                        airGappedMode = prefs.getBoolean(PREF_KEY_AIR_GAPPED_MODE, false),
+                        hideWidgetAmounts = prefs.getBoolean(PREF_KEY_HIDE_WIDGET_AMOUNTS, false)
                     )
                     _profileFlow.value = roomProfile
 
@@ -184,7 +188,9 @@ class UserProfileManager(
                 prefKey = PREF_KEY_HYDROGEN_API_KEY,
                 alias = PROFILE_SECRET_KEY_ALIAS
             ).orEmpty(),
-            enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false)
+            enableDeveloperMcp = prefs.getBoolean("enable_developer_mcp", false),
+            airGappedMode = prefs.getBoolean(PREF_KEY_AIR_GAPPED_MODE, false),
+            hideWidgetAmounts = prefs.getBoolean(PREF_KEY_HIDE_WIDGET_AMOUNTS, false)
         )
     }
 
@@ -550,6 +556,26 @@ class UserProfileManager(
         _profileFlow.value = updated
     }
 
+    fun setAirGappedMode(enabled: Boolean) {
+        val editor = prefs.edit().putBoolean(PREF_KEY_AIR_GAPPED_MODE, enabled)
+        val effectiveAiMode = if (enabled) {
+            editor.putString("ai_engine_mode", "LOCAL")
+            "LOCAL"
+        } else {
+            _profileFlow.value.aiEngineMode
+        }
+        editor.apply()
+        _profileFlow.value = _profileFlow.value.copy(
+            airGappedMode = enabled,
+            aiEngineMode = effectiveAiMode
+        )
+    }
+
+    fun setHideWidgetAmounts(enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_KEY_HIDE_WIDGET_AMOUNTS, enabled).apply()
+        _profileFlow.value = _profileFlow.value.copy(hideWidgetAmounts = enabled)
+    }
+
     private fun normalizeMascotKey(raw: String?): String = when (raw?.lowercase()) {
         "octo" -> "octo"
         "capy" -> "capy"
@@ -566,6 +592,18 @@ class UserProfileManager(
         private const val PROFILE_SECRET_KEY_ALIAS = "dapter_profile_secret_key"
         private const val PREF_KEY_HYDROGEN_API_KEY = "google_hydrogen_api_key"
         private const val PREF_KEY_CLOUD_AI_MODEL = "cloud_ai_model"
+        private const val PREF_KEY_AIR_GAPPED_MODE = "air_gapped_mode"
+        private const val PREF_KEY_HIDE_WIDGET_AMOUNTS = "hide_widget_amounts"
+
+        fun isAirGapped(context: Context): Boolean =
+            context.applicationContext
+                .getSharedPreferences("user_profile_prefs", Context.MODE_PRIVATE)
+                .getBoolean(PREF_KEY_AIR_GAPPED_MODE, false)
+
+        fun isWidgetPrivacyEnabled(context: Context): Boolean =
+            context.applicationContext
+                .getSharedPreferences("user_profile_prefs", Context.MODE_PRIVATE)
+                .getBoolean(PREF_KEY_HIDE_WIDGET_AMOUNTS, false)
         private const val AVATAR_MAX_DIMENSION_PX = 512
         private const val AVATAR_COMPRESSION_QUALITY = 82
         private const val AVATAR_COMPACT_THRESHOLD_BYTES = 150L * 1024L

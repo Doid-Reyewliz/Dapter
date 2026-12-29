@@ -40,6 +40,22 @@ object AutoBackupKeyManager {
         )
     }
 
+    fun getUserPassword(context: Context): String? {
+        val prefs = context.applicationContext.getSharedPreferences(EncryptedBackupWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        return KeyStoreSecretCipher.readOrMigrateSecret(
+            prefs = prefs,
+            prefKey = EncryptedBackupWorker.KEY_BACKUP_PASSWORD,
+            alias = KEYSTORE_ALIAS
+        )?.takeIf { it.isNotBlank() }
+    }
+
+    fun hasUserPassword(context: Context): Boolean = !getUserPassword(context).isNullOrBlank()
+
+    fun isUsingDeviceOnlyKeyForSaf(context: Context): Boolean {
+        val config = EncryptedBackupWorker.loadConfig(context)
+        return config.enabled && !config.folderUri.isNullOrBlank() && !hasUserPassword(context)
+    }
+
     fun getOrCreateSecret(context: Context): String {
         val prefs = context.applicationContext.getSharedPreferences(EncryptedBackupWorker.PREFS_NAME, Context.MODE_PRIVATE)
         val userConfigured = KeyStoreSecretCipher.readOrMigrateSecret(

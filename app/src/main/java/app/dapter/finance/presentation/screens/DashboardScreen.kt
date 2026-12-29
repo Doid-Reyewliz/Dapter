@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
@@ -113,6 +114,7 @@ import app.dapter.finance.ui.theme.listItemPositionShape
 import app.dapter.finance.ui.theme.resolveListItemPosition
 import app.dapter.finance.ui.theme.tabularMoney
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -137,6 +139,10 @@ fun DashboardScreen(
     onOnlyThisOneCategoryMove: () -> Unit = {},
     onUndoLearnedCategoryMove: () -> Unit = {},
     onDismissLearnedCategoryMove: () -> Unit = {},
+    onCategoryDrillDown: (Long) -> Unit = {},
+    onDayDrillDown: (app.dapter.finance.domain.model.CashFlowDay) -> Unit = {},
+    onOpenDebtsClick: () -> Unit = { onNavigateTab(NavTab.DEBTS) },
+    onQuickNlSave: ((app.dapter.finance.domain.parser.ParsedNlExpense) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tabState = remember(state) { state.toDashboardTabState() }
@@ -159,6 +165,10 @@ fun DashboardScreen(
         onOnlyThisOneCategoryMove = onOnlyThisOneCategoryMove,
         onUndoLearnedCategoryMove = onUndoLearnedCategoryMove,
         onDismissLearnedCategoryMove = onDismissLearnedCategoryMove,
+        onCategoryDrillDown = onCategoryDrillDown,
+        onDayDrillDown = onDayDrillDown,
+        onOpenDebtsClick = onOpenDebtsClick,
+        onQuickNlSave = onQuickNlSave,
         modifier = modifier
     )
 }
@@ -184,6 +194,10 @@ fun DashboardScreen(
     onOnlyThisOneCategoryMove: () -> Unit = {},
     onUndoLearnedCategoryMove: () -> Unit = {},
     onDismissLearnedCategoryMove: () -> Unit = {},
+    onCategoryDrillDown: (Long) -> Unit = {},
+    onDayDrillDown: (app.dapter.finance.domain.model.CashFlowDay) -> Unit = {},
+    onOpenDebtsClick: () -> Unit = { onNavigateTab(NavTab.DEBTS) },
+    onQuickNlSave: ((app.dapter.finance.domain.parser.ParsedNlExpense) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -215,12 +229,32 @@ fun DashboardScreen(
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
-                    val greetingPrefix = when (strings.language) {
-                        AppLanguage.KAZAKH -> "Қайырлы күн"
-                        AppLanguage.RUSSIAN -> "Добрый день"
-                        AppLanguage.ENGLISH -> "Good morning"
+                    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+                    val greetingPrefix = when (currentHour) {
+                        in 5..11 -> when (strings.language) {
+                            AppLanguage.KAZAKH -> "Қайырлы таң"
+                            AppLanguage.RUSSIAN -> "Доброе утро"
+                            AppLanguage.ENGLISH -> "Good morning"
+                        }
+                        in 12..17 -> when (strings.language) {
+                            AppLanguage.KAZAKH -> "Қайырлы күн"
+                            AppLanguage.RUSSIAN -> "Добрый день"
+                            AppLanguage.ENGLISH -> "Good afternoon"
+                        }
+                        in 18..22 -> when (strings.language) {
+                            AppLanguage.KAZAKH -> "Қайырлы кеш"
+                            AppLanguage.RUSSIAN -> "Добрый вечер"
+                            AppLanguage.ENGLISH -> "Good evening"
+                        }
+                        else -> when (strings.language) {
+                            AppLanguage.KAZAKH -> "Қайырлы түн"
+                            AppLanguage.RUSSIAN -> "Доброй ночи"
+                            AppLanguage.ENGLISH -> "Good night"
+                        }
                     }
-                    val displayName = if (state.userProfile.name.isNotBlank()) state.userProfile.name else "Alex"
+                    val displayName = state.userProfile.name.ifBlank {
+                        app.dapter.finance.data.local.UserProfile().name
+                    }
                     Column {
                         Text(
                             text = greetingPrefix.uppercase(),
@@ -309,6 +343,20 @@ fun DashboardScreen(
                         onEditAccountClick = onEditAccountReq,
                         cardShape = CardShape
                     )
+                }
+
+                // Inline 1-line Natural Language Quick Entry Bar (e.g. "Кофе 1800 с Каспи")
+                if (onQuickNlSave != null) {
+                    item(key = "dashboard_quick_nl_input", contentType = "quick_nl_input") {
+                        app.dapter.finance.presentation.components.DashboardQuickNlInputCard(
+                            accounts = state.accounts,
+                            categories = state.categories,
+                            subcategories = state.subcategories,
+                            transactions = state.transactions,
+                            defaultAccountId = state.selectedAccountId,
+                            onConfirmSave = onQuickNlSave
+                        )
+                    }
                 }
 
                 state.lastLearnedCategoryMove?.let { learnedMove ->
@@ -487,7 +535,9 @@ fun DashboardScreen(
                         items = currentMonthDistribution,
                         totalExpense = state.monthlyExpense,
                         monthLabel = strings.thisMonth,
-                        onCategoryClick = { /* drill down / filter */ },
+                        onCategoryClick = { categoryId ->
+                            if (categoryId > 0L) onCategoryDrillDown(categoryId)
+                        },
                         onSeeAllClick = onAnalyticsClick
                     )
                 }
@@ -496,7 +546,7 @@ fun DashboardScreen(
                 item(key = "dashboard_weekly_rhythm", contentType = "weekly_rhythm_card") {
                     WeeklyRhythmBarCard(
                         weekDays = state.currentWeekDays,
-                        onDayClick = { /* select day */ }
+                        onDayClick = { day -> onDayDrillDown(day) }
                     )
                 }
 
@@ -549,20 +599,48 @@ fun DashboardScreen(
 
                                 Spacer(modifier = Modifier.height(8.dp))
 
+                                val totalBudgetLimit = remember(state.budgets) {
+                                    state.budgets.sumOf { it.amountLimit + it.rolloverAmount }
+                                }
+                                val totalBudgetSpent = remember(state.budgets, state.categorySpendingMap) {
+                                    state.budgets.sumOf { state.categorySpendingMap[it.categoryId] ?: 0.0 }
+                                }
+                                val hasConfiguredBudgets = state.budgets.isNotEmpty() && totalBudgetLimit > 0.0
+                                val budgetUsedPct = if (hasConfiguredBudgets) {
+                                    ((totalBudgetSpent / totalBudgetLimit) * 100.0).toInt().coerceAtLeast(0)
+                                } else {
+                                    state.savingsRate.toInt().coerceAtLeast(0)
+                                }
+                                val isOverBudget = hasConfiguredBudgets && totalBudgetSpent > totalBudgetLimit
+                                val budgetSubtitle = if (hasConfiguredBudgets) {
+                                    when (strings.language) {
+                                        AppLanguage.KAZAKH -> "жұмсалды"
+                                        AppLanguage.RUSSIAN -> "израсходовано"
+                                        AppLanguage.ENGLISH -> "used"
+                                    }
+                                } else {
+                                    strings.savingsRate.lowercase()
+                                }
+                                val budgetProgress = if (hasConfiguredBudgets) {
+                                    (totalBudgetSpent / totalBudgetLimit).toFloat().coerceIn(0f, 1f)
+                                } else {
+                                    (state.savingsRate.toFloat() / 100f).coerceIn(0f, 1f)
+                                }
+
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                     itemVerticalAlignment = Alignment.Bottom
                                 ) {
                                     Text(
-                                        text = "${state.savingsRate.toInt().coerceAtLeast(0)}%",
+                                        text = "$budgetUsedPct%",
                                         style = MaterialTheme.typography.headlineSmallEmphasized.tabularMoney(),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = if (isOverBudget) MaterialTheme.expenseColor else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = strings.savingsRate.lowercase(),
+                                        text = budgetSubtitle,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -574,13 +652,25 @@ fun DashboardScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 M3LinearWavyProgressIndicator(
-                                    progress = { (state.savingsRate.toFloat() / 100f).coerceIn(0f, 1f) },
-                                    color = MaterialTheme.colorScheme.primary,
+                                    progress = { budgetProgress },
+                                    color = if (isOverBudget) MaterialTheme.expenseColor else MaterialTheme.colorScheme.primary,
                                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(8.dp)
                                 )
+
+                                if (hasConfiguredBudgets) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    val remainingBudget = (totalBudgetLimit - totalBudgetSpent).coerceAtLeast(0.0)
+                                    Text(
+                                        text = "${strings.leftWord}: ${formatKzt(remainingBudget)}",
+                                        style = MaterialTheme.typography.labelSmall.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
@@ -696,6 +786,89 @@ fun DashboardScreen(
                     }
                 }
 
+                // Active Debts & Loans Quick Summary Card (visible when user has unsettled debts)
+                val activeDebts = state.debts.filter { !it.isSettled }
+                if (activeDebts.isNotEmpty()) {
+                    item(key = "dashboard_active_debts", contentType = "debts_summary") {
+                        val lentTotal = remember(activeDebts) {
+                            activeDebts
+                                .filter { it.type == app.dapter.finance.domain.model.DebtType.LENT }
+                                .sumOf { it.currentAmount }
+                        }
+                        val borrowedTotal = remember(activeDebts) {
+                            activeDebts
+                                .filter { it.type == app.dapter.finance.domain.model.DebtType.BORROWED }
+                                .sumOf { it.currentAmount }
+                        }
+                        val debtsTitle = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Қарыздар мен берешектер"
+                            AppLanguage.RUSSIAN -> "Долги и займы"
+                            AppLanguage.ENGLISH -> "Debts & Loans"
+                        }
+                        val debtsSubtitle = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Маған тиесілі: ${formatKzt(lentTotal)} • Мен қарызбын: ${formatKzt(borrowedTotal)}"
+                            AppLanguage.RUSSIAN -> "Мне должны: ${formatKzt(lentTotal)} • Я должен: ${formatKzt(borrowedTotal)}"
+                            AppLanguage.ENGLISH -> "Owed to you: ${formatKzt(lentTotal)} • You owe: ${formatKzt(borrowedTotal)}"
+                        }
+                        BentoCard(
+                            shape = DapterShapes.largeIncreased,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            onClick = {
+                                tactile.onClick()
+                                onOpenDebtsClick()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dashboard_active_debts_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Handshake,
+                                        contentDescription = debtsTitle,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "$debtsTitle (${activeDebts.size})",
+                                        style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = debtsSubtitle,
+                                        style = MaterialTheme.typography.bodySmall.tabularMoney(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Compact 26-week CashFlow Heatmap
                 item(key = "dashboard_heatmap", contentType = "heatmap_card") {
                     CashFlow26WeekHeatmapCard(
@@ -789,8 +962,12 @@ fun DashboardScreen(
                                 val catIcon = CategoryVisualRegistry.getIcon(category?.iconName)
                                 val children = state.groupedChildrenMap[tx.id] ?: emptyList()
                                 val isGroupParent = children.isNotEmpty()
-                                val netAmount = remember(tx, children) {
-                                    if (isGroupParent) app.dapter.finance.domain.model.TransactionGroup.calculateNetAmount(tx, children) else tx.amount
+                                val netAmount = remember(tx, children, state.exchangeRates) {
+                                    if (isGroupParent) {
+                                        app.dapter.finance.domain.model.TransactionGroup.calculateNetAmount(tx, children, state.exchangeRates)
+                                    } else {
+                                        tx.amount
+                                    }
                                 }
                                 val cardShape = remember(index, displayList.size) {
                                     listItemPositionShape(
@@ -1001,10 +1178,9 @@ fun DashboardScreen(
                 if (state.monthlyExpense > 0.0 || state.monthlyIncome > 0.0) {
                     item(key = "dashboard_daily_ai_insight", contentType = "daily_ai_insight") {
                         val dashContext = androidx.compose.ui.platform.LocalContext.current
-                        val insightEngine = remember(dashContext) {
-                            org.koin.core.context.GlobalContext.getOrNull()
-                                ?.getOrNull<app.dapter.finance.core.ai.insights.AiFinancialInsightEngine>()
-                                ?: app.dapter.finance.core.ai.insights.AiFinancialInsightEngine(dashContext)
+                        val injectedInsightEngine = app.dapter.finance.presentation.di.LocalAppScreenDependencies.current.insightEngine
+                        val insightEngine = remember(dashContext, injectedInsightEngine) {
+                            injectedInsightEngine ?: app.dapter.finance.core.ai.insights.AiFinancialInsightEngine(dashContext)
                         }
                         var dailyInsight by remember(strings.language, state.userProfile.aiMascot) {
                             mutableStateOf<app.dapter.finance.core.ai.insights.CachedAiInsight?>(null)

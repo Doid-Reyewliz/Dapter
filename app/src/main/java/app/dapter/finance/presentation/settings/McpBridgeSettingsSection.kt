@@ -64,7 +64,7 @@ import app.dapter.finance.ui.theme.mintBadgeColor
 import app.dapter.finance.ui.theme.onMintBadgeColor
 import app.dapter.finance.ui.theme.tabularMoney
 import kotlinx.coroutines.delay
-import org.koin.core.context.GlobalContext
+import app.dapter.finance.presentation.di.LocalAppScreenDependencies
 
 /**
  * Material 3 Expressive Local MCP Bridge control card in SettingsScreen.
@@ -75,13 +75,14 @@ import org.koin.core.context.GlobalContext
 @Composable
 fun McpBridgeSettingsSection(
     modifier: Modifier = Modifier,
+    mcpServer: LocalMcpLoopbackServer? = null,
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
     val language = strings.language
     val tactile = rememberTactileFeedback()
 
-    val server = remember { GlobalContext.getOrNull()?.getOrNull<LocalMcpLoopbackServer>() } ?: return
+    val server = mcpServer ?: LocalAppScreenDependencies.current.mcpLoopbackServer ?: return
     val relay = server.relayService
 
     val isRunning by server.isRunning.collectAsState()

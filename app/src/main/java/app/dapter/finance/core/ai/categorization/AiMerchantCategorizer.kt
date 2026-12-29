@@ -92,8 +92,12 @@ class AiMerchantCategorizer(
             res.categoryId?.let { id -> candidateCategories.firstOrNull { it.id == id } }
         }
 
+        val subSearchText = listOfNotNull(enrichedText, transaction.note, transaction.rawNotificationText)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+
         if (heuristicCat != null && !isOtherCategory(heuristicCat)) {
-            val matchedSub = matchBestSubcategory(enrichedText, heuristicCat.id, subcategories)
+            val matchedSub = matchBestSubcategory(subSearchText, heuristicCat.id, subcategories)
             return@withContext AiCategorySuggestion(
                 transactionId = transaction.id,
                 merchant = merchant,
@@ -115,7 +119,7 @@ class AiMerchantCategorizer(
             candidateCategories = candidateCategories,
         ) ?: return@withContext null
 
-        val matchedSub = matchBestSubcategory(enrichedText, llmCat.id, subcategories)
+        val matchedSub = matchBestSubcategory(subSearchText, llmCat.id, subcategories)
         AiCategorySuggestion(
             transactionId = transaction.id,
             merchant = merchant,
@@ -267,15 +271,18 @@ class AiMerchantCategorizer(
         return null
     }
 
-    private fun matchBestSubcategory(
+    fun matchBestSubcategory(
         enrichedText: String,
         categoryId: Long,
         subcategories: List<Subcategory>,
     ): Subcategory? {
         val subs = subcategories.filter { it.categoryId == categoryId }
         if (subs.isEmpty()) return null
-        val normalized = CategoryClassifier.normalizeText(enrichedText)
-        val tokens = CategoryClassifier.tokenize(enrichedText, filterStopWords = true)
+        val cleaned = cleanPosMerchant(enrichedText)
+        val translit = transliterateLatinToCyrillic(cleaned)
+        val combined = listOf(enrichedText, cleaned, translit).filter { it.isNotBlank() }.joinToString(" ")
+        val normalized = CategoryClassifier.normalizeText(combined)
+        val tokens = CategoryClassifier.tokenize(combined, filterStopWords = false)
         return subs.firstOrNull { sub ->
             sub.keywords.isNotEmpty() && CategoryClassifier.matchesKeywords(tokens, normalized, sub.keywords)
         }

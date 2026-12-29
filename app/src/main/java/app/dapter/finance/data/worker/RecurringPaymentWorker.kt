@@ -31,11 +31,13 @@ class RecurringPaymentWorker(
         try {
             val currentTime = System.currentTimeMillis()
             val reminderPrefs = applicationContext.getSharedPreferences(REMINDER_PREFS_NAME, Context.MODE_PRIVATE)
+            val accountsById = app.repository.getAllAccountsSync().associateBy { it.id }
             val dueRules = app.repository.getDueAutoRecurringRules(currentTime)
             Log.d(TAG, "Checking auto recurring rules, found ${dueRules.size} due rule(s)")
 
+            var recordedAny = false
             for (rule in dueRules) {
-                val accountCurrency = app.repository.getAccountById(rule.accountId)?.currency ?: "KZT"
+                val accountCurrency = accountsById[rule.accountId]?.currency?.ifBlank { "KZT" } ?: "KZT"
                 val tx = Transaction(
                     accountId = rule.accountId,
                     amount = rule.amount,
@@ -47,10 +49,11 @@ class RecurringPaymentWorker(
                     note = "Auto-recorded recurring payment: ${rule.frequency.label}",
                     tags = listOf("recurring", "auto_recorded", rule.frequency.name.lowercase())
                 )
-                val nextCal = advanceNextDueDate(rule.nextDueDate, rule.frequency)
+                val nextCal = advanceNextDueDatePastNow(rule.nextDueDate, rule.frequency, currentTime)
                 val updatedRule = rule.copy(nextDueDate = nextCal.timeInMillis)
                 // Insert transaction and advance nextDueDate atomically to prevent double-charging on retry
                 app.repository.recordAutoRecurringPayment(tx, updatedRule)
+                recordedAny = true
 
                 // 3. Trigger local notification
                 NotificationHelper.showRecurringPaymentRecordedNotification(
@@ -62,20 +65,25 @@ class RecurringPaymentWorker(
                 Log.d(TAG, "Auto-recorded recurring payment for '${rule.title}', amount=${rule.amount} $accountCurrency")
             }
 
+            if (recordedAny) {
+                app.refreshAllWidgets()
+            }
+
             // 4. Check all recurring rules for reminder-only due rules and 1-2 day advance reminders
             val allRules = app.repository.getAllRecurringRulesSync()
             val twoDaysMs = 2 * 86_400_000L
             for (rule in allRules) {
+                val ruleCurrency = accountsById[rule.accountId]?.currency?.ifBlank { "KZT" } ?: "KZT"
                 if (!rule.isAutoRecord && rule.nextDueDate <= currentTime) {
                     NotificationHelper.showUpcomingBillReminderNotification(
                         context = applicationContext,
                         title = rule.title,
                         amount = rule.amount,
-                        currency = "KZT",
+                        currency = ruleCurrency,
                         daysUntilDue = 0,
                         isAutoRecord = false
                     )
-                    val nextCal = advanceNextDueDate(rule.nextDueDate, rule.frequency)
+                    val nextCal = advanceNextDueDatePastNow(rule.nextDueDate, rule.frequency, currentTime)
                     app.repository.updateRecurringRule(rule.copy(nextDueDate = nextCal.timeInMillis))
                 } else {
                     val diffMs = rule.nextDueDate - currentTime
@@ -87,7 +95,7 @@ class RecurringPaymentWorker(
                                 context = applicationContext,
                                 title = rule.title,
                                 amount = rule.amount,
-                                currency = "KZT",
+                                currency = ruleCurrency,
                                 daysUntilDue = daysLeft,
                                 isAutoRecord = rule.isAutoRecord
                             )
@@ -97,11 +105,11 @@ class RecurringPaymentWorker(
                 }
             }
 
-            // 5. Check active borrowed debts with upcoming repayment deadlines within 1-2 days
+            // 5. Check active debts (both BORROWED and LENT) with upcoming repayment deadlines within 1-2 days
             val allDebts = app.repository.getAllDebtsSync()
             for (debt in allDebts) {
                 val dueMillis = debt.dueDateMillis ?: continue
-                if (debt.isSettled || debt.type != DebtType.BORROWED) continue
+                if (debt.isSettled) continue
                 val remaining = debt.currentAmount.coerceAtLeast(0.0)
                 if (remaining <= 0.0) continue
 
@@ -110,9 +118,14 @@ class RecurringPaymentWorker(
                     val dedupKey = "debt_${debt.id}_${dueMillis / 86_400_000L}"
                     if (!reminderPrefs.getBoolean(dedupKey, false)) {
                         val daysLeft = SubscriptionCalendarEngine.daysUntil(dueMillis, currentTime).coerceIn(1, 2)
+                        val debtTitle = if (debt.type == DebtType.LENT) {
+                            "Ожидается возврат: ${debt.personName}"
+                        } else {
+                            "Погасить долг: ${debt.personName}"
+                        }
                         NotificationHelper.showUpcomingBillReminderNotification(
                             context = applicationContext,
-                            title = "Долг: ${debt.personName}",
+                            title = debtTitle,
                             amount = remaining,
                             currency = debt.currency,
                             daysUntilDue = daysLeft,
@@ -130,15 +143,23 @@ class RecurringPaymentWorker(
         }
     }
 
-    private fun advanceNextDueDate(currentDueMillis: Long, frequency: RecurringFrequency): Calendar {
+    private fun advanceNextDueDatePastNow(
+        currentDueMillis: Long,
+        frequency: RecurringFrequency,
+        nowMillis: Long
+    ): Calendar {
         return Calendar.getInstance().apply {
             timeInMillis = currentDueMillis
-            when (frequency) {
-                RecurringFrequency.DAILY -> add(Calendar.DAY_OF_YEAR, 1)
-                RecurringFrequency.WEEKLY -> add(Calendar.WEEK_OF_YEAR, 1)
-                RecurringFrequency.MONTHLY -> add(Calendar.MONTH, 1)
-                RecurringFrequency.YEARLY -> add(Calendar.YEAR, 1)
-            }
+            var guard = 0
+            do {
+                when (frequency) {
+                    RecurringFrequency.DAILY -> add(Calendar.DAY_OF_YEAR, 1)
+                    RecurringFrequency.WEEKLY -> add(Calendar.WEEK_OF_YEAR, 1)
+                    RecurringFrequency.MONTHLY -> add(Calendar.MONTH, 1)
+                    RecurringFrequency.YEARLY -> add(Calendar.YEAR, 1)
+                }
+                guard++
+            } while (timeInMillis <= nowMillis && guard < 366)
         }
     }
 

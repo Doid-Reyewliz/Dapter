@@ -138,7 +138,8 @@ fun DebtsScreen(
                 merchant = if (newDebt.type == DebtType.LENT) "Долг: ${newDebt.personName}" else "Заём: ${newDebt.personName}",
                 timestamp = newDebt.createdAt,
                 note = if (newDebt.note.isNotBlank()) newDebt.note else if (newDebt.type == DebtType.LENT) "Выдан в долг" else "Взят в долг",
-                tags = listOf("debt", newDebt.type.name.lowercase())
+                tags = listOf("debt", newDebt.type.name.lowercase()),
+                isExcludedFromAnalytics = true
             )
             onAddTransaction(tx)
         }
@@ -170,7 +171,8 @@ fun DebtsScreen(
                 merchant = if (debt.type == DebtType.LENT) "Возврат долга: ${debt.personName}" else "Погашение займа: ${debt.personName}",
                 timestamp = System.currentTimeMillis(),
                 note = "Платёж по долгу: ${MoneyMath.formatMoney(repayAmount)} ₸",
-                tags = listOf("debt_repay", debt.type.name.lowercase())
+                tags = listOf("debt_repay", debt.type.name.lowercase()),
+                isExcludedFromAnalytics = true
             )
             onAddTransaction(tx)
         }
@@ -198,7 +200,8 @@ fun DebtsScreen(
                 merchant = if (debt.type == DebtType.LENT) "Полный расчёт: ${debt.personName}" else "Полное погашение: ${debt.personName}",
                 timestamp = System.currentTimeMillis(),
                 note = "Полный расчёт по долгу",
-                tags = listOf("debt_settle", debt.type.name.lowercase())
+                tags = listOf("debt_settle", debt.type.name.lowercase()),
+                isExcludedFromAnalytics = true
             )
             onAddTransaction(tx)
         }

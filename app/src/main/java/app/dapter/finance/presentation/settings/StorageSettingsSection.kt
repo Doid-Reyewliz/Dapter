@@ -66,7 +66,7 @@ import app.dapter.finance.ui.theme.BentoCardShape
 import app.dapter.finance.ui.theme.tabularMoney
 import java.util.Locale
 import kotlinx.coroutines.launch
-import org.koin.core.context.GlobalContext
+import app.dapter.finance.presentation.di.LocalAppScreenDependencies
 
 /**
  * Material 3 Expressive Storage & On-Demand AI Model management card inside SettingsScreen.
@@ -76,6 +76,8 @@ import org.koin.core.context.GlobalContext
 @Composable
 fun StorageSettingsSection(
     modifier: Modifier = Modifier,
+    injectedModelManager: LocalAiModelManager? = null,
+    injectedLlmService: LiteRtLmServiceImpl? = null,
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -84,11 +86,11 @@ fun StorageSettingsSection(
     val tactile = rememberTactileFeedback()
     val scope = rememberCoroutineScope()
 
-    val koin = remember { GlobalContext.getOrNull() }
-    val modelManager = remember(koin, context) {
-        koin?.getOrNull<LocalAiModelManager>() ?: LocalAiModelManager(context)
+    val deps = LocalAppScreenDependencies.current
+    val modelManager = remember(injectedModelManager, deps.localModelManager, context) {
+        injectedModelManager ?: deps.localModelManager ?: LocalAiModelManager(context)
     }
-    val llmService = remember(koin) { koin?.getOrNull<LiteRtLmServiceImpl>() }
+    val llmService = injectedLlmService ?: deps.localLlmService
     val dapterApp = context.applicationContext as? DapterApp
 
     val modelState by modelManager.state.collectAsState()

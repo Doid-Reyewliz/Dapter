@@ -21,6 +21,7 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity as actionStartActivityIntent
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.color.ColorProvider as DayNightColorProvider
 import androidx.glance.layout.Alignment
@@ -40,8 +41,14 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.dapter.finance.DapterApp
 import app.dapter.finance.MainActivity
+import app.dapter.finance.data.currency.CurrencyRateService
 import app.dapter.finance.data.local.FinDatabase
+import app.dapter.finance.data.local.UserProfileManager
+import app.dapter.finance.domain.model.Transaction
+import app.dapter.finance.domain.model.TransactionGroup
+import app.dapter.finance.domain.model.TransactionType
 import app.dapter.finance.domain.util.MoneyMath
+import app.dapter.finance.presentation.localization.AppLanguage
 import app.dapter.finance.ui.theme.DarkColorScheme
 import app.dapter.finance.ui.theme.FrostSurfaceContainerHigh
 import app.dapter.finance.ui.theme.FrostSurfaceContainerLow
@@ -55,6 +62,8 @@ import app.dapter.finance.ui.theme.ObsidianSurfaceContainerLow
 import app.dapter.finance.ui.theme.OnMintText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -122,7 +131,15 @@ data class SafeToSpendData(
     val monthBudgetFormatted: String = "0 ₸",
     val daysRemaining: Int = 1,
     val reserveDays: Int = 0,
-    val topCategories: List<WidgetCategoryMetric> = emptyList()
+    val topCategories: List<WidgetCategoryMetric> = emptyList(),
+    val shortLabel: String = "Доступно",
+    val addExpenseLabel: String = "+ Расход",
+    val analyticsLabel: String = "Аналитика",
+    val limitLabel: String = "Лимит",
+    val budgetLabel: String = "Бюджет",
+    val reserveLabel: String = "Запас",
+    val daysSuffix: String = "дн.",
+    val noExpensesLabel: String = "Нет трат за месяц"
 )
 
 class SafeToSpendGlanceWidget : GlanceAppWidget() {
@@ -146,6 +163,21 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
 
         private const val ACTION_QUICK_ADD = "quick_add"
         private const val ACTION_ANALYTICS = "analytics"
+
+        private val widgetUpdateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        suspend fun updateAllWidgets(context: Context) {
+            runCatching {
+                SafeToSpendGlanceWidget().updateAll(context.applicationContext)
+            }
+        }
+
+        fun updateAllWidgetsAsync(context: Context) {
+            val appCtx = context.applicationContext
+            widgetUpdateScope.launch {
+                updateAllWidgets(appCtx)
+            }
+        }
 
         private val WarningBadgeBg = DayNightColorProvider(
             day = Color(0xFFFEF3C7),
@@ -231,34 +263,86 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             calendar.set(Calendar.MILLISECOND, 0)
             val startOfMonth = calendar.timeInMillis
 
-            val allTransactions = db.transactionDao().getAllTransactionsSync()
-            val monthExpenses = allTransactions.filter {
-                it.timestamp >= startOfMonth &&
-                    it.type == "EXPENSE" &&
+            val endCal = Calendar.getInstance().apply {
+                timeInMillis = startOfMonth
+                set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59)
+                set(Calendar.MILLISECOND, 999)
+            }
+            val endOfMonth = endCal.timeInMillis
+
+            val rateService = CurrencyRateService.getInstance(context)
+            fun toKzt(amount: Double, currency: String): Double =
+                rateService.convert(amount, currency.ifBlank { "KZT" }, "KZT")
+
+            val langCode = app?.userProfileManager?.profileFlow?.value?.appLanguage
+                ?: context.getSharedPreferences("user_profile_prefs", Context.MODE_PRIVATE)
+                    .getString("app_language", "ru")
+                ?: "ru"
+            val language = AppLanguage.fromCode(langCode)
+
+            val monthTxEntities = db.transactionDao().getTransactionsBetweenSync(startOfMonth, endOfMonth)
+            val monthTxs = monthTxEntities.map { it.toDomain() }
+            val monthParentIds = monthTxs.filter { it.splitParentId == null }.map { it.id }
+            val childrenByParent = if (monthParentIds.isNotEmpty()) {
+                db.transactionDao().getSplitChildrenForParentsSync(monthParentIds)
+                    .map { it.toDomain() }
+                    .groupBy { it.splitParentId ?: 0L }
+            } else {
+                emptyMap()
+            }
+
+            val widgetRates = rateService.rates.value
+            fun effectiveKzt(tx: Transaction): Double {
+                val children = childrenByParent[tx.id].orEmpty()
+                return if (children.isNotEmpty()) {
+                    TransactionGroup.calculateNetAmountInCurrency(
+                        parent = tx,
+                        children = children,
+                        targetCurrency = "KZT",
+                        exchangeRates = widgetRates
+                    )
+                } else {
+                    toKzt(tx.amount, tx.currency)
+                }
+            }
+
+            val monthExpenses = monthTxs.filter {
+                it.type == TransactionType.EXPENSE &&
                     !it.isExcludedFromAnalytics &&
                     it.splitParentId == null
             }
-            val monthSpent = monthExpenses.sumOf { it.amount }
-            val monthIncome = allTransactions
+            val monthSpent = monthExpenses.sumOf { effectiveKzt(it) }
+            val monthIncome = monthTxs
                 .filter {
-                    it.timestamp >= startOfMonth &&
-                        it.type == "INCOME" &&
+                    it.type == TransactionType.INCOME &&
                         !it.isExcludedFromAnalytics &&
                         it.splitParentId == null
                 }
-                .sumOf { it.amount }
+                .sumOf { effectiveKzt(it) }
 
             val categoriesById = db.categoryDao().getAllCategoriesSync().associateBy { it.id }
+            val otherFallbackName = when (language) {
+                AppLanguage.KAZAKH -> "Басқа"
+                AppLanguage.RUSSIAN -> "Прочее"
+                AppLanguage.ENGLISH -> "Other"
+            }
+            val hideAmounts = app?.userProfileManager?.profileFlow?.value?.hideWidgetAmounts
+                ?: UserProfileManager.isWidgetPrivacyEnabled(context)
+            fun maskOrFormat(text: String): String = if (hideAmounts) "•••• ₸" else text
+
             val topCategories = monthExpenses
                 .groupBy { it.categoryId }
                 .entries
                 .map { (categoryId, items) ->
-                    val amount = items.sumOf { it.amount }
+                    val amount = items.sumOf { effectiveKzt(it) }
                     val sharePct = if (monthSpent > 0.0) ((amount / monthSpent) * 100.0).roundToInt() else 0
-                    val name = categoriesById[categoryId]?.name ?: "Прочее"
+                    val name = categoriesById[categoryId]?.name ?: otherFallbackName
                     WidgetCategoryMetric(
                         name = name,
-                        amountFormatted = "${MoneyMath.formatMoney(amount)} ₸",
+                        amountFormatted = maskOrFormat("${MoneyMath.formatMoney(amount)} ₸"),
                         sharePercent = sharePct
                     )
                 }
@@ -268,11 +352,69 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             val allBudgets = db.budgetDao().getAllBudgetsSync()
             val budgets = allBudgets.filter { it.monthKey == monthKey }.ifEmpty { allBudgets }
             val accounts = db.accountDao().getAllAccountsSync()
+            val nowMs = System.currentTimeMillis()
+            val pendingInstallmentsKzt = runCatching {
+                db.installmentDao().getActiveInstallmentsSync()
+                    .map { it.toDomain() }
+                    .filter { !it.isClosed && it.remainingMonths > 0 && it.nextDueDateMillis in nowMs..endOfMonth }
+                    .sumOf { toKzt(it.monthlyPayment, it.currency) }
+            }.getOrDefault(0.0)
             val dailyAverageBurn = if (currentDay > 0 && monthSpent > 0.0) monthSpent / currentDay else 0.0
+
+            val titleToday = when (language) {
+                AppLanguage.KAZAKH -> "Бүгінге қолжетімді"
+                AppLanguage.RUSSIAN -> "Доступно на сегодня"
+                AppLanguage.ENGLISH -> "Safe to spend today"
+            }
+            val shortLabel = when (language) {
+                AppLanguage.KAZAKH -> "Қолжетімді"
+                AppLanguage.RUSSIAN -> "Доступно"
+                AppLanguage.ENGLISH -> "Available"
+            }
+            val addExpenseLabel = when (language) {
+                AppLanguage.KAZAKH -> "+ Шығын"
+                AppLanguage.RUSSIAN -> "+ Расход"
+                AppLanguage.ENGLISH -> "+ Spend"
+            }
+            val analyticsLabel = when (language) {
+                AppLanguage.KAZAKH -> "Аналитика"
+                AppLanguage.RUSSIAN -> "Аналитика"
+                AppLanguage.ENGLISH -> "Analytics"
+            }
+            val limitLabel = when (language) {
+                AppLanguage.KAZAKH -> "Лимит"
+                AppLanguage.RUSSIAN -> "Лимит"
+                AppLanguage.ENGLISH -> "Limit"
+            }
+            val budgetLabel = when (language) {
+                AppLanguage.KAZAKH -> "Бюджет"
+                AppLanguage.RUSSIAN -> "Бюджет"
+                AppLanguage.ENGLISH -> "Budget"
+            }
+            val reserveLabel = when (language) {
+                AppLanguage.KAZAKH -> "Қор"
+                AppLanguage.RUSSIAN -> "Запас"
+                AppLanguage.ENGLISH -> "Reserve"
+            }
+            val daysSuffix = when (language) {
+                AppLanguage.KAZAKH -> "күн"
+                AppLanguage.RUSSIAN -> "дн."
+                AppLanguage.ENGLISH -> "d"
+            }
+            val noExpensesLabel = when (language) {
+                AppLanguage.KAZAKH -> "Осы айда шығын жоқ"
+                AppLanguage.RUSSIAN -> "Нет расходов за месяц"
+                AppLanguage.ENGLISH -> "No spending this month"
+            }
+            val subtitleDaysLeft = when (language) {
+                AppLanguage.KAZAKH -> "Ай соңына дейін $daysRemaining күн"
+                AppLanguage.RUSSIAN -> "$daysRemaining дн. до конца месяца"
+                AppLanguage.ENGLISH -> "$daysRemaining days left in month"
+            }
 
             if (budgets.isNotEmpty()) {
                 val totalBudget = budgets.sumOf { it.amountLimit + it.rolloverAmount }
-                val remaining = maxOf(0.0, totalBudget - monthSpent)
+                val remaining = maxOf(0.0, totalBudget - monthSpent - pendingInstallmentsKzt)
                 val daily = remaining / daysRemaining
                 val dailyLimit = if (maxDays > 0) totalBudget / maxDays else daily
                 val usedFraction = if (totalBudget > 0.0) (monthSpent / totalBudget).toFloat().coerceIn(0f, 1f) else 0f
@@ -286,33 +428,53 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                 val expectedFraction = currentDay.toFloat() / maxDays.coerceAtLeast(1).toFloat()
                 val isWarningPace = !isOverBudget && totalBudget > 0.0 && usedFraction > expectedFraction + 0.1f
                 val statusLabel = when {
-                    isOverBudget -> "Перерасход"
-                    isWarningPace -> "Ускорение"
-                    else -> "В норме"
+                    isOverBudget -> when (language) {
+                        AppLanguage.KAZAKH -> "Артық шығын"
+                        AppLanguage.RUSSIAN -> "Перерасход"
+                        AppLanguage.ENGLISH -> "Over budget"
+                    }
+                    isWarningPace -> when (language) {
+                        AppLanguage.KAZAKH -> "Жоғары қарқын"
+                        AppLanguage.RUSSIAN -> "Ускорение"
+                        AppLanguage.ENGLISH -> "Fast pace"
+                    }
+                    else -> when (language) {
+                        AppLanguage.KAZAKH -> "Қалыпты"
+                        AppLanguage.RUSSIAN -> "В норме"
+                        AppLanguage.ENGLISH -> "On track"
+                    }
                 }
 
                 SafeToSpendData(
-                    amountFormatted = "${MoneyMath.formatMoney(daily)} ₸",
-                    title = "Доступно на сегодня",
-                    subtitle = "$daysRemaining дн. до конца месяца",
-                    compactAmountFormatted = formatCompactKzt(daily),
-                    dailyLimitFormatted = "${MoneyMath.formatMoney(dailyLimit)} ₸",
+                    amountFormatted = maskOrFormat("${MoneyMath.formatMoney(daily)} ₸"),
+                    title = titleToday,
+                    subtitle = subtitleDaysLeft,
+                    compactAmountFormatted = maskOrFormat(formatCompactKzt(daily)),
+                    dailyLimitFormatted = maskOrFormat(formatCompactKzt(dailyLimit)),
                     statusLabel = statusLabel,
                     isOverBudget = isOverBudget,
                     isWarningPace = isWarningPace,
                     budgetUsedFraction = usedFraction,
                     budgetProgressPercent = usedPercent,
-                    monthSpentFormatted = "${MoneyMath.formatMoney(monthSpent)} ₸",
-                    monthBudgetFormatted = "${MoneyMath.formatMoney(totalBudget)} ₸",
+                    monthSpentFormatted = maskOrFormat(formatCompactKzt(monthSpent)),
+                    monthBudgetFormatted = maskOrFormat(formatCompactKzt(totalBudget)),
                     daysRemaining = daysRemaining,
                     reserveDays = reserveDays,
-                    topCategories = topCategories
+                    topCategories = topCategories,
+                    shortLabel = shortLabel,
+                    addExpenseLabel = addExpenseLabel,
+                    analyticsLabel = analyticsLabel,
+                    limitLabel = limitLabel,
+                    budgetLabel = budgetLabel,
+                    reserveLabel = reserveLabel,
+                    daysSuffix = daysSuffix,
+                    noExpensesLabel = noExpensesLabel
                 )
             } else {
                 val liquidBalance = accounts
-                    .filter { it.type in setOf("CHECKING", "CASH", "CARD", "DEBIT_CARD") }
-                    .sumOf { it.balance }
-                val safeLiquid = maxOf(0.0, liquidBalance)
+                    .filter { !it.isArchived && it.type in setOf("CHECKING", "CASH", "CARD", "DEBIT_CARD") }
+                    .sumOf { toKzt(it.balance, it.currency) }
+                val safeLiquid = maxOf(0.0, liquidBalance - pendingInstallmentsKzt)
                 val daily = safeLiquid / daysRemaining
                 val referencePool = maxOf(safeLiquid + monthSpent, monthIncome, 1.0)
                 val usedFraction = if (monthSpent > 0.0) (monthSpent / referencePool).toFloat().coerceIn(0f, 1f) else 0f
@@ -323,24 +485,44 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     daysRemaining
                 }
                 val isOverBudget = liquidBalance <= 0.0 && monthSpent > 0.0
-                val statusLabel = if (isOverBudget) "Дефицит" else "В норме"
+                val statusLabel = if (isOverBudget) {
+                    when (language) {
+                        AppLanguage.KAZAKH -> "Тапшылық"
+                        AppLanguage.RUSSIAN -> "Дефицит"
+                        AppLanguage.ENGLISH -> "Deficit"
+                    }
+                } else {
+                    when (language) {
+                        AppLanguage.KAZAKH -> "Қалыпты"
+                        AppLanguage.RUSSIAN -> "В норме"
+                        AppLanguage.ENGLISH -> "On track"
+                    }
+                }
 
                 SafeToSpendData(
-                    amountFormatted = "${MoneyMath.formatMoney(daily)} ₸",
-                    title = "Доступно на сегодня",
-                    subtitle = "$daysRemaining дн. до конца месяца",
-                    compactAmountFormatted = formatCompactKzt(daily),
-                    dailyLimitFormatted = "${MoneyMath.formatMoney(daily)} ₸",
+                    amountFormatted = maskOrFormat("${MoneyMath.formatMoney(daily)} ₸"),
+                    title = titleToday,
+                    subtitle = subtitleDaysLeft,
+                    compactAmountFormatted = maskOrFormat(formatCompactKzt(daily)),
+                    dailyLimitFormatted = maskOrFormat(formatCompactKzt(daily)),
                     statusLabel = statusLabel,
                     isOverBudget = isOverBudget,
                     isWarningPace = false,
                     budgetUsedFraction = usedFraction,
                     budgetProgressPercent = usedPercent,
-                    monthSpentFormatted = "${MoneyMath.formatMoney(monthSpent)} ₸",
-                    monthBudgetFormatted = "${MoneyMath.formatMoney(referencePool)} ₸",
+                    monthSpentFormatted = maskOrFormat(formatCompactKzt(monthSpent)),
+                    monthBudgetFormatted = maskOrFormat(formatCompactKzt(referencePool)),
                     daysRemaining = daysRemaining,
                     reserveDays = reserveDays,
-                    topCategories = topCategories
+                    topCategories = topCategories,
+                    shortLabel = shortLabel,
+                    addExpenseLabel = addExpenseLabel,
+                    analyticsLabel = analyticsLabel,
+                    limitLabel = limitLabel,
+                    budgetLabel = budgetLabel,
+                    reserveLabel = reserveLabel,
+                    daysSuffix = daysSuffix,
+                    noExpensesLabel = noExpensesLabel
                 )
             }
         } catch (_: Exception) {
@@ -416,6 +598,8 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             WidgetLayoutTier.MEDIUM_CARD -> {
                 MediumCardWidgetLayout(
                     data = data,
+                    statusBgColor = statusBgColor,
+                    statusTextColor = statusTextColor,
                     onClickAction = openAppAction,
                     quickAddAction = quickAddAction
                 )
@@ -444,6 +628,40 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
         }
     }
 
+    /**
+     * Custom M3 Expressive pill action button avoiding Android `Button` internal padding/minWidth
+     * clipping on compact Glance widget sizes.
+     */
+    @Composable
+    private fun WidgetPillAction(
+        text: String,
+        onClick: androidx.glance.action.Action,
+        backgroundColor: ColorProvider,
+        contentColor: ColorProvider,
+        modifier: GlanceModifier = GlanceModifier,
+        fontSize: androidx.compose.ui.unit.TextUnit = 12.sp,
+        cornerRadiusDp: androidx.compose.ui.unit.Dp = 16.dp
+    ) {
+        Box(
+            modifier = modifier
+                .background(backgroundColor)
+                .cornerRadius(cornerRadiusDp)
+                .clickable(onClick)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                style = TextStyle(
+                    color = contentColor,
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 1
+            )
+        }
+    }
+
     @Composable
     private fun MicroPillWidgetLayout(
         data: SafeToSpendData,
@@ -455,15 +673,15 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                 .background(WidgetCardSurface)
                 .cornerRadius(20.dp)
                 .clickable(onClickAction)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             Column(verticalAlignment = Alignment.Vertical.CenterVertically) {
                 Text(
-                    text = "Доступно",
+                    text = data.shortLabel,
                     style = TextStyle(
                         color = GlanceTheme.colors.primary,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     maxLines = 1
@@ -472,7 +690,7 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     text = data.compactAmountFormatted,
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurface,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1
@@ -492,14 +710,11 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(WidgetCardSurface)
-                .cornerRadius(20.dp)
+                .cornerRadius(22.dp)
                 .clickable(onClickAction)
                 .padding(10.dp)
         ) {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.Vertical.CenterVertically
-            ) {
+            Column(modifier = GlanceModifier.fillMaxSize()) {
                 Box(
                     modifier = GlanceModifier
                         .background(statusBgColor)
@@ -510,17 +725,17 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                         text = data.statusLabel,
                         style = TextStyle(
                             color = statusTextColor,
-                            fontSize = 10.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1
                     )
                 }
 
-                Spacer(modifier = GlanceModifier.height(6.dp))
+                Spacer(modifier = GlanceModifier.defaultWeight())
 
                 Text(
-                    text = "Доступно",
+                    text = data.shortLabel,
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurfaceVariant,
                         fontSize = 10.sp,
@@ -535,7 +750,7 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     text = data.compactAmountFormatted,
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurface,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1
@@ -554,9 +769,9 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(WidgetCardSurface)
-                .cornerRadius(16.dp)
+                .cornerRadius(20.dp)
                 .clickable(onClickAction)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Row(
                 modifier = GlanceModifier.fillMaxSize(),
@@ -564,7 +779,7 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             ) {
                 Column(modifier = GlanceModifier.defaultWeight()) {
                     Text(
-                        text = "ДОСТУПНО СЕГОДНЯ",
+                        text = data.title.uppercase(),
                         style = TextStyle(
                             color = GlanceTheme.colors.primary,
                             fontSize = 9.sp,
@@ -576,7 +791,7 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                         text = data.amountFormatted,
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurface,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1
@@ -585,18 +800,14 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
 
                 Spacer(modifier = GlanceModifier.width(8.dp))
 
-                Button(
+                WidgetPillAction(
                     text = "+",
                     onClick = quickAddAction,
-                    modifier = GlanceModifier.height(36.dp),
-                    style = TextStyle(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    colors = ButtonDefaults.buttonColors(
-                        backgroundColor = GlanceTheme.colors.primary,
-                        contentColor = GlanceTheme.colors.onPrimary
-                    )
+                    backgroundColor = GlanceTheme.colors.primary,
+                    contentColor = GlanceTheme.colors.onPrimary,
+                    modifier = GlanceModifier.width(36.dp).height(36.dp),
+                    fontSize = 18.sp,
+                    cornerRadiusDp = 18.dp
                 )
             }
         }
@@ -605,6 +816,8 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
     @Composable
     private fun MediumCardWidgetLayout(
         data: SafeToSpendData,
+        statusBgColor: ColorProvider,
+        statusTextColor: ColorProvider,
         onClickAction: androidx.glance.action.Action,
         quickAddAction: androidx.glance.action.Action
     ) {
@@ -612,62 +825,82 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(WidgetCardSurface)
-                .cornerRadius(20.dp)
+                .cornerRadius(24.dp)
                 .clickable(onClickAction)
-                .padding(12.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.Vertical.CenterVertically
-            ) {
-                Text(
-                    text = data.title.uppercase(),
-                    style = TextStyle(
-                        color = GlanceTheme.colors.primary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    maxLines = 1
-                )
+            Column(modifier = GlanceModifier.fillMaxSize()) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Vertical.CenterVertically
+                ) {
+                    Text(
+                        text = data.shortLabel.uppercase(),
+                        modifier = GlanceModifier.defaultWeight(),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.primary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                    Spacer(modifier = GlanceModifier.width(6.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .background(statusBgColor)
+                            .cornerRadius(8.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = data.statusLabel,
+                            style = TextStyle(
+                                color = statusTextColor,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
 
-                Spacer(modifier = GlanceModifier.height(4.dp))
+                Spacer(modifier = GlanceModifier.defaultWeight())
 
                 Text(
                     text = data.amountFormatted,
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurface,
-                        fontSize = 21.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1
                 )
 
-                Spacer(modifier = GlanceModifier.height(6.dp))
+                Spacer(modifier = GlanceModifier.defaultWeight())
 
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Vertical.CenterVertically
                 ) {
                     Text(
-                        text = "Лимит: ${data.dailyLimitFormatted}/д",
+                        text = "${data.limitLabel}: ${data.dailyLimitFormatted}",
                         modifier = GlanceModifier.defaultWeight(),
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = 11.sp
+                            fontSize = 10.sp
                         ),
                         maxLines = 1
                     )
 
                     Spacer(modifier = GlanceModifier.width(8.dp))
 
-                    Button(
-                        text = "+ Расход",
+                    WidgetPillAction(
+                        text = data.addExpenseLabel,
                         onClick = quickAddAction,
-                        modifier = GlanceModifier.height(34.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            backgroundColor = GlanceTheme.colors.primary,
-                            contentColor = GlanceTheme.colors.onPrimary
-                        )
+                        backgroundColor = GlanceTheme.colors.primary,
+                        contentColor = GlanceTheme.colors.onPrimary,
+                        modifier = GlanceModifier.height(30.dp),
+                        fontSize = 11.sp,
+                        cornerRadiusDp = 15.dp
                     )
                 }
             }
@@ -687,39 +920,37 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(WidgetCardSurface)
-                .cornerRadius(28.dp)
+                .cornerRadius(26.dp)
                 .clickable(onClickAction)
                 .padding(14.dp)
         ) {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.Vertical.CenterVertically
-            ) {
+            Column(modifier = GlanceModifier.fillMaxSize()) {
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Vertical.CenterVertically
                 ) {
                     Text(
-                        text = "SAFE-TO-SPEND",
+                        text = data.title.uppercase(),
                         modifier = GlanceModifier.defaultWeight(),
                         style = TextStyle(
                             color = GlanceTheme.colors.primary,
-                            fontSize = 10.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1
                     )
+                    Spacer(modifier = GlanceModifier.width(6.dp))
                     Box(
                         modifier = GlanceModifier
                             .background(statusBgColor)
                             .cornerRadius(8.dp)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = data.statusLabel,
                             style = TextStyle(
                                 color = statusTextColor,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             maxLines = 1
@@ -727,26 +958,26 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     }
                 }
 
-                Spacer(modifier = GlanceModifier.height(6.dp))
+                Spacer(modifier = GlanceModifier.height(4.dp))
 
                 Text(
                     text = data.amountFormatted,
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurface,
-                        fontSize = 23.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1
                 )
 
-                Spacer(modifier = GlanceModifier.height(8.dp))
+                Spacer(modifier = GlanceModifier.defaultWeight())
 
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Vertical.CenterVertically
                 ) {
                     Text(
-                        text = "Бюджет: ${data.monthSpentFormatted} / ${data.monthBudgetFormatted}",
+                        text = "${data.monthSpentFormatted} / ${data.monthBudgetFormatted}",
                         modifier = GlanceModifier.defaultWeight(),
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurfaceVariant,
@@ -754,6 +985,7 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                         ),
                         maxLines = 1
                     )
+                    Spacer(modifier = GlanceModifier.width(6.dp))
                     Text(
                         text = "${data.budgetProgressPercent}%",
                         style = TextStyle(
@@ -771,36 +1003,36 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     progress = data.budgetUsedFraction,
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .height(8.dp)
+                        .height(7.dp)
                         .cornerRadius(4.dp),
                     color = progressTint,
                     backgroundColor = WidgetTrackSurface
                 )
 
-                Spacer(modifier = GlanceModifier.height(10.dp))
+                Spacer(modifier = GlanceModifier.defaultWeight())
 
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Vertical.CenterVertically
                 ) {
                     Text(
-                        text = "Запас: ${data.reserveDays} дн. • Осталось ${data.daysRemaining} дн.",
+                        text = "${data.reserveLabel}: ${data.reserveDays} ${data.daysSuffix} • ${data.daysRemaining} ${data.daysSuffix}",
                         modifier = GlanceModifier.defaultWeight(),
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = 11.sp
+                            fontSize = 10.sp
                         ),
                         maxLines = 1
                     )
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-                    Button(
-                        text = "+",
+                    Spacer(modifier = GlanceModifier.width(8.dp))
+                    WidgetPillAction(
+                        text = data.addExpenseLabel,
                         onClick = quickAddAction,
-                        modifier = GlanceModifier.height(32.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            backgroundColor = GlanceTheme.colors.primary,
-                            contentColor = GlanceTheme.colors.onPrimary
-                        )
+                        backgroundColor = GlanceTheme.colors.primary,
+                        contentColor = GlanceTheme.colors.onPrimary,
+                        modifier = GlanceModifier.height(30.dp),
+                        fontSize = 11.sp,
+                        cornerRadiusDp = 15.dp
                     )
                 }
             }
@@ -831,26 +1063,27 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     verticalAlignment = Alignment.Vertical.CenterVertically
                 ) {
                     Text(
-                        text = "SAFE-TO-SPEND • ОБЗОР",
+                        text = data.title.uppercase(),
                         modifier = GlanceModifier.defaultWeight(),
                         style = TextStyle(
                             color = GlanceTheme.colors.primary,
-                            fontSize = 10.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1
                     )
+                    Spacer(modifier = GlanceModifier.width(6.dp))
                     Box(
                         modifier = GlanceModifier
                             .background(statusBgColor)
                             .cornerRadius(8.dp)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = "${data.statusLabel} • ${data.budgetProgressPercent}%",
                             style = TextStyle(
                                 color = statusTextColor,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             maxLines = 1
@@ -858,49 +1091,49 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     }
                 }
 
-                Spacer(modifier = GlanceModifier.height(6.dp))
+                Spacer(modifier = GlanceModifier.height(4.dp))
 
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Vertical.CenterVertically
+                    verticalAlignment = Alignment.Vertical.Bottom
                 ) {
-                    Column(modifier = GlanceModifier.defaultWeight()) {
-                        Text(
-                            text = data.amountFormatted,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurface,
-                                fontSize = 23.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Лимит: ${data.dailyLimitFormatted}/д • Запас: ${data.reserveDays} дн.",
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurfaceVariant,
-                                fontSize = 10.sp
-                            ),
-                            maxLines = 1
-                        )
-                    }
+                    Text(
+                        text = data.amountFormatted,
+                        modifier = GlanceModifier.defaultWeight(),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurface,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                    Spacer(modifier = GlanceModifier.width(6.dp))
+                    Text(
+                        text = "${data.reserveLabel}: ${data.reserveDays} ${data.daysSuffix}",
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 10.sp
+                        ),
+                        maxLines = 1
+                    )
                 }
 
-                Spacer(modifier = GlanceModifier.height(8.dp))
+                Spacer(modifier = GlanceModifier.height(6.dp))
 
                 LinearProgressIndicator(
                     progress = data.budgetUsedFraction,
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .height(8.dp)
-                        .cornerRadius(4.dp),
+                        .height(6.dp)
+                        .cornerRadius(3.dp),
                     color = progressTint,
                     backgroundColor = WidgetTrackSurface
                 )
 
-                Spacer(modifier = GlanceModifier.height(4.dp))
+                Spacer(modifier = GlanceModifier.height(3.dp))
 
                 Text(
-                    text = "Потрачено ${data.monthSpentFormatted} из ${data.monthBudgetFormatted}",
+                    text = "${data.budgetLabel}: ${data.monthSpentFormatted} / ${data.monthBudgetFormatted}",
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurfaceVariant,
                         fontSize = 10.sp
@@ -908,10 +1141,10 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     maxLines = 1
                 )
 
-                Spacer(modifier = GlanceModifier.height(8.dp))
+                Spacer(modifier = GlanceModifier.height(6.dp))
 
                 if (data.topCategories.isNotEmpty()) {
-                    data.topCategories.take(3).forEach { cat ->
+                    data.topCategories.take(2).forEach { cat ->
                         Row(
                             modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.dp),
                             verticalAlignment = Alignment.Vertical.CenterVertically
@@ -925,11 +1158,12 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                                 ),
                                 maxLines = 1
                             )
+                            Spacer(modifier = GlanceModifier.width(6.dp))
                             Text(
                                 text = "${cat.amountFormatted} (${cat.sharePercent}%)",
                                 style = TextStyle(
                                     color = GlanceTheme.colors.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 maxLines = 1
@@ -938,39 +1172,39 @@ class SafeToSpendGlanceWidget : GlanceAppWidget() {
                     }
                 } else {
                     Text(
-                        text = "Нет расходов за текущий месяц • Осталось ${data.daysRemaining} дн.",
+                        text = "${data.noExpensesLabel} • ${data.daysRemaining} ${data.daysSuffix}",
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = 11.sp
+                            fontSize = 10.sp
                         ),
                         maxLines = 1
                     )
                 }
 
-                Spacer(modifier = GlanceModifier.height(8.dp))
+                Spacer(modifier = GlanceModifier.defaultWeight())
 
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Vertical.CenterVertically
                 ) {
-                    Button(
-                        text = "+ Расход",
+                    WidgetPillAction(
+                        text = data.addExpenseLabel,
                         onClick = quickAddAction,
-                        modifier = GlanceModifier.defaultWeight().height(34.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            backgroundColor = GlanceTheme.colors.primary,
-                            contentColor = GlanceTheme.colors.onPrimary
-                        )
+                        backgroundColor = GlanceTheme.colors.primary,
+                        contentColor = GlanceTheme.colors.onPrimary,
+                        modifier = GlanceModifier.defaultWeight().height(32.dp),
+                        fontSize = 11.sp,
+                        cornerRadiusDp = 16.dp
                     )
                     Spacer(modifier = GlanceModifier.width(8.dp))
-                    Button(
-                        text = "Аналитика",
+                    WidgetPillAction(
+                        text = data.analyticsLabel,
                         onClick = analyticsAction,
-                        modifier = GlanceModifier.defaultWeight().height(34.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            backgroundColor = GlanceTheme.colors.primaryContainer,
-                            contentColor = GlanceTheme.colors.onPrimaryContainer
-                        )
+                        backgroundColor = GlanceTheme.colors.primaryContainer,
+                        contentColor = GlanceTheme.colors.onPrimaryContainer,
+                        modifier = GlanceModifier.defaultWeight().height(32.dp),
+                        fontSize = 11.sp,
+                        cornerRadiusDp = 16.dp
                     )
                 }
             }

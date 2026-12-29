@@ -3,6 +3,7 @@
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import app.dapter.finance.data.local.UserProfileManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +19,10 @@ import java.net.URL
  * Service for fetching and caching currency exchange rates with 100% offline-first fallback.
  * Rates represent how many KZT 1 unit of the given currency is worth (e.g., USD = 495.0 KZT).
  */
-class CurrencyRateService(context: Context) {
+class CurrencyRateService(
+    context: Context,
+    private val isAirGappedProvider: () -> Boolean = { UserProfileManager.isAirGapped(context) }
+) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences("currency_rates_cache", Context.MODE_PRIVATE)
 
@@ -78,6 +82,10 @@ class CurrencyRateService(context: Context) {
      * Silently falls back to cached rates if offline or an error occurs.
      */
     suspend fun refreshRates(): Boolean = withContext(Dispatchers.IO) {
+        if (isAirGappedProvider()) {
+            Log.d(TAG, "Air-Gapped Mode enabled: skipping online currency rate refresh")
+            return@withContext false
+        }
         if (_isRefreshing.value) return@withContext false
         _isRefreshing.value = true
         var success = false

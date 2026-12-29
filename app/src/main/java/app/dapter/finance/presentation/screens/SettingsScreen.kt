@@ -185,6 +185,7 @@ fun SettingsScreen(
     onExportTransactionsToCsv: (android.content.Context) -> Unit = {},
     onCreateBackup: (android.content.Context, (Result<String>) -> Unit) -> Unit = { _, _ -> },
     onRestoreBackup: (android.content.Context, Uri, (Result<app.dapter.finance.domain.backup.BackupRestoreSummary>) -> Unit) -> Unit = { _, _, _ -> },
+    onRestoreBackupWithPassword: ((android.content.Context, Uri, String?, (Result<app.dapter.finance.domain.backup.BackupRestoreSummary>) -> Unit) -> Unit)? = null,
     onUpdateTimeCostSettings: (hourlyRate: Double, monthlyIncome: Double, workingHoursPerWeek: Int, enabled: Boolean) -> Unit = { _, _, _, _ -> },
     onUpdateSmartRoundUpSettings: (enabled: Boolean, step: Int, targetGoalId: Long?) -> Unit = { _, _, _ -> },
     onTransferRoundUpToGoal: (targetGoalId: Long, sourceAccountId: Long) -> Unit = { _, _ -> },
@@ -196,6 +197,11 @@ fun SettingsScreen(
     onSetAiEnableThinking: (Boolean) -> Unit = {},
     onSetGoogleHydrogenApiKey: (String) -> Unit = {},
     onSetDeveloperMcpEnabled: (Boolean) -> Unit = {},
+    onSetAirGappedMode: (Boolean) -> Unit = {},
+    onSetHideWidgetAmounts: (Boolean) -> Unit = {},
+    hydrogenClient: GoogleHydrogenClient? = null,
+    localModelManager: LocalAiModelManager? = null,
+    localLlmService: LiteRtLmServiceImpl? = null,
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -210,23 +216,24 @@ fun SettingsScreen(
     val tactile = rememberTactileFeedback()
     val context = LocalContext.current
     val settingsScope = rememberCoroutineScope()
-    val hydrogenClient = remember { GoogleHydrogenClient() }
-    val localModelManager = remember(context) {
-        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<LocalAiModelManager>()
+    val deps = app.dapter.finance.presentation.di.LocalAppScreenDependencies.current
+    val resolvedHydrogenClient = remember(hydrogenClient, deps.hydrogenClient, state.userProfile.airGappedMode) {
+        hydrogenClient ?: deps.hydrogenClient ?: GoogleHydrogenClient(
+            isAirGappedProvider = { state.userProfile.airGappedMode }
+        )
     }
-    val localLlmService = remember(context) {
-        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<LiteRtLmServiceImpl>()
-    }
+    val resolvedLocalModelManager = localModelManager ?: deps.localModelManager
+    val resolvedLocalLlmService = localLlmService ?: deps.localLlmService
     val fallbackModelState = remember { kotlinx.coroutines.flow.MutableStateFlow<LocalModelState>(LocalModelState.NotInstalled) }
-    val localModelState by (localModelManager?.state ?: fallbackModelState).collectAsState()
+    val localModelState by (resolvedLocalModelManager?.state ?: fallbackModelState).collectAsState()
     var showLocalModelCatalog by remember { mutableStateOf(false) }
     val settingsModelImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri != null && localModelManager != null) {
+        if (uri != null && resolvedLocalModelManager != null) {
             settingsScope.launch {
                 val suggestedName = uri.lastPathSegment?.substringAfterLast('/')
-                localModelManager.importModelFromUri(uri, suggestedName, llmService = localLlmService)
+                resolvedLocalModelManager.importModelFromUri(uri, suggestedName, llmService = resolvedLocalLlmService)
             }
         }
     }
@@ -237,6 +244,11 @@ fun SettingsScreen(
     var autoBackupConfig by remember {
         mutableStateOf(app.dapter.finance.data.worker.EncryptedBackupWorker.loadConfig(context))
     }
+    var hasBackupPassphrase by remember {
+        mutableStateOf(app.dapter.finance.data.worker.AutoBackupKeyManager.hasUserPassword(context))
+    }
+    var pendingEncryptedRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var restorePasswordError by remember { mutableStateOf<String?>(null) }
     var versionTapCount by remember { mutableStateOf(0) }
     var devUnlockBanner by remember { mutableStateOf<String?>(null) }
 
@@ -306,18 +318,50 @@ fun SettingsScreen(
         }
     }
 
+    val formatRestoreSuccess: (app.dapter.finance.domain.backup.BackupRestoreSummary) -> String = { summary ->
+        buildString {
+            append(
+                when (strings.language) {
+                    AppLanguage.KAZAKH -> "Деректер сәтті қалпына келтірілді!\n"
+                    AppLanguage.RUSSIAN -> "Данные успешно восстановлены!\n"
+                    AppLanguage.ENGLISH -> "Data restored successfully!\n"
+                }
+            )
+            append("• ${strings.accountsAndCards}: ${summary.accountsRestored}\n")
+            append("• ${strings.navTransactions}: ${summary.transactionsRestored}\n")
+            append("• ${strings.navCategories}: ${summary.categoriesRestored}\n")
+            append("• ${strings.navBudgets}: ${summary.budgetsRestored}\n")
+            append("• ${strings.goalsWidgetTitle}: ${summary.goalsRestored}")
+            if (summary.recurringRulesRestored > 0) append("\n• Подписки/регулярные: ${summary.recurringRulesRestored}")
+            if (summary.debtsRestored > 0) append("\n• Долги: ${summary.debtsRestored}")
+            if (summary.p2pRulesRestored > 0) append("\n• P2P-правила: ${summary.p2pRulesRestored}")
+        }
+    }
+
     val backupPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
             isRestoring = true
-            onRestoreBackup(context, uri) { result ->
+            val handleRestoreResult: (Result<app.dapter.finance.domain.backup.BackupRestoreSummary>) -> Unit = { result ->
                 isRestoring = false
                 result.onSuccess { summary ->
-                    backupResultMsg = "Данные успешно восстановлены!\n• Счетов: ${summary.accountsRestored}\n• Транзакций: ${summary.transactionsRestored}\n• Категорий: ${summary.categoriesRestored}\n• Бюджетов: ${summary.budgetsRestored}\n• Целей: ${summary.goalsRestored}"
+                    pendingEncryptedRestoreUri = null
+                    restorePasswordError = null
+                    backupResultMsg = formatRestoreSuccess(summary)
                 }.onFailure { err ->
-                    backupResultMsg = "Ошибка восстановления: ${err.localizedMessage ?: "Неизвестная ошибка"}"
+                    if (err is app.dapter.finance.domain.backup.EncryptedBackupPasswordException) {
+                        pendingEncryptedRestoreUri = uri
+                        restorePasswordError = null
+                    } else {
+                        backupResultMsg = "Ошибка восстановления: ${err.localizedMessage ?: "Неизвестная ошибка"}"
+                    }
                 }
+            }
+            if (onRestoreBackupWithPassword != null) {
+                onRestoreBackupWithPassword(context, uri, null, handleRestoreResult)
+            } else {
+                onRestoreBackup(context, uri, handleRestoreResult)
             }
         }
     }
@@ -516,30 +560,439 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Section: APP LANGUAGE
+        // 7. DATA & INTEGRATIONS
         item {
             SettingsSectionHeader(
                 title = when (strings.language) {
-                    AppLanguage.KAZAKH -> "ҚОСЫМША ТІЛІ"
-                    AppLanguage.RUSSIAN -> "ЯЗЫК ПРИЛОЖЕНИЯ"
-                    AppLanguage.ENGLISH -> "APP LANGUAGE"
+                    AppLanguage.KAZAKH -> "НЕГІЗГІ ЖӘНЕ БАНКТЕР"
+                    AppLanguage.RUSSIAN -> "ОСНОВНОЕ И БАНКИ"
+                    AppLanguage.ENGLISH -> "CORE FINANCES & BANKS"
                 }
             )
         }
 
         item {
-            SettingsTonalCard(containerColor = cardBg) {
+            val otherCatIds = remember(state.categories) {
+                state.categories.filter {
+                    it.name.contains("Другое", ignoreCase = true) ||
+                        it.name.contains("Other", ignoreCase = true) ||
+                        it.name.contains("Басқа", ignoreCase = true) ||
+                        it.name.contains("Прочее", ignoreCase = true) ||
+                        it.id == 15L
+                }.map { it.id }.toSet()
+            }
+            val unassignedCount = remember(state.transactions, otherCatIds) {
+                state.transactions.count { tx ->
+                    tx.subcategoryId == null || tx.categoryId in otherCatIds
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                // 1. Bank Statements & Push Integration
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(0, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
+                    ) {
+                        SettingsActionRow(
+                            icon = Icons.Default.AccountBalance,
+                            title = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Банк үзінділері және Push"
+                                AppLanguage.RUSSIAN -> "Банковские выписки и Push"
+                                AppLanguage.ENGLISH -> "Bank Statements & Push"
+                            },
+                            subtitle = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Kaspi, Freedom, Halyk, Bereke PDF/CSV және Push"
+                                AppLanguage.RUSSIAN -> "Kaspi, Freedom, Halyk, Bereke PDF/CSV и Push"
+                                AppLanguage.ENGLISH -> "Kaspi, Freedom, Halyk, Bereke PDF/CSV & Push"
+                            },
+                            iconBoxBg = iconBoxBg,
+                            iconTint = iconTint,
+                            subtitleColor = subtitleColor,
+                            pillText = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Импорт"
+                                AppLanguage.RUSSIAN -> "Импорт"
+                                AppLanguage.ENGLISH -> "Import"
+                            },
+                            testTag = "settings_pick_statement_btn",
+                            onRowClick = {
+                                tactile.onClick()
+                                onNavigateTab(NavTab.BANKS)
+                            },
+                            onPillClick = {
+                                tactile.onClick()
+                                filePickerLauncher.launch("*/*")
+                            }
+                        )
+
+                        // Inline Statement Parse Results if user picked a statement file
+                        if (state.statementParseResults.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Surface(
+                                shape = CardShape,
+                                color = softPillBg,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    val detectedBank = state.statementDetectedBankName ?: "Bank Statement"
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "PARSED (${state.statementParseResults.size})",
+                                            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = detectedBank,
+                                            style = MaterialTheme.typography.labelSmallEmphasized,
+                                            color = subtitleColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    val displayedItems = state.statementParseResults.take(4)
+                                    displayedItems.forEach { item ->
+                                        val matchedCat = (item.suggestedCategoryId?.let { categoryById[it] })
+                                            ?: (item.categorySuggestion?.let { categoryByName[it.lowercase()] })
+                                        val catColor = CategoryVisualRegistry.getColor(matchedCat?.colorHex)
+                                        val catName = item.categorySuggestion ?: matchedCat?.name ?: "Other"
+
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 3.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${item.date}: ${item.merchant}",
+                                                    style = MaterialTheme.typography.bodySmallEmphasized,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(catColor)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = catName,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = subtitleColor,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = formatKzt(item.amount),
+                                                style = MaterialTheme.typography.bodySmallEmphasized.tabularMoney(),
+                                                color = if (item.type == TransactionType.INCOME) MaterialTheme.incomeColor else MaterialTheme.expenseColor
+                                            )
+                                        }
+                                    }
+
+                                    val targetId = selectedTargetAccountId
+                                        ?: state.statementTargetAccountId
+                                        ?: state.accounts.firstOrNull()?.id
+                                        ?: 1L
+
+                                    if (state.accounts.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            state.accounts.forEach { acc ->
+                                                FilterChip(
+                                                    selected = acc.id == targetId,
+                                                    onClick = {
+                                                        selectedTargetAccountId = acc.id
+                                                        tactile.onClick()
+                                                    },
+                                                    leadingIcon = {
+                                                        BankBrandLogo(
+                                                            bankBrand = acc.bankBrand,
+                                                            size = 18.dp
+                                                        )
+                                                    },
+                                                    label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
+                                                    shape = ChipShape,
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                tactile.onToggle()
+                                                onClearParsedResults()
+                                            },
+                                            shapes = ButtonDefaults.shapes(),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        ) {
+                                            Text("Clear")
+                                        }
+                                        Button(
+                                            onClick = {
+                                                tactile.onSuccess()
+                                                onImportParsedTransactions(targetId)
+                                            },
+                                            shapes = ButtonDefaults.shapes(),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                            ),
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("settings_import_confirm_btn")
+                                        ) {
+                                            Text(
+                                                text = "Import ${state.statementParseResults.size}",
+                                                style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Smart Parser Rules & Auto-Recategorize
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(1, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(modifier = Modifier.padding(18.dp)) {
+                        SettingsActionRow(
+                            icon = Icons.Default.Rule,
+                            title = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Парсинг ережелері"
+                                AppLanguage.RUSSIAN -> "Правила парсинга"
+                                AppLanguage.ENGLISH -> "Smart Parser Rules"
+                            },
+                            subtitle = if (unassignedCount > 0) {
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Санатсыз $unassignedCount операция бар"
+                                    AppLanguage.RUSSIAN -> "$unassignedCount операций без категории"
+                                    AppLanguage.ENGLISH -> "$unassignedCount uncategorized transactions"
+                                }
+                            } else {
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Regex үлгілері және авто-санаттау"
+                                    AppLanguage.RUSSIAN -> "Шаблоны уведомлений и авто-разбор"
+                                    AppLanguage.ENGLISH -> "Custom templates & merchant auto-tagging"
+                                }
+                            },
+                            iconBoxBg = iconBoxBg,
+                            iconTint = iconTint,
+                            subtitleColor = subtitleColor,
+                            pillText = if (state.isRecategorizing) "..." else when (strings.language) {
+                                AppLanguage.KAZAKH -> "Санаттау"
+                                AppLanguage.RUSSIAN -> "Разбор"
+                                AppLanguage.ENGLISH -> "Auto-tag"
+                            },
+                            testTag = "settings_auto_recategorize_btn",
+                            onRowClick = {
+                                tactile.onClick()
+                                onNavigateTab(NavTab.PARSER_RULES)
+                            },
+                            onPillClick = {
+                                tactile.onClick()
+                                onAutoRecategorize()
+                            }
+                        )
+                    }
+                }
+
+                // 3. Receipt Scanner
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(2, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(modifier = Modifier.padding(18.dp)) {
+                        SettingsNavigationRow(
+                            icon = Icons.Default.DocumentScanner,
+                            title = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Чек сканері"
+                                AppLanguage.RUSSIAN -> "Сканер чеков"
+                                AppLanguage.ENGLISH -> "Receipt Scanner"
+                            },
+                            subtitle = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Қағаз чектер мен ОФД QR-кодтарды тану"
+                                AppLanguage.RUSSIAN -> "Распознавание чеков и ОФД QR-кодов"
+                                AppLanguage.ENGLISH -> "Scan paper receipts & OFD QR codes"
+                            },
+                            iconBoxBg = iconBoxBg,
+                            iconTint = iconTint,
+                            subtitleColor = subtitleColor,
+                            softPillBg = softPillBg,
+                            testTag = "settings_receipt_scanner_btn",
+                            onClick = {
+                                tactile.onClick()
+                                onNavigateTab(NavTab.RECEIPT_SCANNER)
+                            }
+                        )
+                    }
+                }
+
+                // 4. Debts & Loans
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(3, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(modifier = Modifier.padding(18.dp)) {
+                        SettingsNavigationRow(
+                            icon = Icons.Default.Handshake,
+                            title = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Қарыздар мен берешектер"
+                                AppLanguage.RUSSIAN -> "Долги и займы"
+                                AppLanguage.ENGLISH -> "Debts & Loans"
+                            },
+                            subtitle = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Берілген, алынған қарыздар және ортақ есеп"
+                                AppLanguage.RUSSIAN -> "Учёт выданных, взятых займов и сплитов"
+                                AppLanguage.ENGLISH -> "Track money lent, borrowed & split bills"
+                            },
+                            iconBoxBg = iconBoxBg,
+                            iconTint = iconTint,
+                            subtitleColor = subtitleColor,
+                            softPillBg = softPillBg,
+                            testTag = "settings_debts_btn",
+                            onClick = {
+                                tactile.onClick()
+                                onNavigateTab(NavTab.DEBTS)
+                            }
+                        )
+                    }
+                }
+
+                // 6. Financial Tools (Time-Cost Lens & Smart Round-Up)
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(4, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(modifier = Modifier.padding(18.dp)) {
+                        SettingsActionRow(
+                            icon = Icons.Default.Savings,
+                            title = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Қаржы құралдары"
+                                AppLanguage.RUSSIAN -> "Финансовые инструменты"
+                                AppLanguage.ENGLISH -> "Financial Tools"
+                            },
+                            subtitle = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Уақыт құны және Smart Round-Up (${state.userProfile.virtualRoundUpSaved.toInt()} ₸)"
+                                AppLanguage.RUSSIAN -> "Цена во времени и Smart Round-Up (${state.userProfile.virtualRoundUpSaved.toInt()} ₸)"
+                                AppLanguage.ENGLISH -> "Time-Cost Lens & Smart Round-Up (${state.userProfile.virtualRoundUpSaved.toInt()} ₸)"
+                            },
+                            iconBoxBg = iconBoxBg,
+                            iconTint = iconTint,
+                            subtitleColor = subtitleColor,
+                            pillText = if (state.userProfile.enableTimeCostLens || state.userProfile.enableSmartRoundUp) {
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Белсенді"
+                                    AppLanguage.RUSSIAN -> "Активно"
+                                    AppLanguage.ENGLISH -> "Active"
+                                }
+                            } else {
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Баптау"
+                                    AppLanguage.RUSSIAN -> "Настроить"
+                                    AppLanguage.ENGLISH -> "Setup"
+                                }
+                            },
+                            testTag = "settings_financial_tools_btn",
+                            onRowClick = {
+                                tactile.onClick()
+                                showFinancialToolsDialog = true
+                            },
+                            onPillClick = {
+                                tactile.onClick()
+                                showFinancialToolsDialog = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Section: SPENDING TAGS & CATEGORIES with right badge "${state.categories.size} Active"
+        item {
+            SettingsSectionHeader(
+                title = when (strings.language) {
+                    AppLanguage.KAZAKH -> "САНАТТАР МЕН ТЕГТЕР"
+                    AppLanguage.RUSSIAN -> "КАТЕГОРИИ И ТЕГИ"
+                    AppLanguage.ENGLISH -> "SPENDING TAGS & CATEGORIES"
+                },
+                rightBadgeText = when (strings.language) {
+                    AppLanguage.KAZAKH -> "${state.categories.size} белсенді"
+                    AppLanguage.RUSSIAN -> "${state.categories.size} актив."
+                    AppLanguage.ENGLISH -> "${state.categories.size} Active"
+                }
+            )
+        }
+
+        item {
+            SettingsTonalCard(
+                containerColor = cardBg,
+                modifier = Modifier.testTag("settings_categories_card")
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(18.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                tactile.onClick()
+                                onNavigateTab(NavTab.CATEGORIES)
+                            },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SettingsIconBox(
-                            icon = Icons.Default.Language,
+                            icon = Icons.Default.Category,
                             backgroundColor = iconBoxBg,
                             iconTint = iconTint
                         )
@@ -549,9 +1002,9 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Тілді таңдау"
-                                    AppLanguage.RUSSIAN -> "Выбор языка"
-                                    AppLanguage.ENGLISH -> "Select Language"
+                                    AppLanguage.KAZAKH -> "Санаттарды басқару"
+                                    AppLanguage.RUSSIAN -> "Управление категориями"
+                                    AppLanguage.ENGLISH -> "Manage Categories"
                                 },
                                 style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -561,9 +1014,429 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Валюта белгілері мен аймақтық форматтарды өзгертеді"
-                                    AppLanguage.RUSSIAN -> "Меняет символы валют и региональные форматы"
-                                    AppLanguage.ENGLISH -> "Changes currency symbols & regional hints"
+                                    AppLanguage.KAZAKH -> "Тегтер, лимиттер және белгішелер"
+                                    AppLanguage.RUSSIAN -> "Теги, лимиты и иконки"
+                                    AppLanguage.ENGLISH -> "Edit tags, budget limits & icons"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Surface(
+                            onClick = {
+                                tactile.onClick()
+                                onNavigateTab(NavTab.CATEGORIES)
+                            },
+                            shape = DapterShapes.large,
+                            color = softPillBg,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("settings_open_categories_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = "Open Categories",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val previewCategories = state.categories.take(6)
+                        val baseChipSurface = MaterialTheme.colorScheme.surfaceContainerHigh
+                        previewCategories.forEach { category ->
+                            val catIcon = CategoryVisualRegistry.getIcon(category.iconName)
+                            val catColor = CategoryVisualRegistry.getColor(category.colorHex)
+                            val chipBg = CategoryVisualRegistry.getContainerColor(catColor, baseChipSurface, isDark)
+                            val chipTextColor = MaterialTheme.colorScheme.onSurface
+
+                            Surface(
+                                onClick = {
+                                    tactile.onClick()
+                                    onEditCategoryClick(category)
+                                },
+                                shape = PillShape,
+                                color = chipBg,
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("settings_cat_${category.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = catIcon,
+                                        contentDescription = null,
+                                        tint = catColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = strings.localizeCategory(category.name),
+                                        style = MaterialTheme.typography.labelLargeEmphasized,
+                                        color = chipTextColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // "+ New" pill chip calling onAddCategoryClick()
+                        Surface(
+                            onClick = {
+                                tactile.onClick()
+                                onAddCategoryClick()
+                            },
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("settings_add_category_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add Category",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Жаңа"
+                                        AppLanguage.RUSSIAN -> "Новая"
+                                        AppLanguage.ENGLISH -> "New"
+                                    },
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Section: SECURITY & STORAGE
+        item {
+            SettingsSectionHeader(
+                title = when (strings.language) {
+                    AppLanguage.KAZAKH -> "ҚАУІПСІЗДІК ЖӘНЕ КӨШІРМЕ"
+                    AppLanguage.RUSSIAN -> "БЕЗОПАСНОСТЬ И БЭКАПЫ"
+                    AppLanguage.ENGLISH -> "SECURITY & BACKUPS"
+                }
+            )
+        }
+
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                // 1. Biometric Unlock
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(0, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable {
+                                    tactile.onClick()
+                                    showPinDialog = true
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SettingsIconBox(
+                                icon = Icons.Default.Fingerprint,
+                                backgroundColor = iconBoxBg,
+                                iconTint = iconTint
+                            )
+
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Биометриялық құлып"
+                                        AppLanguage.RUSSIAN -> "Биометрический вход"
+                                        AppLanguage.ENGLISH -> "Biometric Unlock"
+                                    },
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Кіргенде саусақ ізі немесе PIN сұрау"
+                                        AppLanguage.RUSSIAN -> "Отпечаток пальца или PIN при входе"
+                                        AppLanguage.ENGLISH -> "Require fingerprint or PIN on launch"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subtitleColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            AccessibleSettingsSwitch(
+                                checked = isBioEnabled || isPinSet,
+                                onCheckedChange = { checked ->
+                                    tactile.onToggle()
+                                    if (checked && !isPinSet) {
+                                        showPinDialog = true
+                                    } else if (!checked) {
+                                        // Require current PIN or biometric verification before disabling app lock
+                                        showRemovePinVerifyDialog = true
+                                    } else {
+                                        authManager.setBiometricEnabled(true)
+                                        isBioEnabled = true
+                                    }
+                                },
+                                modifier = Modifier.testTag("biometric_unlock_switch")
+                            )
+                        }
+
+                        if (isPinSet) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    tactile.onDelete()
+                                    showRemovePinVerifyDialog = true
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("remove_pin_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.LockOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "PIN-кодты өшіру"
+                                        AppLanguage.RUSSIAN -> "Удалить PIN-код"
+                                        AppLanguage.ENGLISH -> "Remove PIN"
+                                    },
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 2. Daily Vault Backup
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(1, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                tactile.onClick()
+                                showBackupOptionsDialog = true
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingsIconBox(
+                            icon = Icons.Default.CloudDone,
+                            backgroundColor = iconBoxBg,
+                            iconTint = iconTint
+                        )
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Авто-резервтік көшірме"
+                                    AppLanguage.RUSSIAN -> "Авто-бэкап"
+                                    AppLanguage.ENGLISH -> "Auto-Backup"
+                                },
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            val freqSummary = if (!autoBackupConfig.enabled) {
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Өшірулі • қолмен баптау"
+                                    AppLanguage.RUSSIAN -> "Выключен • настройка расписания"
+                                    AppLanguage.ENGLISH -> "Disabled • tap to configure"
+                                }
+                            } else {
+                                val intervalLabel = when (autoBackupConfig.intervalHours) {
+                                    72L -> when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Әр 3 күнде"
+                                        AppLanguage.RUSSIAN -> "Раз в 3 дня"
+                                        AppLanguage.ENGLISH -> "Every 3 days"
+                                    }
+                                    168L -> when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Апта сайын"
+                                        AppLanguage.RUSSIAN -> "Раз в неделю"
+                                        AppLanguage.ENGLISH -> "Weekly"
+                                    }
+                                    else -> when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Күн сайын"
+                                        AppLanguage.RUSSIAN -> "Ежедневно"
+                                        AppLanguage.ENGLISH -> "Daily"
+                                    }
+                                }
+                                when (strings.language) {
+                                    AppLanguage.KAZAKH -> "$intervalLabel • ${autoBackupConfig.maxCopies} көшірме"
+                                    AppLanguage.RUSSIAN -> "$intervalLabel • до ${autoBackupConfig.maxCopies} копий"
+                                    AppLanguage.ENGLISH -> "$intervalLabel • up to ${autoBackupConfig.maxCopies} copies"
+                                }
+                            }
+                            Text(
+                                text = freqSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Surface(
+                            onClick = {
+                                tactile.onClick()
+                                isBackingUp = true
+                                onCreateBackup(context) { result ->
+                                    isBackingUp = false
+                                    result.onSuccess { path ->
+                                        backupResultMsg = "Backup saved to Downloads:\n$path"
+                                    }.onFailure { err ->
+                                        backupResultMsg = "Backup error: ${err.localizedMessage ?: "Unknown error"}"
+                                    }
+                                }
+                            },
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("create_backup_btn")
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isBackingUp) {
+                                    app.dapter.finance.presentation.components.M3MiniLoadingIndicator(
+                                        dotSize = 4.dp,
+                                        dotColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                } else {
+                                    Text(
+                                        text = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Көшірме"
+                                            AppLanguage.RUSSIAN -> "Бэкап"
+                                            AppLanguage.ENGLISH -> "Backup"
+                                        },
+                                        style = MaterialTheme.typography.labelLargeEmphasized,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Air-Gapped Mode (100% Offline Network Kill-Switch)
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(2, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingsIconBox(
+                            icon = Icons.Default.Lock,
+                            backgroundColor = iconBoxBg,
+                            iconTint = iconTint
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Автономды режим (Air-Gapped)"
+                                    AppLanguage.RUSSIAN -> "Автономный режим (Air-Gapped)"
+                                    AppLanguage.ENGLISH -> "Air-Gapped Mode (100% Offline)"
+                                },
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Валюта курстары мен бұлттық ЖИ-ге желілік сұраныстарды толық бұғаттайды"
+                                    AppLanguage.RUSSIAN -> "Блокирует любые сетевые запросы (курсы валют и облачный ИИ)"
+                                    AppLanguage.ENGLISH -> "Blocks all outgoing network calls (currency API and cloud AI)"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subtitleColor,
@@ -571,58 +1444,111 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    val languages = listOf(
-                        AppLanguage.KAZAKH to "Қазақша",
-                        AppLanguage.RUSSIAN to "Русский",
-                        AppLanguage.ENGLISH to "English"
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        languages.forEach { (lang, label) ->
-                            val isSelected = state.appLanguage == lang
-                            val tag = when (lang) {
-                                AppLanguage.KAZAKH -> "lang_kk"
-                                AppLanguage.RUSSIAN -> "lang_ru"
-                                AppLanguage.ENGLISH -> "lang_en"
-                            }
-                            Surface(
-                                onClick = {
-                                    tactile.onClick()
-                                    onSetAppLanguage(lang)
-                                },
-                                shape = DapterShapes.large,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag(tag)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = if (isSelected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        AccessibleSettingsSwitch(
+                            checked = state.userProfile.airGappedMode,
+                            onCheckedChange = { checked ->
+                                tactile.onToggle()
+                                onSetAirGappedMode(checked)
+                            },
+                            modifier = Modifier.testTag("air_gapped_mode_switch")
+                        )
                     }
                 }
+
+                // 4. Widget Privacy Masking
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(3, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingsIconBox(
+                            icon = Icons.Default.VisibilityOff,
+                            backgroundColor = iconBoxBg,
+                            iconTint = iconTint
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Виджеттердегі соманы жасыру"
+                                    AppLanguage.RUSSIAN -> "Скрыть суммы на виджетах"
+                                    AppLanguage.ENGLISH -> "Hide Widget Amounts"
+                                },
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Басты экран виджеттерінде сандар орнына •••• ₸ көрсету"
+                                    AppLanguage.RUSSIAN -> "Показывать •••• ₸ вместо остатка на виджетах рабочего стола"
+                                    AppLanguage.ENGLISH -> "Mask balances with •••• ₸ on home-screen widgets"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        AccessibleSettingsSwitch(
+                            checked = state.userProfile.hideWidgetAmounts,
+                            onCheckedChange = { checked ->
+                                tactile.onToggle()
+                                onSetHideWidgetAmounts(checked)
+                            },
+                            modifier = Modifier.testTag("hide_widget_amounts_switch")
+                        )
+                    }
+                }
+                // 5. Export to CSV & Restore Backup
+                Surface(
+                    shape = listItemPositionShape(resolveListItemPosition(4, 5), outerRadius = 24.dp, innerRadius = 6.dp),
+                    color = cardBg,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(modifier = Modifier.padding(18.dp)) {
+                        SettingsActionRow(
+                            icon = Icons.Default.FileDownload,
+                            title = when (strings.language) {
+                                AppLanguage.KAZAKH -> "CSV экспорт және резервтік көшірме"
+                                AppLanguage.RUSSIAN -> "Экспорт CSV и резервные копии"
+                                AppLanguage.ENGLISH -> "Export CSV & Backup Options"
+                            },
+                            subtitle = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Экспорттауға дайын: ${state.transactions.size} операция • қалпына келтіру үшін басыңыз"
+                                AppLanguage.RUSSIAN -> "Готово к экспорту: ${state.transactions.size} операций • нажмите для бэкапа/восстановления"
+                                AppLanguage.ENGLISH -> "${state.transactions.size} transactions ready • tap for backup & restore"
+                            },
+                            iconBoxBg = iconBoxBg,
+                            iconTint = iconTint,
+                            subtitleColor = subtitleColor,
+                            pillText = if (state.isExportingCsv) "..." else "CSV",
+                            testTag = "settings_export_csv_btn",
+                            onRowClick = {
+                                tactile.onClick()
+                                showBackupOptionsDialog = true
+                            },
+                            onPillClick = {
+                                tactile.onSuccess()
+                                onExportTransactionsToCsv(context)
+                            }
+                        )
+                    }
+                }
+
             }
         }
 
@@ -918,7 +1844,7 @@ fun SettingsScreen(
                                             isTestingHydrogen = true
                                             hydrogenTestStatus = null
                                             settingsScope.launch {
-                                                val result = hydrogenClient.testConnection(
+                                                val result = resolvedHydrogenClient.testConnection(
                                                     apiKey = keyToTest,
                                                     language = strings.language,
                                                     modelId = selectedCloudModel.modelId
@@ -1244,6 +2170,116 @@ fun SettingsScreen(
             }
         }
 
+        // 3. Section: APP LANGUAGE
+        item {
+            SettingsSectionHeader(
+                title = when (strings.language) {
+                    AppLanguage.KAZAKH -> "ҚОСЫМША ТІЛІ"
+                    AppLanguage.RUSSIAN -> "ЯЗЫК ПРИЛОЖЕНИЯ"
+                    AppLanguage.ENGLISH -> "APP LANGUAGE"
+                }
+            )
+        }
+
+        item {
+            SettingsTonalCard(containerColor = cardBg) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingsIconBox(
+                            icon = Icons.Default.Language,
+                            backgroundColor = iconBoxBg,
+                            iconTint = iconTint
+                        )
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Тілді таңдау"
+                                    AppLanguage.RUSSIAN -> "Выбор языка"
+                                    AppLanguage.ENGLISH -> "Select Language"
+                                },
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Валюта белгілері мен аймақтық форматтарды өзгертеді"
+                                    AppLanguage.RUSSIAN -> "Меняет символы валют и региональные форматы"
+                                    AppLanguage.ENGLISH -> "Changes currency symbols & regional hints"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    val languages = listOf(
+                        AppLanguage.KAZAKH to "Қазақша",
+                        AppLanguage.RUSSIAN to "Русский",
+                        AppLanguage.ENGLISH to "English"
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        languages.forEach { (lang, label) ->
+                            val isSelected = state.appLanguage == lang
+                            val tag = when (lang) {
+                                AppLanguage.KAZAKH -> "lang_kk"
+                                AppLanguage.RUSSIAN -> "lang_ru"
+                                AppLanguage.ENGLISH -> "lang_en"
+                            }
+                            Surface(
+                                onClick = {
+                                    tactile.onClick()
+                                    onSetAppLanguage(lang)
+                                },
+                                shape = DapterShapes.large,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag(tag)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = if (isSelected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. Section: THEME & APPEARANCE
         item {
             SettingsSectionHeader(
@@ -1483,802 +2519,6 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Section: SPENDING TAGS & CATEGORIES with right badge "${state.categories.size} Active"
-        item {
-            SettingsSectionHeader(
-                title = when (strings.language) {
-                    AppLanguage.KAZAKH -> "САНАТТАР МЕН ТЕГТЕР"
-                    AppLanguage.RUSSIAN -> "КАТЕГОРИИ И ТЕГИ"
-                    AppLanguage.ENGLISH -> "SPENDING TAGS & CATEGORIES"
-                },
-                rightBadgeText = when (strings.language) {
-                    AppLanguage.KAZAKH -> "${state.categories.size} белсенді"
-                    AppLanguage.RUSSIAN -> "${state.categories.size} актив."
-                    AppLanguage.ENGLISH -> "${state.categories.size} Active"
-                }
-            )
-        }
-
-        item {
-            SettingsTonalCard(
-                containerColor = cardBg,
-                modifier = Modifier.testTag("settings_categories_card")
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                tactile.onClick()
-                                onNavigateTab(NavTab.CATEGORIES)
-                            },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SettingsIconBox(
-                            icon = Icons.Default.Category,
-                            backgroundColor = iconBoxBg,
-                            iconTint = iconTint
-                        )
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Санаттарды басқару"
-                                    AppLanguage.RUSSIAN -> "Управление категориями"
-                                    AppLanguage.ENGLISH -> "Manage Categories"
-                                },
-                                style = MaterialTheme.typography.titleMediumEmphasized,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Тегтер, лимиттер және белгішелер"
-                                    AppLanguage.RUSSIAN -> "Теги, лимиты и иконки"
-                                    AppLanguage.ENGLISH -> "Edit tags, budget limits & icons"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = subtitleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Surface(
-                            onClick = {
-                                tactile.onClick()
-                                onNavigateTab(NavTab.CATEGORIES)
-                            },
-                            shape = DapterShapes.large,
-                            color = softPillBg,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("settings_open_categories_btn")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = "Open Categories",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val previewCategories = state.categories.take(6)
-                        val baseChipSurface = MaterialTheme.colorScheme.surfaceContainerHigh
-                        previewCategories.forEach { category ->
-                            val catIcon = CategoryVisualRegistry.getIcon(category.iconName)
-                            val catColor = CategoryVisualRegistry.getColor(category.colorHex)
-                            val chipBg = CategoryVisualRegistry.getContainerColor(catColor, baseChipSurface, isDark)
-                            val chipTextColor = MaterialTheme.colorScheme.onSurface
-
-                            Surface(
-                                onClick = {
-                                    tactile.onClick()
-                                    onEditCategoryClick(category)
-                                },
-                                shape = PillShape,
-                                color = chipBg,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .testTag("settings_cat_${category.id}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = catIcon,
-                                        contentDescription = null,
-                                        tint = catColor,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = strings.localizeCategory(category.name),
-                                        style = MaterialTheme.typography.labelLargeEmphasized,
-                                        color = chipTextColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // "+ New" pill chip calling onAddCategoryClick()
-                        Surface(
-                            onClick = {
-                                tactile.onClick()
-                                onAddCategoryClick()
-                            },
-                            shape = PillShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("settings_add_category_chip")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Add Category",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = when (strings.language) {
-                                        AppLanguage.KAZAKH -> "Жаңа"
-                                        AppLanguage.RUSSIAN -> "Новая"
-                                        AppLanguage.ENGLISH -> "New"
-                                    },
-                                    style = MaterialTheme.typography.labelLargeEmphasized,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 6. Section: SECURITY & STORAGE
-        item {
-            SettingsSectionHeader(
-                title = when (strings.language) {
-                    AppLanguage.KAZAKH -> "ҚАУІПСІЗДІК ЖӘНЕ САҚТАУ"
-                    AppLanguage.RUSSIAN -> "БЕЗОПАСНОСТЬ И ХРАНЕНИЕ"
-                    AppLanguage.ENGLISH -> "SECURITY & STORAGE"
-                }
-            )
-        }
-
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                // 1. Biometric Unlock
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(0, 2), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable {
-                                    tactile.onClick()
-                                    showPinDialog = true
-                                },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SettingsIconBox(
-                                icon = Icons.Default.Fingerprint,
-                                backgroundColor = iconBoxBg,
-                                iconTint = iconTint
-                            )
-
-                            Spacer(modifier = Modifier.width(14.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = when (strings.language) {
-                                        AppLanguage.KAZAKH -> "Биометриялық құлып"
-                                        AppLanguage.RUSSIAN -> "Биометрический вход"
-                                        AppLanguage.ENGLISH -> "Biometric Unlock"
-                                    },
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = when (strings.language) {
-                                        AppLanguage.KAZAKH -> "Кіргенде саусақ ізі немесе PIN сұрау"
-                                        AppLanguage.RUSSIAN -> "Отпечаток пальца или PIN при входе"
-                                        AppLanguage.ENGLISH -> "Require fingerprint or PIN on launch"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = subtitleColor,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            AccessibleSettingsSwitch(
-                                checked = isBioEnabled || isPinSet,
-                                onCheckedChange = { checked ->
-                                    tactile.onToggle()
-                                    if (checked && !isPinSet) {
-                                        showPinDialog = true
-                                    } else if (!checked) {
-                                        // Require current PIN or biometric verification before disabling app lock
-                                        showRemovePinVerifyDialog = true
-                                    } else {
-                                        authManager.setBiometricEnabled(true)
-                                        isBioEnabled = true
-                                    }
-                                },
-                                modifier = Modifier.testTag("biometric_unlock_switch")
-                            )
-                        }
-
-                        if (isPinSet) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    tactile.onDelete()
-                                    showRemovePinVerifyDialog = true
-                                },
-                                shapes = ButtonDefaults.shapes(),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .testTag("remove_pin_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.LockOpen,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = when (strings.language) {
-                                        AppLanguage.KAZAKH -> "PIN-кодты өшіру"
-                                        AppLanguage.RUSSIAN -> "Удалить PIN-код"
-                                        AppLanguage.ENGLISH -> "Remove PIN"
-                                    },
-                                    style = MaterialTheme.typography.labelLargeEmphasized,
-                                    color = MaterialTheme.colorScheme.error,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 2. Daily Vault Backup
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(1, 2), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp)
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                tactile.onClick()
-                                showBackupOptionsDialog = true
-                            },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SettingsIconBox(
-                            icon = Icons.Default.CloudDone,
-                            backgroundColor = iconBoxBg,
-                            iconTint = iconTint
-                        )
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Авто-резервтік көшірме"
-                                    AppLanguage.RUSSIAN -> "Авто-бэкап"
-                                    AppLanguage.ENGLISH -> "Auto-Backup"
-                                },
-                                style = MaterialTheme.typography.titleMediumEmphasized,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            val freqSummary = if (!autoBackupConfig.enabled) {
-                                when (strings.language) {
-                                    AppLanguage.KAZAKH -> "Өшірулі • қолмен баптау"
-                                    AppLanguage.RUSSIAN -> "Выключен • настройка расписания"
-                                    AppLanguage.ENGLISH -> "Disabled • tap to configure"
-                                }
-                            } else {
-                                val intervalLabel = when (autoBackupConfig.intervalHours) {
-                                    72L -> when (strings.language) {
-                                        AppLanguage.KAZAKH -> "Әр 3 күнде"
-                                        AppLanguage.RUSSIAN -> "Раз в 3 дня"
-                                        AppLanguage.ENGLISH -> "Every 3 days"
-                                    }
-                                    168L -> when (strings.language) {
-                                        AppLanguage.KAZAKH -> "Апта сайын"
-                                        AppLanguage.RUSSIAN -> "Раз в неделю"
-                                        AppLanguage.ENGLISH -> "Weekly"
-                                    }
-                                    else -> when (strings.language) {
-                                        AppLanguage.KAZAKH -> "Күн сайын"
-                                        AppLanguage.RUSSIAN -> "Ежедневно"
-                                        AppLanguage.ENGLISH -> "Daily"
-                                    }
-                                }
-                                when (strings.language) {
-                                    AppLanguage.KAZAKH -> "$intervalLabel • ${autoBackupConfig.maxCopies} көшірме"
-                                    AppLanguage.RUSSIAN -> "$intervalLabel • до ${autoBackupConfig.maxCopies} копий"
-                                    AppLanguage.ENGLISH -> "$intervalLabel • up to ${autoBackupConfig.maxCopies} copies"
-                                }
-                            }
-                            Text(
-                                text = freqSummary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = subtitleColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Surface(
-                            onClick = {
-                                tactile.onClick()
-                                isBackingUp = true
-                                onCreateBackup(context) { result ->
-                                    isBackingUp = false
-                                    result.onSuccess { path ->
-                                        backupResultMsg = "Backup saved to Downloads:\n$path"
-                                    }.onFailure { err ->
-                                        backupResultMsg = "Backup error: ${err.localizedMessage ?: "Unknown error"}"
-                                    }
-                                }
-                            },
-                            shape = PillShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("create_backup_btn")
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isBackingUp) {
-                                    app.dapter.finance.presentation.components.M3MiniLoadingIndicator(
-                                        dotSize = 4.dp,
-                                        dotColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                } else {
-                                    Text(
-                                        text = when (strings.language) {
-                                            AppLanguage.KAZAKH -> "Авто"
-                                            AppLanguage.RUSSIAN -> "Авто"
-                                            AppLanguage.ENGLISH -> "Auto"
-                                        },
-                                        style = MaterialTheme.typography.labelLargeEmphasized,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 7. DATA & INTEGRATIONS
-        item {
-            SettingsSectionHeader(title = "DATA & INTEGRATIONS")
-        }
-
-        item {
-            val otherCatIds = remember(state.categories) {
-                state.categories.filter {
-                    it.name.contains("Другое", ignoreCase = true) ||
-                        it.name.contains("Other", ignoreCase = true) ||
-                        it.name.contains("Басқа", ignoreCase = true) ||
-                        it.name.contains("Прочее", ignoreCase = true) ||
-                        it.id == 15L
-                }.map { it.id }.toSet()
-            }
-            val unassignedCount = remember(state.transactions, otherCatIds) {
-                state.transactions.count { tx ->
-                    tx.subcategoryId == null || tx.categoryId in otherCatIds
-                }
-            }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                // 1. Bank Statements & Push Integration
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(0, 6), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp)
-                    ) {
-                        SettingsActionRow(
-                            icon = Icons.Default.AccountBalance,
-                            title = "Bank Statements & Push",
-                            subtitle = "Kaspi, Freedom, Halyk, Bereke PDF/CSV & Push",
-                            iconBoxBg = iconBoxBg,
-                            iconTint = iconTint,
-                            subtitleColor = subtitleColor,
-                            pillText = "Import",
-                            testTag = "settings_pick_statement_btn",
-                            onRowClick = {
-                                tactile.onClick()
-                                onNavigateTab(NavTab.BANKS)
-                            },
-                            onPillClick = {
-                                tactile.onClick()
-                                filePickerLauncher.launch("*/*")
-                            }
-                        )
-
-                        // Inline Statement Parse Results if user picked a statement file
-                        if (state.statementParseResults.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Surface(
-                                shape = CardShape,
-                                color = softPillBg,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    val detectedBank = state.statementDetectedBankName ?: "Bank Statement"
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "PARSED (${state.statementParseResults.size})",
-                                            style = MaterialTheme.typography.labelSmallEmphasized.tabularMoney(),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Text(
-                                            text = detectedBank,
-                                            style = MaterialTheme.typography.labelSmallEmphasized,
-                                            color = subtitleColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(8.dp))
-
-                                    val displayedItems = state.statementParseResults.take(4)
-                                    displayedItems.forEach { item ->
-                                        val matchedCat = (item.suggestedCategoryId?.let { categoryById[it] })
-                                            ?: (item.categorySuggestion?.let { categoryByName[it.lowercase()] })
-                                        val catColor = CategoryVisualRegistry.getColor(matchedCat?.colorHex)
-                                        val catName = item.categorySuggestion ?: matchedCat?.name ?: "Other"
-
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 3.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "${item.date}: ${item.merchant}",
-                                                    style = MaterialTheme.typography.bodySmallEmphasized,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(6.dp)
-                                                            .clip(CircleShape)
-                                                            .background(catColor)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text(
-                                                        text = catName,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = subtitleColor,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = formatKzt(item.amount),
-                                                style = MaterialTheme.typography.bodySmallEmphasized.tabularMoney(),
-                                                color = if (item.type == TransactionType.INCOME) MaterialTheme.incomeColor else MaterialTheme.expenseColor
-                                            )
-                                        }
-                                    }
-
-                                    val targetId = selectedTargetAccountId
-                                        ?: state.statementTargetAccountId
-                                        ?: state.accounts.firstOrNull()?.id
-                                        ?: 1L
-
-                                    if (state.accounts.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            state.accounts.forEach { acc ->
-                                                FilterChip(
-                                                    selected = acc.id == targetId,
-                                                    onClick = {
-                                                        selectedTargetAccountId = acc.id
-                                                        tactile.onClick()
-                                                    },
-                                                    leadingIcon = {
-                                                        BankBrandLogo(
-                                                            bankBrand = acc.bankBrand,
-                                                            size = 18.dp
-                                                        )
-                                                    },
-                                                    label = { Text(acc.name, style = MaterialTheme.typography.labelSmall) },
-                                                    shape = ChipShape,
-                                                    modifier = Modifier.heightIn(min = 48.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    FlowRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                tactile.onToggle()
-                                                onClearParsedResults()
-                                            },
-                                            shapes = ButtonDefaults.shapes(),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        ) {
-                                            Text("Clear")
-                                        }
-                                        Button(
-                                            onClick = {
-                                                tactile.onSuccess()
-                                                onImportParsedTransactions(targetId)
-                                            },
-                                            shapes = ButtonDefaults.shapes(),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary
-                                            ),
-                                            modifier = Modifier
-                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                .testTag("settings_import_confirm_btn")
-                                        ) {
-                                            Text(
-                                                text = "Import ${state.statementParseResults.size}",
-                                                style = MaterialTheme.typography.labelLargeEmphasized.tabularMoney()
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 2. Smart Parser Rules & Auto-Recategorize
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(1, 6), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(modifier = Modifier.padding(18.dp)) {
-                        SettingsActionRow(
-                            icon = Icons.Default.Rule,
-                            title = "Smart Parser Rules",
-                            subtitle = if (unassignedCount > 0) "$unassignedCount uncategorized transactions" else "Custom regex & merchant auto-tagging",
-                            iconBoxBg = iconBoxBg,
-                            iconTint = iconTint,
-                            subtitleColor = subtitleColor,
-                            pillText = if (state.isRecategorizing) "..." else "Rules",
-                            testTag = "settings_auto_recategorize_btn",
-                            onRowClick = {
-                                tactile.onClick()
-                                onNavigateTab(NavTab.PARSER_RULES)
-                            },
-                            onPillClick = {
-                                tactile.onClick()
-                                onAutoRecategorize()
-                            }
-                        )
-                    }
-                }
-
-                // 3. Receipt Scanner
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(2, 6), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(modifier = Modifier.padding(18.dp)) {
-                        SettingsNavigationRow(
-                            icon = Icons.Default.DocumentScanner,
-                            title = "Receipt Scanner",
-                            subtitle = "Scan paper receipts & extract line items",
-                            iconBoxBg = iconBoxBg,
-                            iconTint = iconTint,
-                            subtitleColor = subtitleColor,
-                            softPillBg = softPillBg,
-                            testTag = "settings_receipt_scanner_btn",
-                            onClick = {
-                                tactile.onClick()
-                                onNavigateTab(NavTab.RECEIPT_SCANNER)
-                            }
-                        )
-                    }
-                }
-
-                // 4. Debts & Loans
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(3, 6), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(modifier = Modifier.padding(18.dp)) {
-                        SettingsNavigationRow(
-                            icon = Icons.Default.Handshake,
-                            title = "Debts & Loans",
-                            subtitle = "Track money lent, borrowed & split bills",
-                            iconBoxBg = iconBoxBg,
-                            iconTint = iconTint,
-                            subtitleColor = subtitleColor,
-                            softPillBg = softPillBg,
-                            testTag = "settings_debts_btn",
-                            onClick = {
-                                tactile.onClick()
-                                onNavigateTab(NavTab.DEBTS)
-                            }
-                        )
-                    }
-                }
-
-                // 5. Export to CSV & Restore Backup
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(4, 6), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(modifier = Modifier.padding(18.dp)) {
-                        SettingsActionRow(
-                            icon = Icons.Default.FileDownload,
-                            title = "Export CSV & Restore Backup",
-                            subtitle = "${state.transactions.size} transactions ready for export",
-                            iconBoxBg = iconBoxBg,
-                            iconTint = iconTint,
-                            subtitleColor = subtitleColor,
-                            pillText = if (state.isExportingCsv) "..." else "CSV",
-                            testTag = "settings_export_csv_btn",
-                            onRowClick = {
-                                tactile.onClick()
-                                backupPickerLauncher.launch("*/*")
-                            },
-                            onPillClick = {
-                                tactile.onSuccess()
-                                onExportTransactionsToCsv(context)
-                            }
-                        )
-                    }
-                }
-
-                // 6. Financial Tools (Time-Cost Lens & Smart Round-Up)
-                Surface(
-                    shape = listItemPositionShape(resolveListItemPosition(5, 6), outerRadius = 24.dp, innerRadius = 6.dp),
-                    color = cardBg,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(modifier = Modifier.padding(18.dp)) {
-                        SettingsActionRow(
-                            icon = Icons.Default.Savings,
-                            title = "Financial Tools",
-                            subtitle = "Time-Cost Lens & Smart Round-Up (${state.userProfile.virtualRoundUpSaved.toInt()} ₸)",
-                            iconBoxBg = iconBoxBg,
-                            iconTint = iconTint,
-                            subtitleColor = subtitleColor,
-                            pillText = if (state.userProfile.enableTimeCostLens || state.userProfile.enableSmartRoundUp) "Active" else "Setup",
-                            testTag = "settings_financial_tools_btn",
-                            onRowClick = {
-                                tactile.onClick()
-                                showFinancialToolsDialog = true
-                            },
-                            onPillClick = {
-                                tactile.onClick()
-                                showFinancialToolsDialog = true
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
         // 7.5. Section: STORAGE & ON-DEMAND AI MODEL
         item {
             app.dapter.finance.presentation.settings.StorageSettingsSection()
@@ -2293,7 +2533,13 @@ fun SettingsScreen(
 
         // 8. Section: DATA MANAGEMENT (Delete All Data)
         item {
-            SettingsSectionHeader(title = "DATA MANAGEMENT")
+            SettingsSectionHeader(
+                title = when (strings.language) {
+                    AppLanguage.KAZAKH -> "ҚАУІПТІ АЙМАҚ"
+                    AppLanguage.RUSSIAN -> "ОПАСНАЯ ЗОНА"
+                    AppLanguage.ENGLISH -> "DANGER ZONE"
+                }
+            )
         }
 
         item {
@@ -2442,22 +2688,22 @@ fun SettingsScreen(
     if (showLocalModelCatalog) {
         LocalAiModelCatalogSheet(
             modelState = localModelState,
-            deviceRamGb = localModelManager?.deviceRamGb() ?: 8,
+            deviceRamGb = resolvedLocalModelManager?.deviceRamGb() ?: 8,
             language = strings.language,
             onSelectProfile = { profile ->
-                localModelManager?.downloadModel(profile = profile, llmService = localLlmService)
+                resolvedLocalModelManager?.downloadModel(profile = profile, llmService = resolvedLocalLlmService)
             },
             onCancelDownload = {
-                localModelManager?.cancelDownload()
+                resolvedLocalModelManager?.cancelDownload()
             },
             onImportFromDevice = {
                 showLocalModelCatalog = false
                 settingsModelImportLauncher.launch(arrayOf("*/*"))
             },
-            onRemoveInstalled = if (localModelManager != null) {
+            onRemoveInstalled = if (resolvedLocalModelManager != null) {
                 {
                     settingsScope.launch {
-                        localModelManager.deleteAllModelsAndCache(localLlmService)
+                        resolvedLocalModelManager.deleteAllModelsAndCache(resolvedLocalLlmService)
                     }
                 }
             } else {
@@ -2911,6 +3157,131 @@ fun SettingsScreen(
                             }
                         }
 
+                        // 5b. Backup Encryption Passphrase & SAF Device-Key Warning
+                        var passphraseDraft by remember { mutableStateOf("") }
+                        var passphraseVisible by remember { mutableStateOf(false) }
+                        if (hasCustomFolder && !hasBackupPassphrase) {
+                            Surface(
+                                shape = CardShape,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("saf_backup_no_passphrase_warning")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Құпия сөзсіз сыртқы бэкап тек осы телефон кілтімен шифрланады. Құрылғыны ауыстырғанда ашылмайды — төменде құпия сөз орнатыңыз."
+                                            AppLanguage.RUSSIAN -> "Без пароля автобэкап в папку шифруется ключом этого телефона — на новом устройстве его нельзя будет расшифровать. Задайте пароль ниже."
+                                            AppLanguage.ENGLISH -> "Without a passphrase, folder auto-backups use a device-only KeyStore key and cannot be decrypted on a new phone. Set a passphrase below."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = passphraseDraft,
+                            onValueChange = { passphraseDraft = it },
+                            singleLine = true,
+                            shape = CardShape,
+                            visualTransformation = if (passphraseVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { passphraseVisible = !passphraseVisible }) {
+                                    Icon(
+                                        imageVector = if (passphraseVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = null
+                                    )
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> if (hasBackupPassphrase) "Бэкап паролі орнатылған (өзгерту)" else "Бэкап шифрлау паролі"
+                                        AppLanguage.RUSSIAN -> if (hasBackupPassphrase) "Пароль бэкапа задан (изменить)" else "Пароль шифрования бэкапа"
+                                        AppLanguage.ENGLISH -> if (hasBackupPassphrase) "Backup passphrase set (change)" else "Backup encryption passphrase"
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("backup_passphrase_input")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val trimmed = passphraseDraft.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        tactile.onSuccess()
+                                        app.dapter.finance.data.worker.AutoBackupKeyManager.saveUserPassword(context, trimmed)
+                                        hasBackupPassphrase = true
+                                        passphraseDraft = ""
+                                        backupResultMsg = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Бэкап құпия сөзі сақталды. Оны қауіпсіз жерде сақтаңыз!"
+                                            AppLanguage.RUSSIAN -> "Пароль бэкапа сохранён. Запишите его — он нужен для восстановления на другом устройстве."
+                                            AppLanguage.ENGLISH -> "Backup passphrase saved. Store it safely — it is required to restore on another device."
+                                        }
+                                    }
+                                },
+                                enabled = passphraseDraft.trim().length >= 4,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .testTag("save_backup_passphrase_btn")
+                            ) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Парольді сақтау"
+                                        AppLanguage.RUSSIAN -> "Сохранить пароль"
+                                        AppLanguage.ENGLISH -> "Save passphrase"
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (hasBackupPassphrase) {
+                                OutlinedButton(
+                                    onClick = {
+                                        tactile.onDelete()
+                                        app.dapter.finance.data.worker.AutoBackupKeyManager.saveUserPassword(context, null)
+                                        hasBackupPassphrase = false
+                                    },
+                                    shapes = ButtonDefaults.shapes(),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                                ) {
+                                    Text(
+                                        text = when (strings.language) {
+                                            AppLanguage.KAZAKH -> "Тазалау"
+                                            AppLanguage.RUSSIAN -> "Сбросить"
+                                            AppLanguage.ENGLISH -> "Clear"
+                                        },
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
                         // 6. Run Auto-Backup Now
                         FilledTonalButton(
                             onClick = {
@@ -3008,6 +3379,112 @@ fun SettingsScreen(
                                 AppLanguage.ENGLISH -> "Close"
                             }
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    // Password Prompt Dialog when restoring an encrypted backup from another device
+    val pendingUri = pendingEncryptedRestoreUri
+    if (pendingUri != null) {
+        var restorePasswordInput by remember(pendingUri) { mutableStateOf("") }
+        var restorePasswordVisible by remember(pendingUri) { mutableStateOf(false) }
+        ExpressiveDialog(onDismissRequest = { pendingEncryptedRestoreUri = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Шифрланған бэкап паролі"
+                        AppLanguage.RUSSIAN -> "Пароль зашифрованного бэкапа"
+                        AppLanguage.ENGLISH -> "Encrypted Backup Passphrase"
+                    },
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Бұл резервтік көшірме AES-256-GCM арқылы қорғалған. Қалпына келтіру үшін құпия сөзді енгізіңіз."
+                        AppLanguage.RUSSIAN -> "Файл защищён шифрованием AES-256-GCM. Введите пароль, чтобы восстановить данные."
+                        AppLanguage.ENGLISH -> "This backup is protected with AES-256-GCM. Enter your passphrase to decrypt and restore."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = subtitleColor
+                )
+                OutlinedTextField(
+                    value = restorePasswordInput,
+                    onValueChange = {
+                        restorePasswordInput = it
+                        restorePasswordError = null
+                    },
+                    singleLine = true,
+                    isError = restorePasswordError != null,
+                    supportingText = restorePasswordError?.let { err -> { Text(err) } },
+                    visualTransformation = if (restorePasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { restorePasswordVisible = !restorePasswordVisible }) {
+                            Icon(
+                                imageVector = if (restorePasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = null
+                            )
+                        }
+                    },
+                    label = {
+                        Text(
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Құпия сөз"
+                                AppLanguage.RUSSIAN -> "Пароль"
+                                AppLanguage.ENGLISH -> "Passphrase"
+                            }
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            tactile.onClick()
+                            pendingEncryptedRestoreUri = null
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnCancel)
+                    }
+                    Button(
+                        onClick = {
+                            tactile.onClick()
+                            isRestoring = true
+                            val callback: (Result<app.dapter.finance.domain.backup.BackupRestoreSummary>) -> Unit = { result ->
+                                isRestoring = false
+                                result.onSuccess { summary ->
+                                    pendingEncryptedRestoreUri = null
+                                    restorePasswordError = null
+                                    backupResultMsg = formatRestoreSuccess(summary)
+                                }.onFailure { err ->
+                                    restorePasswordError = err.localizedMessage ?: "Неверный пароль"
+                                }
+                            }
+                            if (onRestoreBackupWithPassword != null) {
+                                onRestoreBackupWithPassword(context, pendingUri, restorePasswordInput.trim(), callback)
+                            } else {
+                                onRestoreBackup(context, pendingUri, callback)
+                            }
+                        },
+                        enabled = restorePasswordInput.isNotBlank() && !isRestoring,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(strings.btnRestoreBackup)
                     }
                 }
             }

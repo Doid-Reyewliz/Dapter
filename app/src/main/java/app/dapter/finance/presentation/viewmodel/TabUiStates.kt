@@ -18,6 +18,7 @@ import app.dapter.finance.domain.model.CategoryDistributionItem
 import app.dapter.finance.domain.model.Debt
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.ImpulseCooldown
+import app.dapter.finance.domain.model.Installment
 import app.dapter.finance.domain.model.LearnedCategoryMove
 import app.dapter.finance.domain.model.MonthlyComparisonData
 import app.dapter.finance.domain.model.RecurringRule
@@ -78,6 +79,7 @@ data class DashboardTabState(
     val accounts: List<Account> = emptyList(),
     val selectedAccountId: Long? = null,
     val categories: List<Category> = emptyList(),
+    val subcategories: List<Subcategory> = emptyList(),
     val transactions: List<Transaction> = emptyList(),
     val recentTransactions: List<Transaction> = emptyList(),
     val unreviewedCount: Int = 0,
@@ -98,6 +100,10 @@ data class DashboardTabState(
     val cashFlowDays: List<CashFlowDay> = emptyList(),
     val goals: List<Goal> = emptyList(),
     val topGoal: Goal? = null,
+    val budgets: List<Budget> = emptyList(),
+    val categorySpendingMap: Map<Long, Double> = emptyMap(),
+    val debts: List<Debt> = emptyList(),
+    val installments: List<Installment> = emptyList(),
     val groupedChildrenMap: Map<Long, List<Transaction>> = emptyMap(),
     val exchangeRates: Map<String, Double> = CurrencyRateService.DEFAULT_RATES,
     val lastLearnedCategoryMove: LearnedCategoryMove? = null,
@@ -134,6 +140,7 @@ data class TransactionsTabState(
     val selectedTransactionIdsForGrouping: Set<Long> = emptySet(),
     val showGroupTransactionsDialog: Boolean = false,
     val showAddToGroupSheet: Boolean = false,
+    val showBatchEditSheet: Boolean = false,
     val groupTargetParent: Transaction? = null,
     val selectedDetailTransaction: Transaction? = null,
     val lastLearnedCategoryMove: LearnedCategoryMove? = null,
@@ -197,6 +204,9 @@ data class BudgetsTabState(
     val categorySpendingMap: Map<Long, Double> = emptyMap(),
     val recurringRules: List<RecurringRule> = emptyList(),
     val debts: List<Debt> = emptyList(),
+    val installments: List<Installment> = emptyList(),
+    val accounts: List<Account> = emptyList(),
+    val exchangeRates: Map<String, Double> = CurrencyRateService.DEFAULT_RATES,
     val transactions: List<Transaction> = emptyList(),
     val detectedSubscriptions: List<DetectedSubscription> = emptyList(),
     val impulseCooldowns: List<ImpulseCooldown> = emptyList()
@@ -243,6 +253,7 @@ fun MainUiState.toDashboardTabState(): DashboardTabState {
         accounts = accounts,
         selectedAccountId = selectedAccountId,
         categories = categories,
+        subcategories = subcategories,
         transactions = transactions,
         recentTransactions = recentTransactions,
         unreviewedCount = unreviewedCount,
@@ -253,6 +264,10 @@ fun MainUiState.toDashboardTabState(): DashboardTabState {
         cashFlowDays = cashFlowDays,
         goals = goals,
         topGoal = resolvedTopGoal,
+        budgets = budgets,
+        categorySpendingMap = categorySpendingMap,
+        debts = debts,
+        installments = installments,
         groupedChildrenMap = groupedChildrenMap,
         exchangeRates = exchangeRates,
         lastLearnedCategoryMove = lastLearnedCategoryMove,
@@ -286,6 +301,7 @@ fun MainUiState.toTransactionsTabState(): TransactionsTabState = TransactionsTab
     selectedTransactionIdsForGrouping = selectedTransactionIdsForGrouping,
     showGroupTransactionsDialog = showGroupTransactionsDialog,
     showAddToGroupSheet = showAddToGroupSheet,
+    showBatchEditSheet = showBatchEditSheet,
     groupTargetParent = groupTargetParent,
     selectedDetailTransaction = selectedDetailTransaction,
     lastLearnedCategoryMove = lastLearnedCategoryMove,
@@ -331,6 +347,9 @@ fun MainUiState.toBudgetsTabState(): BudgetsTabState {
         categorySpendingMap = categorySpendingMap,
         recurringRules = recurringRules,
         debts = debts,
+        installments = installments,
+        accounts = accounts,
+        exchangeRates = exchangeRates,
         transactions = transactions,
         detectedSubscriptions = detectedSubscriptions,
         impulseCooldowns = impulseCooldowns

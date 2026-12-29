@@ -116,6 +116,7 @@ import app.dapter.finance.presentation.screens.TransactionsScreen
 import app.dapter.finance.presentation.chat.ChatScreen
 import app.dapter.finance.presentation.chat.ChatViewModel
 import app.dapter.finance.presentation.viewmodel.MainViewModel
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import app.dapter.finance.presentation.viewmodel.NavTab
 import app.dapter.finance.presentation.viewmodel.QuickFilterSection
@@ -125,6 +126,25 @@ class MainActivity : FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModel()
     private val chatViewModel: ChatViewModel by viewModel()
+    private val hydrogenClient: app.dapter.finance.core.ai.runtime.GoogleHydrogenClient by inject()
+    private val localModelManager: app.dapter.finance.core.ai.runtime.LocalAiModelManager by inject()
+    private val localLlmService: app.dapter.finance.core.ai.runtime.LiteRtLmServiceImpl by inject()
+    private val receiptStructurer: app.dapter.finance.core.ai.receipt.AiReceiptStructurer by inject()
+    private val aiCategorizer: app.dapter.finance.core.ai.categorization.AiMerchantCategorizer by inject()
+    private val insightEngine: app.dapter.finance.core.ai.insights.AiFinancialInsightEngine by inject()
+    private val mcpLoopbackServer: app.dapter.finance.core.ai.mcp.LocalMcpLoopbackServer by inject()
+
+    private val screenDependencies by lazy {
+        app.dapter.finance.presentation.di.AppScreenDependencies(
+            hydrogenClient = hydrogenClient,
+            localModelManager = localModelManager,
+            localLlmService = localLlmService,
+            receiptStructurer = receiptStructurer,
+            aiCategorizer = aiCategorizer,
+            insightEngine = insightEngine,
+            mcpLoopbackServer = mcpLoopbackServer
+        )
+    }
 
     private val authManager by lazy { BiometricAuthManager.getInstance(this) }
     private var pendingShortcutIntent: android.content.Intent? = null
@@ -213,7 +233,8 @@ class MainActivity : FragmentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         LocalAppStrings provides appStrings,
-                        LocalPrivacyModeEnabled provides shakePrivacyHidden
+                        LocalPrivacyModeEnabled provides shakePrivacyHidden,
+                        app.dapter.finance.presentation.di.LocalAppScreenDependencies provides screenDependencies
                     ) {
                         if (isLocked) {
                             // Unmount MainAppContent and all Dialog/BottomSheet hosts while locked
@@ -223,7 +244,11 @@ class MainActivity : FragmentActivity() {
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
-                            MainAppContent(viewModel = viewModel, chatViewModel = chatViewModel)
+                            MainAppContent(
+                                viewModel = viewModel,
+                                chatViewModel = chatViewModel,
+                                enableOnboardingPrompt = true
+                            )
                         }
                     }
                 }
@@ -246,6 +271,7 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         authManager.onAppBackgrounded()
         app.dapter.finance.presentation.widget.DapyMascotGlanceWidget.updateAllWidgets(applicationContext)
+        app.dapter.finance.presentation.widget.SafeToSpendGlanceWidget.updateAllWidgetsAsync(applicationContext)
     }
 
     override fun onUserInteraction() {
@@ -258,6 +284,28 @@ class MainActivity : FragmentActivity() {
         if (authManager.isSecurityEnabled && authManager.isLocked.value) {
             pendingShortcutIntent = android.content.Intent(intent)
             return
+        }
+        if (intent.action == android.content.Intent.ACTION_SEND) {
+            val streamUri: android.net.Uri? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM)
+            }
+            val sharedText = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+            intent.action = android.content.Intent.ACTION_MAIN
+            intent.removeExtra(android.content.Intent.EXTRA_STREAM)
+            intent.removeExtra(android.content.Intent.EXTRA_TEXT)
+            when {
+                streamUri != null -> {
+                    viewModel.handleSharedStatementUri(applicationContext, streamUri)
+                    return
+                }
+                !sharedText.isNullOrBlank() -> {
+                    viewModel.handleSharedStatementText(sharedText)
+                    return
+                }
+            }
         }
         if (intent.getBooleanExtra("EXTRA_ACTION_RAPID_EXPENSE", false)) {
             intent.removeExtra("EXTRA_ACTION_RAPID_EXPENSE")
@@ -304,9 +352,10 @@ private val SECONDARY_FULL_SCREEN_TABS = setOf(
 @Composable
 fun MainAppContent(
     viewModel: MainViewModel,
-    chatViewModel: ChatViewModel = remember { ChatViewModel() }
+    chatViewModel: ChatViewModel = remember { ChatViewModel() },
+    enableOnboardingPrompt: Boolean = false
 ) {
-    val chrome by viewModel.appChromeState.collectAsState()
+    val chrome by viewModel.appChromeState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val isDark = when (chrome.themeMode) {
         "DARK" -> true
@@ -643,6 +692,40 @@ fun MainAppContent(
     }
 
     MainDialogsHost(viewModel = viewModel)
+    if (enableOnboardingPrompt) {
+        OnboardingPromptHost(viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun OnboardingPromptHost(viewModel: MainViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var shouldShow by remember(context) {
+        mutableStateOf(!app.dapter.finance.presentation.dialogs.OnboardingPrefs.isCompleted(context))
+    }
+    if (!shouldShow) return
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // Returning users who already have transactions skip first-run onboarding automatically
+    LaunchedEffect(uiState.transactions.isNotEmpty()) {
+        if (uiState.transactions.isNotEmpty()) {
+            app.dapter.finance.presentation.dialogs.OnboardingPrefs.markCompleted(context)
+            shouldShow = false
+        }
+    }
+    if (!shouldShow) return
+
+    app.dapter.finance.presentation.dialogs.OnboardingSetupDialog(
+        currentLanguage = uiState.appLanguage,
+        isNotificationListenerEnabled = uiState.isNotificationListenerEnabled,
+        onSelectLanguage = viewModel::setAppLanguage,
+        onOpenBankImport = { viewModel.selectTab(NavTab.BANKS) },
+        onOpenAddTransaction = viewModel::openAddTransaction,
+        onFinish = {
+            app.dapter.finance.presentation.dialogs.OnboardingPrefs.markCompleted(context)
+            shouldShow = false
+        }
+    )
 }
 
 @Composable
@@ -666,7 +749,24 @@ private fun DashboardTabHost(viewModel: MainViewModel) {
         onOpenInboxZeroSwipe = viewModel::openInboxZeroSwipe,
         onOnlyThisOneCategoryMove = viewModel::onlyThisOneCategoryMove,
         onUndoLearnedCategoryMove = viewModel::undoLearnedCategoryMove,
-        onDismissLearnedCategoryMove = viewModel::dismissLearnedCategoryMove
+        onDismissLearnedCategoryMove = viewModel::dismissLearnedCategoryMove,
+        onCategoryDrillDown = viewModel::openTransactionsForCategory,
+        onDayDrillDown = viewModel::openTransactionsForDay,
+        onOpenDebtsClick = viewModel::openDebts,
+        onQuickNlSave = { parsed ->
+            viewModel.addTransaction(
+                accountId = parsed.accountId,
+                toAccountId = null,
+                amount = parsed.amount,
+                type = parsed.type,
+                categoryId = parsed.categoryId,
+                subcategoryId = parsed.subcategoryId,
+                merchant = parsed.merchant,
+                note = "nl_quick_entry",
+                tags = emptyList(),
+                currency = parsed.currency
+            )
+        }
     )
 }
 
@@ -714,7 +814,12 @@ private fun TransactionsTabHost(viewModel: MainViewModel) {
         onDismissLearnedCategoryMove = viewModel::dismissLearnedCategoryMove,
         onConfirmInternalTransfer = viewModel::confirmInternalTransfer,
         onDismissInternalTransfer = viewModel::dismissInternalTransfer,
-        onProfileAvatarClick = viewModel::openSettings
+        onProfileAvatarClick = viewModel::openSettings,
+        onOpenBatchEditSheet = viewModel::openBatchEditSheet,
+        onCloseBatchEditSheet = viewModel::closeBatchEditSheet,
+        onApplyBatchEdit = viewModel::applyBatchEdit,
+        onMarkAsLoan = { tx -> viewModel.markTransactionAsLoan(tx) },
+        onSaveParserRule = viewModel::addCustomRule
     )
 }
 
@@ -740,7 +845,7 @@ private fun AnalyticsTabHost(
 
 @Composable
 private fun BudgetsTabHost(viewModel: MainViewModel) {
-    val state by viewModel.budgetsTabState.collectAsState()
+    val state by viewModel.budgetsTabState.collectAsStateWithLifecycle()
     BudgetsScreen(
         state = state,
         onAddBudgetClick = viewModel::openAddBudgetDialog,
@@ -757,7 +862,11 @@ private fun BudgetsTabHost(viewModel: MainViewModel) {
         onImpulsePurchased = viewModel::resolveImpulseCooldownPurchased,
         onProfileAvatarClick = viewModel::openSettings,
         onScheduleOnDayClick = viewModel::openAddRecurringDialogForDay,
-        onAddDetectedSubscription = viewModel::addDetectedSubscriptionToCalendar
+        onAddDetectedSubscription = viewModel::addDetectedSubscriptionToCalendar,
+        onOpenDebtsClick = viewModel::openDebts,
+        onAddInstallmentClick = viewModel::openAddInstallmentDialog,
+        onRecordInstallmentPayment = viewModel::recordInstallmentPayment,
+        onDeleteInstallment = viewModel::deleteInstallment
     )
 }
 
@@ -790,7 +899,7 @@ private fun FilterFabMenuHost(
         },
         modifier = modifier
     ) {
-        val filterState by viewModel.filterFabMenuState.collectAsState()
+        val filterState by viewModel.filterFabMenuState.collectAsStateWithLifecycle()
         val onCategoryClick = remember(viewModel) { { viewModel.openQuickFilterSection(QuickFilterSection.CATEGORY) } }
         val onSearchClick = remember(viewModel) { { viewModel.openQuickFilterSection(QuickFilterSection.SEARCH) } }
         val onDateClick = remember(viewModel) { { viewModel.openQuickFilterSection(QuickFilterSection.DATE) } }
@@ -851,7 +960,7 @@ private fun SecondaryScreensOverlay(
 
     if (!isOverlayActive) return
 
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     secondaryVisibilityTransition.AnimatedVisibility(
         visible = { it },
@@ -888,7 +997,7 @@ private fun SecondaryScreensOverlay(
                 when (targetSecondaryTab) {
                     NavTab.SETTINGS -> SettingsScreen(
                         state = state,
-                        onBack = { viewModel.selectTab(previousTab) },
+                        onBack = { viewModel.navigateBack() },
                         onDeleteAllData = { viewModel.deleteAllData() },
                         onRestoreDefaultData = { viewModel.restoreDefaultData() },
                         onToggleDynamicColor = { viewModel.setDynamicColor(it) },
@@ -907,6 +1016,7 @@ private fun SecondaryScreensOverlay(
                         onExportTransactionsToCsv = { context -> viewModel.exportTransactionsToCsv(context) },
                         onCreateBackup = { context, callback -> viewModel.createBackup(context, callback) },
                         onRestoreBackup = { context, uri, callback -> viewModel.restoreBackup(context, uri, callback) },
+                        onRestoreBackupWithPassword = { context, uri, password, callback -> viewModel.restoreBackup(context, uri, callback, password) },
                         onUpdateTimeCostSettings = { h, m, w, e -> viewModel.updateTimeCostSettings(h, m, w, e) },
                         onUpdateSmartRoundUpSettings = { e, s, g -> viewModel.updateSmartRoundUpSettings(e, s, g) },
                         onTransferRoundUpToGoal = { g, s -> viewModel.transferRoundUpToGoal(g, s) },
@@ -917,12 +1027,14 @@ private fun SecondaryScreensOverlay(
                         onSetCloudAiModel = { viewModel.setCloudAiModel(it) },
                         onSetAiEnableThinking = { viewModel.setAiEnableThinking(it) },
                         onSetGoogleHydrogenApiKey = { viewModel.setGoogleHydrogenApiKey(it) },
-                        onSetDeveloperMcpEnabled = { viewModel.setDeveloperMcpEnabled(it) }
+                        onSetDeveloperMcpEnabled = { viewModel.setDeveloperMcpEnabled(it) },
+                        onSetAirGappedMode = { viewModel.setAirGappedMode(it) },
+                        onSetHideWidgetAmounts = { viewModel.setHideWidgetAmounts(it) }
                     )
 
                     NavTab.BANKS -> BankIntegrationScreen(
                         state = state,
-                        onBack = { viewModel.selectTab(NavTab.SETTINGS) },
+                        onBack = { viewModel.navigateBack() },
                         onSimulatePush = { brand, push -> viewModel.simulateBankNotification(brand, push) },
                         onParseStatement = { text, isKaspi -> viewModel.parseStatementText(text, isKaspi) },
                         onParseStatementFile = { stream, filename -> viewModel.parseStatementFile(stream, filename) },
@@ -933,7 +1045,7 @@ private fun SecondaryScreensOverlay(
 
                     NavTab.CATEGORIES -> CategoriesScreen(
                         state = state,
-                        onBack = { viewModel.selectTab(NavTab.SETTINGS) },
+                        onBack = { viewModel.navigateBack() },
                         onAddCategoryClick = { viewModel.toggleAddCategoryDialog(true) },
                         onEditCategoryClick = { cat -> viewModel.toggleCategoryCustomizerDialog(true, cat) },
                         onDeleteCategory = { id -> viewModel.deleteCategory(id) },
@@ -942,6 +1054,7 @@ private fun SecondaryScreensOverlay(
                         onEditKeyword = { catId, oldKw, newKw -> viewModel.editCategoryKeyword(catId, oldKw, newKw) },
                         onRemoveKeyword = { catId, kw -> viewModel.removeCategoryKeyword(catId, kw) },
                         onBulkUpdateCategory = { catId, query -> viewModel.bulkUpdateCategoryByMerchant(catId, query) },
+                        onBulkUpdateSubcategory = { catId, subId, query -> viewModel.bulkUpdateSubcategoryByMerchant(catId, subId, query) },
                         onAddSubcategory = { catId, name, kws -> viewModel.addSubcategory(categoryId = catId, name = name, keywords = kws) },
                         onEditSubcategory = { sub -> viewModel.updateSubcategory(sub) },
                         onDeleteSubcategory = { id -> viewModel.deleteSubcategory(id) },
@@ -953,7 +1066,7 @@ private fun SecondaryScreensOverlay(
                     )
 
                     NavTab.PARSER_RULES -> app.dapter.finance.presentation.screens.ParserRulesScreen(
-                        onBack = { viewModel.selectTab(NavTab.SETTINGS) },
+                        onBack = { viewModel.navigateBack() },
                         state = state,
                         rules = state.customParserRules,
                         onAddRule = { rule -> viewModel.addCustomRule(rule) },
@@ -964,7 +1077,7 @@ private fun SecondaryScreensOverlay(
 
                     NavTab.DEBTS -> app.dapter.finance.presentation.screens.DebtsScreen(
                         state = state,
-                        onBack = { viewModel.selectTab(NavTab.SETTINGS) },
+                        onBack = { viewModel.navigateBack() },
                         initialDebts = state.debts,
                         onAddDebt = { debt -> viewModel.addDebt(debt) },
                         onRepayDebt = { debt, amount, accountId -> viewModel.repayDebt(debt, amount, accountId) },
@@ -980,14 +1093,16 @@ private fun SecondaryScreensOverlay(
                                 merchant = tx.merchant,
                                 note = tx.note,
                                 tags = tx.tags,
-                                timestamp = tx.timestamp
+                                timestamp = tx.timestamp,
+                                currency = tx.currency,
+                                isExcludedFromAnalytics = tx.isExcludedFromAnalytics
                             )
                         }
                     )
 
                     NavTab.RECEIPT_SCANNER -> app.dapter.finance.presentation.screens.ReceiptScannerScreen(
                         state = state,
-                        onBack = { viewModel.selectTab(NavTab.SETTINGS) },
+                        onBack = { viewModel.navigateBack() },
                         onSaveTransaction = { tx ->
                             viewModel.addTransaction(
                                 accountId = tx.accountId,
@@ -1015,12 +1130,18 @@ private fun SecondaryScreensOverlay(
                             recentMerchants = recentMerchants,
                             initialAccountId = state.selectedAccountId,
                             userProfile = state.userProfile,
-                            onBackClick = { viewModel.selectTab(previousTab) },
+                            onBackClick = { viewModel.navigateBack() },
                             onProfileAvatarClick = {
                                 viewModel.selectTab(NavTab.SETTINGS)
                             },
                             onAllCategoriesClick = {
                                 viewModel.selectTab(NavTab.CATEGORIES)
+                            },
+                            onOpenReceiptScanner = {
+                                viewModel.openReceiptScanner()
+                            },
+                            onOpenAiChat = {
+                                viewModel.openAiChat()
                             },
                             onSaveTransaction = { accountId, toAccountId, amount, type, categoryId, subcategoryId, merchant, note, tags, autoCategorizeFuture ->
                                 viewModel.addTransaction(
@@ -1035,7 +1156,7 @@ private fun SecondaryScreensOverlay(
                                     tags = tags,
                                     autoCategorizeFuture = autoCategorizeFuture
                                 )
-                                viewModel.selectTab(previousTab)
+                                viewModel.navigateBack()
                             },
                             onSaveTransactionWithTimestamp = { accountId, toAccountId, amount, type, categoryId, subcategoryId, merchant, note, tags, autoCategorizeFuture, timestamp ->
                                 viewModel.addTransaction(
@@ -1051,14 +1172,14 @@ private fun SecondaryScreensOverlay(
                                     timestamp = timestamp,
                                     autoCategorizeFuture = autoCategorizeFuture
                                 )
-                                viewModel.selectTab(previousTab)
+                                viewModel.navigateBack()
                             }
                         )
                     }
 
                     NavTab.MONTHLY_RECAP -> app.dapter.finance.presentation.screens.MonthlyRecapScreen(
                         state = state,
-                        onBack = { viewModel.selectTab(previousTab) },
+                        onBack = { viewModel.navigateBack() },
                         onShowMessage = { msg ->
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar(
@@ -1071,7 +1192,7 @@ private fun SecondaryScreensOverlay(
 
                     NavTab.AI_CHAT -> ChatScreen(
                         viewModel = chatViewModel,
-                        onBack = { viewModel.selectTab(previousTab) },
+                        onBack = { viewModel.navigateBack() },
                         mascotType = AiMascotType.fromKey(state.userProfile.aiMascot),
                         userName = state.userProfile.name,
                         aiEngineMode = state.userProfile.aiEngineMode,
@@ -1096,12 +1217,12 @@ private fun SecondaryScreensOverlay(
 
 @Composable
 private fun MainDialogsHost(viewModel: MainViewModel) {
-    val hasActiveDialog by viewModel.hasActiveDialog.collectAsState()
+    val hasActiveDialog by viewModel.hasActiveDialog.collectAsStateWithLifecycle()
     var showQuickFilterCustomDateDialog by remember { mutableStateOf(false) }
 
     if (!hasActiveDialog && !showQuickFilterCustomDateDialog) return
 
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     if (state.showQuickFilterPopup) {
         QuickFilterBottomSheet(
@@ -1199,6 +1320,16 @@ private fun MainDialogsHost(viewModel: MainViewModel) {
             initialDayOfMonth = state.recurringDialogInitialDayOfMonth,
             onConfirmWithSchedule = { accId, title, amount, freq, catId, nextDueMillis, isAutoRecord ->
                 viewModel.addRecurringRule(accId, title, amount, freq, catId, nextDueMillis, isAutoRecord)
+            }
+        )
+    }
+
+    if (state.showAddInstallmentDialog) {
+        app.dapter.finance.presentation.dialogs.AddInstallmentDialog(
+            accounts = state.accounts,
+            onDismiss = { viewModel.toggleAddInstallmentDialog(false) },
+            onConfirm = { installment ->
+                viewModel.saveInstallment(installment)
             }
         )
     }

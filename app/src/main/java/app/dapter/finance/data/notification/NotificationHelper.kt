@@ -15,6 +15,7 @@ import app.dapter.finance.domain.heuristics.ConscienceInsight
 import app.dapter.finance.domain.model.BankBrand
 import app.dapter.finance.domain.model.Transaction
 import app.dapter.finance.domain.model.TransactionType
+import app.dapter.finance.domain.usecase.SmartFinanceAlert
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -245,6 +246,39 @@ object NotificationHelper {
             val notification = NotificationCompat.Builder(context, CHANNEL_TRANSACTIONS)
                 .setContentTitle("💵 Снятие наличных: $formattedAmount $currency")
                 .setContentText("Сумма учтена на спец-счете 'Наличные в кармане' (баланс: $formattedBalance $currency)")
+                .setSmallIcon(R.drawable.ic_stat_dapter)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun showSmartFinanceAlertNotification(
+        context: Context,
+        alert: SmartFinanceAlert
+    ) {
+        try {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("shortcut_action", "budgets")
+            }
+            val notifId = 50_000 + (alert.dedupKey.hashCode() and 0x7FFF)
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                notifId,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_TRANSACTIONS)
+                .setContentTitle(alert.title)
+                .setContentText(alert.message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(alert.message))
                 .setSmallIcon(R.drawable.ic_stat_dapter)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)

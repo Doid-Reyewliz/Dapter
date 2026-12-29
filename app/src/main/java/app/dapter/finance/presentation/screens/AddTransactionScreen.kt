@@ -40,12 +40,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.Button
@@ -137,6 +139,8 @@ fun AddTransactionScreen(
     onBackClick: () -> Unit,
     onProfileAvatarClick: () -> Unit,
     onAllCategoriesClick: () -> Unit = {},
+    onOpenReceiptScanner: (() -> Unit)? = null,
+    onOpenAiChat: (() -> Unit)? = null,
     onSaveTransaction: (
         accountId: Long,
         toAccountId: Long?,
@@ -217,7 +221,7 @@ fun AddTransactionScreen(
     var showSplitBillSheet by remember { mutableStateOf(false) }
     var splitParticipants by rememberSaveable { mutableIntStateOf(2) }
 
-    val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
+    val parsedAmount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
     val canSave = parsedAmount > 0.0 && selectedAccountId != 0L && (
         selectedType != TransactionType.TRANSFER || (selectedToAccountId != null && selectedToAccountId != selectedAccountId)
     )
@@ -276,6 +280,64 @@ fun AddTransactionScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+
+            if (onOpenReceiptScanner != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    onClick = {
+                        tactile.onClick()
+                        onOpenReceiptScanner()
+                    },
+                    shape = DapterShapes.large,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("add_tx_receipt_scanner_btn")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = when (lang) {
+                                app.dapter.finance.presentation.localization.AppLanguage.KAZAKH -> "Чек сканері"
+                                app.dapter.finance.presentation.localization.AppLanguage.RUSSIAN -> "Сканер чеков"
+                                app.dapter.finance.presentation.localization.AppLanguage.ENGLISH -> "Receipt Scanner"
+                            },
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            if (onOpenAiChat != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    onClick = {
+                        tactile.onClick()
+                        onOpenAiChat()
+                    },
+                    shape = DapterShapes.large,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("add_tx_ai_chat_btn")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = "AI",
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
         }
 
         Column(
@@ -343,9 +405,15 @@ fun AddTransactionScreen(
 
                 // Large Amount Input with Currency Symbol
                 val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
-                val currencySymbol = if (selectedAccount != null && selectedAccount.currency != "KZT") {
-                    selectedAccount.currency
-                } else "₸"
+                val selectedCurrencyCode = selectedAccount?.currency?.uppercase()?.trim().orEmpty().ifEmpty { "KZT" }
+                val currencySymbol = when (selectedCurrencyCode) {
+                    "KZT" -> "₸"
+                    "USD" -> "$"
+                    "EUR" -> "€"
+                    "RUB" -> "₽"
+                    "GBP" -> "£"
+                    else -> selectedCurrencyCode
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -363,7 +431,8 @@ fun AddTransactionScreen(
                     BasicTextField(
                         value = amountText,
                         onValueChange = { input ->
-                            val filtered = input.filter { c -> c.isDigit() || c == '.' }
+                            val normalized = input.replace(',', '.')
+                            val filtered = normalized.filter { c -> c.isDigit() || c == '.' }
                             if (filtered.count { it == '.' } <= 1) {
                                 amountText = filtered
                             }
@@ -426,23 +495,39 @@ fun AddTransactionScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Quick Increment Chips (+500, +1 000, +5 000, +10 000)
+                // Currency-aware Quick Increment Chips
+                val quickIncrements = remember(selectedCurrencyCode) {
+                    if (selectedCurrencyCode in setOf("USD", "EUR", "GBP", "CHF")) {
+                        listOf(
+                            5 to "add_tx_quick_amount_500",
+                            10 to "add_tx_quick_amount_1000",
+                            50 to "add_tx_quick_amount_5000",
+                            100 to "add_tx_quick_amount_10000"
+                        )
+                    } else {
+                        listOf(
+                            500 to "add_tx_quick_amount_500",
+                            1000 to "add_tx_quick_amount_1000",
+                            5000 to "add_tx_quick_amount_5000",
+                            10000 to "add_tx_quick_amount_10000"
+                        )
+                    }
+                }
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(
-                        500 to "add_tx_quick_amount_500",
-                        1000 to "add_tx_quick_amount_1000",
-                        5000 to "add_tx_quick_amount_5000",
-                        10000 to "add_tx_quick_amount_10000"
-                    ).forEach { (inc, tag) ->
-                        val label = "+${NumberFormatKZ.format(inc)} ₸"
+                    quickIncrements.forEach { (inc, tag) ->
+                        val label = if (selectedCurrencyCode in setOf("USD", "EUR", "GBP")) {
+                            "+$currencySymbol${NumberFormatKZ.format(inc)}"
+                        } else {
+                            "+${NumberFormatKZ.format(inc)} $currencySymbol"
+                        }
                         Surface(
                             onClick = {
                                 tactile.onClick()
-                                val current = amountText.toDoubleOrNull() ?: 0.0
+                                val current = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
                                 val next = current + inc
                                 amountText = if (next % 1.0 == 0.0) next.toLong().toString() else "%.2f".format(Locale.US, next)
                             },

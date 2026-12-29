@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/Privacy-100%25_Offline-success?style=for-the-badge&logo=adguard&logoColor=white" alt="100% Offline" />
 </p>
 
-> 📱 **Ветка `ios`:** содержит нативный клиент **iOS (`ios/`)** на **SwiftUI (iOS 17+, Liquid Glass)**, виджет `WidgetKit`, Apple Shortcuts (`AppIntents`), сборку `.ipa` через GitHub Actions и актуальную Android-кодовую базу (`app/`, **v2.0.1**) из ветки [`main`](../../tree/main).
+> 📱 **Единый репозиторий (Android + iOS):** папка [`app/`](app) содержит нативный **Android**-клиент (`Kotlin`, `Jetpack Compose`, **Material 3 Expressive**), а папка [`ios/`](ios) — нативный **iOS**-клиент (`SwiftUI`, iOS 17+, **Liquid Glass**, `WidgetKit`, `AppIntents`, сборка `.ipa` через GitHub Actions).
 
 ---
 

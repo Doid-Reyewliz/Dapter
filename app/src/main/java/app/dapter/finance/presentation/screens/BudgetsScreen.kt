@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Laptop
@@ -117,6 +118,7 @@ import app.dapter.finance.domain.model.Category
 import app.dapter.finance.domain.model.Goal
 import app.dapter.finance.domain.model.ImpulseCooldown
 import app.dapter.finance.domain.model.ImpulseCooldownStatus
+import app.dapter.finance.domain.model.Installment
 import app.dapter.finance.domain.model.RecurringRule
 import app.dapter.finance.presentation.components.BudgetAnimatedGradientMeshCard
 import app.dapter.finance.presentation.components.CategoryVisualRegistry
@@ -158,6 +160,7 @@ import kotlin.math.roundToInt
 enum class BudgetSectionTab {
     GOALS,
     BUDGETS,
+    INSTALLMENTS,
     CALENDAR,
     COOLDOWN
 }
@@ -198,6 +201,10 @@ fun BudgetsScreen(
     onProfileAvatarClick: () -> Unit = {},
     onScheduleOnDayClick: (Int) -> Unit = { onAddRecurringClick() },
     onAddDetectedSubscription: (DetectedSubscription) -> Unit = {},
+    onOpenDebtsClick: (() -> Unit)? = null,
+    onAddInstallmentClick: () -> Unit = {},
+    onRecordInstallmentPayment: (Long) -> Unit = {},
+    onDeleteInstallment: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tabState = remember(state) { state.toBudgetsTabState() }
@@ -218,6 +225,10 @@ fun BudgetsScreen(
         onProfileAvatarClick = onProfileAvatarClick,
         onScheduleOnDayClick = onScheduleOnDayClick,
         onAddDetectedSubscription = onAddDetectedSubscription,
+        onOpenDebtsClick = onOpenDebtsClick,
+        onAddInstallmentClick = onAddInstallmentClick,
+        onRecordInstallmentPayment = onRecordInstallmentPayment,
+        onDeleteInstallment = onDeleteInstallment,
         modifier = modifier
     )
 }
@@ -241,6 +252,10 @@ fun BudgetsScreen(
     onProfileAvatarClick: () -> Unit = {},
     onScheduleOnDayClick: (Int) -> Unit = { onAddRecurringClick() },
     onAddDetectedSubscription: (DetectedSubscription) -> Unit = {},
+    onOpenDebtsClick: (() -> Unit)? = null,
+    onAddInstallmentClick: () -> Unit = {},
+    onRecordInstallmentPayment: (Long) -> Unit = {},
+    onDeleteInstallment: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -510,9 +525,10 @@ fun BudgetsScreen(
     }
 
     val showGoals = currentSection == BudgetSectionTab.GOALS
-    // By default when Piggy Bank & Goals is active, show all 4 sections in a single vertical scrollable LazyColumn
+    // By default when Piggy Bank & Goals is active, show all sections in a single vertical scrollable LazyColumn
     // or filter to specific section when another pill is selected.
     val showBudgetsAndRecurring = currentSection == BudgetSectionTab.GOALS || currentSection == BudgetSectionTab.BUDGETS
+    val showInstallments = currentSection == BudgetSectionTab.GOALS || currentSection == BudgetSectionTab.INSTALLMENTS
     val showCalendar = currentSection == BudgetSectionTab.GOALS || currentSection == BudgetSectionTab.BUDGETS || currentSection == BudgetSectionTab.CALENDAR
     val showCooldown = currentSection == BudgetSectionTab.GOALS || currentSection == BudgetSectionTab.COOLDOWN
 
@@ -644,6 +660,24 @@ fun BudgetsScreen(
                         testTag = "budgets_tab_budgets"
                     )
                 }
+                item(key = "tab_installments", contentType = "section_pill") {
+                    val activeBnplCount = remember(state.installments) { state.installments.count { !it.isClosed } }
+                    val baseLabel = when (strings.language) {
+                        AppLanguage.KAZAKH -> "Бөліп төлеу"
+                        AppLanguage.RUSSIAN -> "Рассрочки"
+                        AppLanguage.ENGLISH -> "Installments"
+                    }
+                    SectionFilterPill(
+                        label = if (activeBnplCount > 0) "$baseLabel ($activeBnplCount)" else baseLabel,
+                        icon = Icons.Default.CreditCard,
+                        selected = currentSection == BudgetSectionTab.INSTALLMENTS,
+                        onClick = {
+                            tactile.onClick()
+                            currentSection = BudgetSectionTab.INSTALLMENTS
+                        },
+                        testTag = "budgets_tab_installments"
+                    )
+                }
                 item(key = "tab_calendar", contentType = "section_pill") {
                     SectionFilterPill(
                         label = when (strings.language) {
@@ -675,6 +709,26 @@ fun BudgetsScreen(
                         },
                         testTag = "budgets_tab_cooldown"
                     )
+                }
+                if (onOpenDebtsClick != null) {
+                    item(key = "tab_debts", contentType = "section_pill") {
+                        val activeDebtsCount = remember(state.debts) { state.debts.count { !it.isSettled } }
+                        val baseLabel = when (strings.language) {
+                            AppLanguage.KAZAKH -> "Қарыздар"
+                            AppLanguage.RUSSIAN -> "Долги"
+                            AppLanguage.ENGLISH -> "Debts"
+                        }
+                        SectionFilterPill(
+                            label = if (activeDebtsCount > 0) "$baseLabel ($activeDebtsCount)" else baseLabel,
+                            icon = Icons.Default.Handshake,
+                            selected = false,
+                            onClick = {
+                                tactile.onClick()
+                                onOpenDebtsClick()
+                            },
+                            testTag = "budgets_tab_debts"
+                        )
+                    }
                 }
             }
         }
@@ -1396,6 +1450,350 @@ fun BudgetsScreen(
                     onItemSaved = handleImpulseSaved,
                     onItemPurchased = handleImpulsePurchased
                 )
+            }
+        }
+
+        // ====================================================================
+        // SECTION 5: INSTALLMENTS / BNPL TRACKER (Kaspi Red, 0-0-12, Halyk)
+        // ====================================================================
+        if (showInstallments) {
+            item(key = "budgets_installments_header", contentType = "section_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Бөліп төлеу (Kaspi / BNPL)"
+                                AppLanguage.RUSSIAN -> "Рассрочки (Kaspi / BNPL)"
+                                AppLanguage.ENGLISH -> "Installments & BNPL"
+                            },
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Болжам мен Safe-to-Spend-ке автоматты енеді"
+                                AppLanguage.RUSSIAN -> "Автоматически учитываются в прогнозе и Safe-to-Spend"
+                                AppLanguage.ENGLISH -> "Automatically factored into cashflow & Safe-to-Spend"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        onClick = {
+                            tactile.onClick()
+                            onAddInstallmentClick()
+                        },
+                        shape = PillShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("add_installment_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Қосу"
+                                    AppLanguage.RUSSIAN -> "Добавить"
+                                    AppLanguage.ENGLISH -> "Add"
+                                },
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            val activeInstallments = state.installments.filter { !it.isClosed }
+            if (state.installments.isEmpty()) {
+                item(key = "budgets_installments_empty", contentType = "empty_card") {
+                    Surface(
+                        shape = CardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("installments_empty_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Kaspi Red немесе 0-0-12 жоқ"
+                                    AppLanguage.RUSSIAN -> "Активных рассрочек нет"
+                                    AppLanguage.ENGLISH -> "No active installments"
+                                },
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Төлем кестесін бақылап, Safe-to-Spend-тен автоматты шегеру үшін қосыңыз."
+                                    AppLanguage.RUSSIAN -> "Добавьте Kaspi Red, 0-0-12 или Halyk — Dapter учтёт ежемесячный платёж в остатке до конца месяца."
+                                    AppLanguage.ENGLISH -> "Track Kaspi Red, 0-0-12, or Halyk BNPL plans to automatically reserve monthly payments."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                val monthlyLoad = activeInstallments.sumOf { it.monthlyPayment }
+                val totalRemainingDebt = activeInstallments.sumOf { it.remainingAmount }
+                item(key = "budgets_installments_summary", contentType = "installments_summary") {
+                    Surface(
+                        shape = BentoCardShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("installments_summary_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Ай сайынғы жүктеме"
+                                        AppLanguage.RUSSIAN -> "Платёж в месяц"
+                                        AppLanguage.ENGLISH -> "Monthly BNPL load"
+                                    },
+                                    style = MaterialTheme.typography.labelSmallEmphasized,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                )
+                                Text(
+                                    text = "${formatKzt(monthlyLoad)} / мес.",
+                                    style = MaterialTheme.typography.titleLargeEmphasized.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = when (strings.language) {
+                                        AppLanguage.KAZAKH -> "Қалдық қарыз"
+                                        AppLanguage.RUSSIAN -> "Остаток по всем"
+                                        AppLanguage.ENGLISH -> "Total remaining"
+                                    },
+                                    style = MaterialTheme.typography.labelSmallEmphasized,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                )
+                                Text(
+                                    text = formatKzt(totalRemainingDebt),
+                                    style = MaterialTheme.typography.titleMediumEmphasized.tabularMoney(),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
+                items(
+                    items = state.installments,
+                    key = { "installment_${it.id}" },
+                    contentType = { "installment_card" }
+                ) { inst ->
+                    InstallmentItemCard(
+                        installment = inst,
+                        dateFormat = dateFormat,
+                        onRecordPayment = {
+                            tactile.onSuccess()
+                            onRecordInstallmentPayment(inst.id)
+                        },
+                        onDelete = {
+                            tactile.onClick()
+                            onDeleteInstallment(inst.id)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstallmentItemCard(
+    installment: Installment,
+    dateFormat: SimpleDateFormat,
+    onRecordPayment: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val providerColor = remember(installment.provider.colorHex) {
+        try {
+            Color(android.graphics.Color.parseColor(installment.provider.colorHex))
+        } catch (_: Exception) {
+            Color(0xFFF14635)
+        }
+    }
+    val nextDueText = remember(installment.nextDueDateMillis, dateFormat) {
+        dateFormat.format(Date(installment.nextDueDateMillis))
+    }
+
+    Surface(
+        shape = BentoCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("installment_card_${installment.id}")
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Surface(
+                        shape = PillShape,
+                        color = providerColor.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = installment.provider.displayName,
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            color = providerColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = installment.title,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = PillShape,
+                    color = if (installment.isClosed) {
+                        MaterialTheme.incomeColor.copy(alpha = 0.15f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    }
+                ) {
+                    Text(
+                        text = "${installment.safePaidMonths}/${installment.safeTotalMonths}",
+                        style = MaterialTheme.typography.labelMediumEmphasized.tabularMoney(),
+                        color = if (installment.isClosed) MaterialTheme.incomeColor else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            M3LinearWavyProgressIndicator(
+                progress = { installment.progress },
+                color = if (installment.isClosed) MaterialTheme.incomeColor else providerColor,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "${formatKzt(installment.monthlyPayment)} / мес.",
+                        style = MaterialTheme.typography.titleSmallEmphasized.tabularMoney(),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (installment.isClosed) {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Толық өтелді"
+                                AppLanguage.RUSSIAN -> "Полностью погашена"
+                                AppLanguage.ENGLISH -> "Fully paid off"
+                            }
+                        } else {
+                            when (strings.language) {
+                                AppLanguage.KAZAKH -> "Қалды: ${formatKzt(installment.remainingAmount)} • $nextDueText"
+                                AppLanguage.RUSSIAN -> "Осталось: ${formatKzt(installment.remainingAmount)} • до $nextDueText"
+                                AppLanguage.ENGLISH -> "Left: ${formatKzt(installment.remainingAmount)} • due $nextDueText"
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (!installment.isClosed) {
+                        Button(
+                            onClick = onRecordPayment,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("installment_pay_btn_${installment.id}")
+                        ) {
+                            Text(
+                                text = when (strings.language) {
+                                    AppLanguage.KAZAKH -> "Төлеу"
+                                    AppLanguage.RUSSIAN -> "Оплатить"
+                                    AppLanguage.ENGLISH -> "Pay month"
+                                },
+                                style = MaterialTheme.typography.labelMediumEmphasized
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("installment_delete_btn_${installment.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = when (strings.language) {
+                                AppLanguage.KAZAKH -> "Жою"
+                                AppLanguage.RUSSIAN -> "Удалить"
+                                AppLanguage.ENGLISH -> "Delete"
+                            },
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
     }
