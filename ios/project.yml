@@ -1,0 +1,95 @@
+name: Dapter
+
+options:
+  bundleIdPrefix: app.dapter.finance
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    MARKETING_VERSION: "2.0.1"
+    CURRENT_PROJECT_VERSION: "2"
+
+targets:
+  Dapter:
+    type: application
+    platform: iOS
+    sources:
+      - path: Dapter
+        excludes:
+          - Info.plist
+          - Dapter.entitlements
+    info:
+      path: Dapter/Info.plist
+    entitlements:
+      path: Dapter/Dapter.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.dapter.finance.ios
+        SWIFT_VERSION: "5.9"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+    dependencies:
+      - target: DapterWidgetExtension
+        embed: true
+
+  DapterWidgetExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: DapterWidget
+        excludes:
+          - Info.plist
+          - DapterWidget.entitlements
+      - path: Dapter/Models/WidgetSnapshot.swift
+      - path: Dapter/Models/DapyMascotTypes.swift
+      - path: Dapter/Views/Components/DapyAiMascotView.swift
+      - path: Dapter/Services/MoneyMath.swift
+      - path: Dapter/Services/CurrencyService.swift
+    info:
+      path: DapterWidget/Info.plist
+    entitlements:
+      path: DapterWidget/DapterWidget.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.dapter.finance.ios.widget
+        SWIFT_VERSION: "5.9"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        SKIP_INSTALL: true
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+
+  DapterTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: DapterTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.dapter.finance.ios.tests
+        SWIFT_VERSION: "5.9"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        GENERATE_INFOPLIST_FILE: true
+    dependencies:
+      - target: Dapter
+
+schemes:
+  Dapter:
+    build:
+      targets:
+        Dapter: all
+        DapterWidgetExtension: all
+        DapterTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - DapterTests
+    archive:
+      config: Release
