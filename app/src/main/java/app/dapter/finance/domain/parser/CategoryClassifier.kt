@@ -65,9 +65,7 @@ object CategoryClassifier {
             "перевод", "transfer", "atm", "cashout", "наличные", "home credit", "bereke",
             "halyk", "kaspi bank", "freedom bank", "комитет гос", "налоги", "кредит",
             "погашение", "карты другого банка", "на ваш счет", "с вашего депозита", "терминал",
-            
-            "neocrypto",
-            "tg wallet", "крипта",
+            "neocrypto", "tg wallet", "крипта",
             "снятие", "внесение", "perevod", "клиенту", "kaspi gold", "пополнение", "p2p", "госпошлина", "комиссия"
         ),
         "Развлечения и Подписки" to listOf(
